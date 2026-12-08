@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#121317" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Проба телефона</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Проба телефона</h1>
+      <div class="card">
+        <label class="muted" for="label">Телефон (чей и модель)</label>
+        <input id="label" type="text" placeholder="Ваня, Redmi Note 10" />
+      </div>
+
+      <div class="card">
+        <ul class="checks" id="checks"></ul>
+      </div>
+
+      <h2>1. Установка</h2>
+      <p>Android: кнопка ниже или меню Chrome → «Установить приложение». iPhone: «Поделиться» → «На экран Домой». Потом откройте значок «Стол» с главного экрана и продолжайте уже там.</p>
+      <div class="row"><button id="install" hidden>Установить</button></div>
+
+      <h2>2. Экран не гаснет</h2>
+      <p>Включите Wake Lock, положите телефон и не трогайте 2 минуты (дольше, чем обычно гаснет экран).</p>
+      <div class="row"><button id="wake">Включить Wake Lock</button> <span id="wake-state" class="muted"></span></div>
+
+      <h2>3. Связь с ПК</h2>
+      <div class="row"><button id="ping">Замерить задержку (100 пингов)</button></div>
+      <p id="ping-result" class="muted"></p>
+      <p>Заблокируйте телефон на 30–60 секунд и разблокируйте: ниже появится время возврата связи.</p>
+      <p id="reconnect" class="muted"></p>
+      <div class="row"><button id="move">Двинуть токен на экране стола</button></div>
+      <p id="move-result" class="muted"></p>
+
+      <h2>4. Вибрация</h2>
+      <div class="row"><button id="vibrate">Вибрация «Твой ход»</button> <span id="vibrate-state" class="muted"></span></div>
+
+      <h2>5. Отметьте сами</h2>
+      <div class="card">
+        <label class="check"><input type="checkbox" id="m-qr" /> QR открылся камерой</label>
+        <label class="check"><input type="checkbox" id="m-installed" /> Установилось и открылось со значка</label>
+        <label class="check"><input type="checkbox" id="m-screen" /> С Wake Lock экран не погас за 2 минуты</label>
+        <label class="check"><input type="checkbox" id="m-vibration" /> Вибрация ощущается</label>
+        <label class="muted" for="m-notes">Заметки</label>
+        <input id="m-notes" type="text" placeholder="что пошло не так" />
+      </div>
+      <div class="row"><button id="send">Отправить отчёт</button> <span id="send-state" class="muted"></span></div>
+      <pre id="log"></pre>
+    </main>
+    <script type="module" src="./pwa.ts"></script>
+  </body>
+</html>

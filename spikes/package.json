@@ -1,0 +1,32 @@
+{
+  "name": "@vtt/spikes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stage 0 spikes: HTTPS in LAN, casting /display to the TV, tiled maps on phones, grid detection. Not product code.",
+  "scripts": {
+    "build": "vite build",
+    "lab": "vite build && node server/main.ts",
+    "serve": "node server/main.ts",
+    "cert": "node server/cert.ts",
+    "tiles": "node server/make-tiles.ts",
+    "grid": "node server/grid-cli.ts",
+    "summary": "node server/summary.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "acme-client": "5.4.0",
+    "fastify": "5.12.8",
+    "pixi-viewport": "7.1.0",
+    "pixi.js": "8.23.0",
+    "qrcode": "1.5.4",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@types/qrcode": "1.5.6",
+    "@types/ws": "8.18.2",
+    "vite": "8.4.1"
+  }
+}

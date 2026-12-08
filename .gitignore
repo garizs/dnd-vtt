@@ -1,0 +1,19 @@
+node_modules/
+dist/
+dist-web/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Local data of spikes and the app: certificates, DuckDNS token, tiles, reports.
+# Never commit: secrets and other people's maps live here.
+.data/
+
+# User's map set for grid detection (other people's art, never published)
+maps/
+
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

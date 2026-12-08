@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Карта тайлами — проба</title>
+    <link rel="stylesheet" href="./style.css" />
+    <style>
+      body {
+        overflow: hidden;
+        touch-action: none;
+      }
+      #hud {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        font: 600 13px/1.35 ui-monospace, Consolas, monospace;
+        background: #000b;
+        padding: 6px 8px;
+        border-radius: 8px;
+        pointer-events: none;
+        white-space: pre-wrap;
+      }
+      #bar {
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      #bar > * {
+        flex: 1 1 auto;
+      }
+      #result {
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        top: 30%;
+        background: #1d1f26f5;
+        border: 1px solid #2f323c;
+        border-radius: 12px;
+        padding: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud">загрузка…</div>
+    <div id="result" hidden></div>
+    <div id="bar">
+      <select id="cap">
+        <option value="4096">предел карты 4096</option>
+        <option value="8192">предел 8192</option>
+        <option value="0">без предела</option>
+      </select>
+      <button id="bench">Автотест 30 с</button>
+    </div>
+    <script type="module" src="./tiles.ts"></script>
+  </body>
+</html>
