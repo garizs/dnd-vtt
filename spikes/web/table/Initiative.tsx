@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Check, ListOrdered, Swords, X } from 'lucide-react';
-import type { Token, View } from '../../src/table/protocol.ts';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ListOrdered, Swords, Trash2 } from 'lucide-react';
+import { coord, type Token, type View } from '../../src/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '../../src/table/initiative.ts';
 import { Avatar } from './Board.tsx';
 import { Modal } from './Editor.tsx';
@@ -138,10 +138,53 @@ function InitiativeEditor({ view, initiative, images, send, disabled, close }: P
   </Modal>;
 }
 
+function EndCombat({ view, initiative, images, send, disabled, close }: Props & {
+  initiative: Initiative; close: () => void;
+}) {
+  const [revision, setRevision] = useState(initiative.revision);
+  const [remove, setRemove] = useState<string[]>([]);
+  const mobs = view.tokens.filter(t => t.kind === 'mob');
+  // Hidden mobs are not in the queue. Removing one elsewhere need not change its revision.
+  const conflict = revision !== initiative.revision || remove.some(id => !mobs.some(t => t.id === id));
+  const blocked = disabled || conflict || !!view.pendingMove || !view.locationId;
+  return <Modal title={text.endCombat} close={close}>
+    <div className="initiative-editor">
+      <p>Участники сохранят позиции, HP и отметку «Повержен». Расход движения и действий сбросится.</p>
+      {mobs.length > 0 && <div>
+        <strong>Кого убрать с карты?</strong>
+        <div className="end-combat-list" role="group" aria-label="Убрать с карты">
+          {mobs.map(token => <label key={token.id} className="check">
+            <input type="checkbox" checked={remove.includes(token.id)} disabled={blocked}
+              onChange={event => setRemove(event.target.checked
+                ? [...remove, token.id] : remove.filter(id => id !== token.id))} />
+            <span aria-hidden="true"><Avatar token={token} images={images} /></span>
+            <span>{token.name}<small>{coord(token)}{token.hidden && ' · Скрыт'}{token.defeated && ' · Повержен'}</small></span>
+          </label>)}
+        </div>
+      </div>}
+      {conflict && <div className="initiative-conflict">
+        <p role="alert">Состав участников или ход изменился. Обновите список и выберите мобов заново.</p>
+        <button onClick={() => { setRevision(initiative.revision); setRemove([]); }}>Обновить список</button>
+      </div>}
+      <div className="actions">
+        <button onClick={close}>Отмена</button>
+        <button className={remove.length ? 'danger wide' : 'primary wide'} disabled={blocked}
+          onClick={() => send({ type: 'turn', id: null, revision, remove }, close)}>
+          {remove.length ? <><Trash2 />Завершить бой и убрать · {remove.length}</> : <><Check />{text.endCombat}</>}
+        </button>
+      </div>
+    </div>
+  </Modal>;
+}
+
 export function GMInitiative({ view, images, send, disabled }: Props) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'initiative' | 'end'>();
   const { active, next } = participants(view);
   const initiative = view.initiative;
+  useEffect(() => { setEditing(undefined); }, [view.locationId]);
+  useEffect(() => {
+    if (editing === 'end' && (view.pendingMove || view.paused)) setEditing(undefined);
+  }, [editing, view.pendingMove, view.paused]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (!active || !initiative || editing || disabled || event.defaultPrevented || event.repeat ||
@@ -161,8 +204,8 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
   return <>
     <section className="turn initiative-gm" data-initiative="gm" aria-label={text.initiative}>
       <header><span data-initiative-role="round"><Swords />{text.round} {initiative.round}</span>
-        <button className="icon" title={text.endCombat} disabled={disabled}
-          onClick={() => send({ type: 'turn', id: null, revision: initiative.revision })}><X /></button></header>
+        <button className="plain" title={text.endCombat} disabled={disabled}
+          onClick={() => setEditing('end')}>{text.endCombat}</button></header>
       <div className="initiative-pair">
         <Person token={active} images={images} label={text.current} role="current" />
         {next && <Person token={next} images={images} label={text.next} role="next" />}
@@ -171,10 +214,11 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
         <button className="primary wide" title={text.nextTurn + ' · Пробел'} disabled={disabled}
           onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
           <ArrowRight />{text.nextTurn}</button>
-        <button className="wide plain" disabled={disabled} onClick={() => setEditing(true)}><ListOrdered />{text.initiative}</button>
+        <button className="wide plain" disabled={disabled} onClick={() => setEditing('initiative')}><ListOrdered />{text.initiative}</button>
       </div>
     </section>
-    {editing && <InitiativeEditor {...{ view, initiative, images, send, disabled }} close={() => setEditing(false)} />}
+    {editing === 'initiative' && <InitiativeEditor {...{ view, initiative, images, send, disabled }} close={() => setEditing(undefined)} />}
+    {editing === 'end' && <EndCombat {...{ view, initiative, images, send, disabled }} close={() => setEditing(undefined)} />}
   </>;
 }
 

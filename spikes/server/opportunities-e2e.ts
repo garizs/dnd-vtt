@@ -93,5 +93,17 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
   await tv.getByTitle('Гром · I5').waitFor();
   await grom.getByText('15 / 30 фт').waitFor();
   assert.equal(await decision.count(), 0);
+  await gm.getByText('Добавить моба').click();
+  await gm.getByLabel('Имя').fill('Приманка');
+  await gm.getByText('Поставить на карту').click();
+  await gm.locator('.details h3').getByText('Приманка').waitFor();
   await gm.getByTitle('Завершить бой').click();
+  const finish = gm.getByRole('dialog', { name: 'Завершить бой' });
+  await finish.getByRole('checkbox', { name: /Приманка.*Скрыт/ }).check();
+  await capture(gm, 'gm-end-combat');
+  await finish.getByRole('button', { name: 'Завершить бой и убрать · 1' }).click();
+  await gm.getByText('Начать бой', { exact: true }).waitFor();
+  assert.equal(await gm.getByText('Приманка').count(), 0);
+  await gm.getByTitle('Вожак · N3').waitFor();
+  await tv.getByTitle('Волк · M6').waitFor();
 }

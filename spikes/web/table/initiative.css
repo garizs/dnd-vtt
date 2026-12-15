@@ -7,7 +7,7 @@
 .initiative-gm.turn, .initiative-phone.turn { display: grid; gap: 12px; }
 .initiative-gm header, .initiative-phone header { display: flex; justify-content: space-between; gap: 10px; }
 .initiative-gm header > span { display: flex; align-items: center; gap: 8px; }
-.initiative-gm header .icon { margin: 0; min-height: 34px; padding: 4px; }
+.initiative-gm header .plain { margin: 0; min-height: 34px; padding: 4px; font-size: 13px; color: var(--muted); }
 .initiative-gm .initiative-current strong { font-size: 16px; }
 .initiative-gm.turn { gap: 8px; }
 .initiative-gm .initiative-person { gap: 7px; }
@@ -23,6 +23,16 @@
 .initiative-opportunities input { flex-shrink: 0; }
 .initiative-opportunities small { display: block; font-size: 12px; }
 .initiative-editor p { margin: 0; font-size: 14px; }
+.end-combat-list { margin-top: 8px; max-height: 42dvh; overflow-y: auto; }
+.end-combat-list label {
+  padding: 8px; border: 1px solid transparent; border-bottom-color: var(--edge);
+  cursor: pointer; color: inherit; overflow-wrap: anywhere;
+}
+.end-combat-list label:hover { background: #222e2f; }
+.end-combat-list label:has(:checked) { background: #3c2b26; border-color: #94583d; border-radius: 9px; }
+.end-combat-list input { flex-shrink: 0; }
+.end-combat-list .avatar { width: 34px; font-size: 20px; }
+.end-combat-list small { display: block; font-size: 12px; }
 .initiative-conflict { display: grid; gap: 10px; padding: 12px; background: #3c2b26; border: 1px solid #94583d; border-radius: 9px; }
 .initiative-queue { list-style: none; padding: 0; margin: 0; max-height: 49dvh; overflow: auto; }
 .initiative-queue li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--edge); }

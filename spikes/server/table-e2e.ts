@@ -247,6 +247,17 @@ try {
   await phone.getByText('20 / 20 фт').waitFor();
   await rehearseSecondRound(gm, phone, tv, capture);
   await gm.getByTitle('Завершить бой').click();
+  const finish = gm.getByRole('dialog', { name: 'Завершить бой' });
+  assert.equal(await finish.getByRole('checkbox', { name: /Астрид|Гром/ }).count(), 0);
+  await finish.getByRole('checkbox', { name: /Вожак/ }).check();
+  await gm.keyboard.press('Escape');
+  await finish.waitFor({ state: 'detached' });
+  await phone.getByText('Ваш ход').waitFor();
+  await gm.getByTitle('Завершить бой').click();
+  await finish.waitFor();
+  assert.equal(await finish.locator('input:checked').count(), 0);
+  await finish.getByRole('button', { name: 'Завершить бой', exact: true }).click();
+  await gm.getByTitle('Вожак · N3').waitFor();
   await rehearseOpportunities(gm, tv, phone, other, capture);
   await gm.getByText('Добавить моба').click();
   await gm.getByLabel('Имя').fill('Тролль');
