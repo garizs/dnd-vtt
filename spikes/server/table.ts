@@ -9,6 +9,7 @@ import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
+import { applySlots } from '../src/table/slots.ts';
 import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
@@ -33,7 +34,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   }
   const tokens = seat.role === 'gm' ? scene.tokens : scene.tokens.filter(t => !t.hidden).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
-      ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision }
+      ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots }
       : {}),
     defeated: t.defeated,
     id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
@@ -203,7 +204,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (campaign.curtain) return reject('paused');
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
-              && cmd.type !== 'action' && cmd.type !== 'cancelMove') return reject('access');
+              && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
@@ -337,6 +338,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (reason) return reject(reason);
             break;
           }
+          case 'slots': {
+            const reason = applySlots(token, cmd.revision, cmd.change);
+            if (reason) return reject(reason);
+            break;
+          }
           case 'health': {
             if ((token.healthRevision ?? 0) !== cmd.revision) return reject('stale');
             const health = changeHealth(token.health, cmd.change);
@@ -384,7 +390,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.type !== 'login') {
       if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
-        || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat')
+        || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat' || cmd.type === 'slots')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) checkPendingMove(location);

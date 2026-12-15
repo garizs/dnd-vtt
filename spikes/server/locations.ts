@@ -114,6 +114,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
         copy.color = hero.color;
         copy.reach = hero.reach;
         copy.health = hero.health;
+        copy.slots = hero.slots;
         copy.healthRevision = hero.healthRevision;
         copy.defeated = hero.defeated;
         if (copy.movement!.speed !== hero.movement!.speed) {

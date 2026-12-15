@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
+import { slotChange, type SpellSlots } from './slots.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -74,6 +75,7 @@ export const command = z.discriminatedUnion('type', [
   }),
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange }),
+  z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
   z.object({ type: z.literal('defeat'), id, defeated: z.boolean() }),
   z.object({ type: z.literal('action'), id, revision, initiativeRevision: revision, change: actionChange }),
   z.object({
@@ -105,6 +107,7 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   actions?: Actions;
   reach?: number;
   health?: Health;
+  slots?: SpellSlots;
   healthRevision?: number;
   defeated?: boolean;
   id: string;
