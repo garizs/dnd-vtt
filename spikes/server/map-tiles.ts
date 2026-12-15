@@ -200,6 +200,10 @@ export class MapTiles {
     };
   }
 
+  hasGeometry(id: string) {
+    return !!this.#db.prepare('SELECT 1 FROM map_sources WHERE id=? AND uvtt IS NOT NULL').get(id);
+  }
+
   async preview(id: string) {
     const row = this.#db.prepare('SELECT preview FROM map_sources WHERE id=?').get(id);
     if (!row) throw Error('Карта не найдена.');

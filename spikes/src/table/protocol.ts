@@ -11,6 +11,7 @@ import { groupCommand } from './groups.ts';
 import { initiativeInput, type CollectionView } from './collection.ts';
 import { maxZoom } from './camera.ts';
 import { maxSignalPoints } from './distance.ts';
+import { maxWaypoints, terrainChange, type Terrain, type Ground, type Strictness, type WallInk } from './terrain.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -45,7 +46,7 @@ export const area = z.object({
 });
 export type Area = z.infer<typeof area>;
 export type ReachExit = { id: string; from: Cell; to: Cell };
-export type PendingMove = { request: string; id: string; at: Cell; cost: number; exits?: ReachExit[] };
+export type PendingMove = { request: string; id: string; at: Cell; cost: number; exits?: ReachExit[]; waypoints?: Cell[] };
 // PHB 2014 p. 195 / SRD 5.1 p. 95. Individual reach may differ.
 export const defaultReach = 5;
 const reach = z.int().min(0).max(999).optional();
@@ -83,6 +84,12 @@ const location = z.object({ name: z.string().trim().min(1).max(48), music: youtu
 export type LocationInfo = z.infer<typeof location> & { id: string };
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
 export const command = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('checkRoute'), id, at: cell, waypoints: z.array(cell).max(maxWaypoints),
+    revision, initiativeRevision: revision,
+    preview: z.object({ path: z.array(cell).max(maxAxis ** 2), cost: z.int().nonnegative() }),
+  }),
+  z.object({ type: z.literal('terrain'), change: terrainChange, revision, mapRevision: revision }),
   z.object({ type: z.literal('camera'), camera: camera.nullable(), revision }),
   z.object({ type: z.literal('signal'), points: z.array(cell).min(1).max(maxSignalPoints) }),
   z.object({ type: z.literal('collectInitiative'), revision }),
@@ -138,6 +145,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('action'), id, revision, initiativeRevision: revision, change: actionChange }),
   z.object({
     type: z.literal('move'), id, at: cell, from: cell, turn: id.nullable(), override: z.boolean().optional(),
+    waypoints: z.array(cell).max(maxWaypoints).optional(), confirmRange: z.boolean().optional(),
     revision: revision.optional(), initiativeRevision: revision.optional(), relocate: z.boolean().optional(),
     preview: z.object({ path: z.array(cell).max(maxAxis ** 2), cost: z.int().nonnegative(), risk: z.boolean() }).optional(),
   }),
@@ -169,7 +177,7 @@ export type Command = z.infer<typeof command>;
 export type Look = z.infer<typeof look>;
 export type Stats = z.infer<typeof stats>;
 export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
-  movement?: { speed: number; spent: number };
+  movement?: { speed: number; spent: number; odd?: boolean };
   actions?: Actions;
   turnActs?: TurnActs;
   raging?: boolean;
@@ -197,6 +205,12 @@ export interface View {
   cameraRevision?: number;
   signal?: { id: string; points: Cell[]; from?: string };
   alternating?: boolean;
+  strictness?: Strictness;
+  terrain?: Terrain;
+  ink?: WallInk;
+  ground?: Ground;
+  terrainRevision?: number;
+  terrainSource?: boolean;
   fogRevision?: number;
   casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {

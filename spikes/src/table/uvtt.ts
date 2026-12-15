@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { feetPerCell } from './movement.ts';
+import { feetPerCell } from './distance.ts';
 
 // Universal VTT 0.2/0.3 (.dd2vtt, .df2vtt, .uvtt), docs/spec.md §§4, 10.
 // Check file.size or the upload limit before reading the file into a string.
@@ -103,7 +103,7 @@ function raster(image: string) {
 
 // Some exporters leave an unbroken wall behind a door. Subtract only
 // collinear portal intervals, including reversed and overlapping bounds.
-function cutWall({ from, to }: Span, portals: Span[], tolerance: number, walls: UvttWall[]) {
+export function cutWall({ from, to }: Span, portals: Span[], tolerance: number, walls: UvttWall[]) {
   const dx = to.x - from.x, dy = to.y - from.y;
   const lengthSquared = dx * dx + dy * dy;
   const maxCross = tolerance * Math.sqrt(lengthSquared);

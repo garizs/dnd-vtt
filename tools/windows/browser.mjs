@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { tapCell } from '../../spikes/server/actions-e2e.ts';
+import { cols, coord, rows } from '../../spikes/src/table/protocol.ts';
 
 // Synthetic legacy save as in spikes/server/sheet-e2e.ts. PHB 2014 pp. 29, 112–114.
 const hero = {
@@ -18,6 +19,48 @@ const hero = {
     .map(id => ({ id, classId: 'wizard', prepared: true })),
   notes: 'Только для владельца',
 };
+
+async function checkPassage(gm, tv, player, map) {
+  const tool = id => gm.getByTestId('terrain-' + id);
+  await tool('open').click();
+  await tool('wall').click();
+  const aim = tool('aim');
+  const box = await aim.boundingBox();
+  assert(box);
+  const mark = y => aim.click({ position: { x: 5 * box.width / cols, y: y * box.height / rows } });
+  // Draw just inside each edge so snapping extends the wall to both borders.
+  await mark(.2);
+  await mark(rows - .2);
+  await gm.locator('.terrain-layer[data-walls="1"]').waitFor();
+  await tool('door').click();
+  await mark(4);
+  await mark(5);
+  await map.locator('.terrain-layer[data-walls="3"] .closed').waitFor({ state: 'attached' });
+  await tool('select').click();
+  await mark(4.5);
+  await tool('toggle').filter({ hasText: 'Открыть дверь' }).waitFor();
+
+  // PHB 2014 p. 192. The D4 detour adds one step. No diagonal may cut
+  // through the jamb, so the only shortest route passes through E5.
+  const choose = async (x, y) => {
+    await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
+    await tapCell(player, x, y);
+  };
+  await choose(3, 3);
+  await map.getByTestId('waypoint-add').tap();
+  await map.getByText('Переместить · D4').waitFor();
+  await choose(5, 4);
+  await map.getByText('Нет прохода к этой клетке.').waitFor();
+  assert.equal(await map.getByTestId('move-confirm').count(), 0);
+  await tool('toggle').click();
+  await tv.locator('.terrain-ink .open').waitFor({ state: 'attached' });
+  await map.getByText('Останется 10 фт').waitFor();
+  await tv.getByTitle('Мира · D5').waitFor();
+  await map.getByText('Переместить · F5').tap();
+  await map.getByText('10 / 30 фт', { exact: true }).waitFor();
+  await tv.getByTitle('Мира · F5').waitFor();
+  await tool('close').click();
+}
 
 const dir = resolve(import.meta.dirname, '../../../work/windows');
 const cwd = mkdtempSync(join(dir, 'browser-'));
@@ -116,6 +159,14 @@ try {
   await tapCell(player, 3, 4);
   await map.getByText('Переместить · D5').tap();
   await tv.getByTitle('Мира · D5').waitFor();
+  const start = frames.length;
+  await checkPassage(gm, tv, player, map);
+  const passage = frames.slice(start).map(frame => JSON.parse(frame));
+  const check = passage.findLast(command => command.type === 'checkRoute');
+  const move = passage.findLast(command => command.type === 'move');
+  assert.deepEqual(check.preview.path, move.preview.path);
+  assert.deepEqual(move.waypoints.map(coord), ['D4']);
+  assert.deepEqual(move.preview.path.map(coord), ['D5', 'D4', 'E5', 'F5']);
   // PHB 2014 p. 257, Magic Missile. Choose the higher-level slot and a public target.
   await player.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
   await player.locator('[data-spell=magic-missile]').tap();
@@ -143,9 +194,11 @@ try {
   await panel('confirm').click();
   await panel('open').filter({ hasText: 'копия' }).waitFor();
   await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
+  await gm.getByTitle('Мира · F5').waitFor();
+  await gm.locator('.terrain-layer[data-walls="3"] .open').waitFor({ state: 'attached' });
   assert(!frames.some(s => s.includes(hero.notes)));
   assert.deepEqual(issues, []);
-  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore');
+  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint');
 } catch (error) {
   throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
 } finally {

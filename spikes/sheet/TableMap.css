@@ -6,6 +6,8 @@
 @import '../web/table/marks.css';
 @import '../web/table/tile-layer.css';
 @import '../web/table/signals.css';
+@import '../web/table/terrain.css';
+@import '../web/table/waypoints.css';
 
 /* Keep the existing board palette and inherit the sheet's light/dark controls. */
 :host {

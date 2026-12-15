@@ -6,10 +6,10 @@ import { groupCollision, groupCommand, mobGroups } from '../src/table/groups.ts'
 import { healthLimit } from '../src/table/health.ts';
 import { editInitiative } from '../src/table/initiative.ts';
 import { initiativeResult } from '../src/table/collection.ts';
-import { camera } from '../src/table/protocol.ts';
+import { maxWalls, onGrid, strictness, wall } from '../src/table/terrain.ts';
 import { markChange } from '../src/table/marks.ts';
 import { heroProfile, profileId } from '../src/table/profile.ts';
-import { area, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '../src/table/protocol.ts';
+import { area, camera, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '../src/table/protocol.ts';
 import { buildTag } from '../src/table/reconcile.ts';
 import { configureSlots, slotLevels, slotLimit } from '../src/table/slots.ts';
 import { youtubeTrack } from '../src/table/youtube.ts';
@@ -59,7 +59,7 @@ const turnActs = z.strictObject({
 });
 const token = z.strictObject({
   ...cell.shape, id, kind: z.enum(['hero', 'mob']), name: name(32), color: z.enum(colors), portrait: hash.nullable(),
-  movement: z.strictObject({ speed: count.max(999), spent: count }), reach: count.max(999).optional(),
+  movement: z.strictObject({ speed: count.max(999), spent: count, odd: flag }), reach: count.max(999).optional(),
   health: health.optional(), healthRevision: revision.optional(), defeated: flag, hidden: flag,
   stats: z.strictObject({ ac: count.max(999).nullable(), note: z.string().max(400) }).optional(),
   group: groupCommand.shape.name.unwrap().optional(), slots: slots.optional(), actions: actions.optional(),
@@ -72,6 +72,8 @@ const scene = z.strictObject({
   id, name: name(48), blank: z.boolean(), music, revision,
   asset: hash.optional(), map: hash.nullable(), grid: grid.strict().optional(), mapRevision: revision.optional(),
   camera: camera.optional(), cameraRevision: revision.optional(),
+  terrain: z.strictObject({ walls: list(wall, maxWalls), difficult: z.string().max(Math.ceil(cells / 4)).optional() }).optional(),
+  terrainRevision: revision.optional(),
   fog: z.string().max(Math.ceil(cells / 4)).optional(), fogRevision: revision.optional(),
   marks: list(markChange.shape.mark.unwrap(), cells).optional(), markRevision: revision.optional(),
   area: area.strict().extend({ origin: area.shape.origin.strict() }).optional(), areaRevision: revision.optional(),
@@ -105,6 +107,7 @@ const snapshot = z.strictObject({
   edition: z.literal('2014'), name: name(80).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u).optional(),
   rules: z.string().max(2000).optional(),
   open: z.boolean(), curtain: flag, opportunities: flag, owners: z.strictObject({}).optional(),
+  strictness: strictness.optional(), alternating: flag,
   activeId: id, selectedId: id, soundtrack: music,
   presentation: z.strictObject({ image: hash, caption: z.string().max(80) }).optional(),
   sheets: record(id, z.strictObject({
@@ -168,6 +171,10 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
   const marks = s.marks ?? [];
   check(!!s.asset === !!s.grid && !(s.asset && s.map), 'Проверьте карту и её сетку.');
   check(s.fog === undefined || validateFog(s.fog, board), 'Туман не соответствует сетке.');
+  if (s.terrain) {
+    check(s.terrain.walls.every(w => onGrid(w.from, board) && onGrid(w.to, board)), 'Преграда вне карты.');
+    check(s.terrain.difficult === undefined || validateFog(s.terrain.difficult, board), 'Проверьте трудную местность.');
+  }
   check(!s.area || (s.area.origin.x <= board.cols && s.area.origin.y <= board.rows), 'Начало области вне карты.');
   check(marks.every(m => inBounds(m, board)) && unique(marks.map(m => m.x + ',' + m.y)), 'Проверьте клетки меток.');
   check(unique(s.tokens.map(t => t.id)), 'Повторяется идентификатор участника.');

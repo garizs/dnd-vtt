@@ -11,6 +11,8 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  terrain?: View['terrain'];
+  terrainRevision?: number;
   initiativeCall?: Collection;
   camera?: View['camera'];
   cameraRevision?: number;
@@ -33,6 +35,8 @@ type Board = {
   revision: number;
 };
 type Room = {
+  alternating?: boolean;
+  strictness?: View['strictness'];
   sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string; build?: string }>;
   rolls?: View['rolls'];
   edition: '2014';
@@ -180,6 +184,7 @@ export function startTurnOrEndCombat(scene: Scene, restart = false) {
     delete token.actions;
     delete token.raging;
     token.movement!.spent = 0;
+    delete token.movement!.odd;
   }
 }
 

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Grid2X2, ImagePlus, RotateCcw, X } from 'lucide-react';
-import type { View } from '../../src/table/protocol.ts';
+import type { Grid, View } from '../../src/table/protocol.ts';
 import { Calibration, type CalibrationSource } from './Calibration.tsx';
+import { MapChange, terrainLoss } from './MapChange.tsx';
 import { currentMap, uploadMap, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './map-tools.css';
@@ -16,7 +17,10 @@ export function MapTools(props: Props) {
 }
 
 function SceneMapTools({ view, disabled, send, error }: Props) {
-  const [source, setSource] = useState<CalibrationSource & { id: string }>();
+  const [source, setSource] = useState<CalibrationSource & { id: string; current: boolean }>();
+  const [confirm, setConfirm] = useState<'reset' | Grid>();
+  const loss = terrainLoss(view.terrain);
+  const reset = view.blank ? 'Убрать фон' : ru.resetMap;
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -30,21 +34,40 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
     setFailure('');
     setSubmitted(false);
     try {
-      if (file) setSource(await uploadMap(file));
-      else {
+      if (file) {
+        // Re-uploading the same file preserves the terrain just like recalibration.
+        const [map, previous] = await Promise.all([
+          uploadMap(file), view.art && loss ? currentMap().catch(() => undefined) : undefined,
+        ]);
+        setSource({ ...map, current: map.id === previous?.id });
+      } else {
         const map = await currentMap();
-        setSource({ ...map, initial: view.grid ?? map.initial });
+        setSource({ ...map, current: true, initial: view.grid ?? map.initial });
       }
     } catch (reason) {
       setFailure(reason instanceof Error && reason.message ? reason.message : 'Не удалось открыть карту.');
     } finally { setLoading(false); }
   }
 
+  function request(action: 'reset' | Grid) {
+    if (loss && (action === 'reset' || !source?.current)) setConfirm(action);
+    else save(action);
+  }
+
+  function save(action: 'reset' | Grid) {
+    if (locked || view.mapRevision == null) return;
+    setConfirm(undefined);
+    if (action === 'reset') send({ type: 'map', image: null });
+    else if (source) {
+      setSubmitted(true);
+      send({ type: 'calibrate', asset: source.id, grid: action, revision: view.mapRevision }, () => setSource(undefined));
+    }
+  }
+
   return <>
     <div className="map-tools" aria-busy={loading}>
       {(view.map || view.art) && <button type="button" data-testid="map-reset" disabled={locked}
-        aria-label={view.blank ? 'Убрать фон' : ru.resetMap}
-        title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
+        aria-label={reset} title={reset} onClick={() => request('reset')}>
         <RotateCcw /><span>{view.blank ? 'Без фона' : ru.original}</span>
       </button>}
       {view.art && <button type="button" data-testid="map-calibrate" title="Настроить сетку карты"
@@ -63,10 +86,8 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
       {failure}<button type="button" className="icon" aria-label={ru.close} onClick={() => setFailure('')}><X /></button>
     </small>}
     {source && <Calibration source={source} disabled={locked} notice={notice} error={submitted || disabled ? error : ''}
-      close={() => setSource(undefined)} save={grid => {
-        if (locked || view.mapRevision == null) return;
-        setSubmitted(true);
-        send({ type: 'calibrate', asset: source.id, grid, revision: view.mapRevision }, () => setSource(undefined));
-      }} />}
+      close={() => setSource(undefined)} save={request} />}
+    {confirm && loss && <MapChange loss={loss} action={confirm === 'reset' ? reset : 'Заменить карту'}
+      disabled={locked} close={() => setConfirm(undefined)} confirm={() => save(confirm)} />}
   </>;
 }

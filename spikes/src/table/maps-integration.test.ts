@@ -116,6 +116,39 @@ it('limits upload and calibration to the GM and serves only valid WebP tiles to 
   }
 });
 
+it('clips fractional UVTT origins once and distinguishes old saves from deliberately erased walls', async () => {
+  const path = database();
+  const session = await table(path);
+  const { gm } = session;
+  const source = JSON.parse(uvtt.toString());
+  source.resolution.map_origin = { x: 10.75, y: 8.25 };
+  source.line_of_sight = [[{ x: 10.75, y: 11 }, { x: 17, y: 11 }]];
+  const asset = await upload(session, Buffer.from(JSON.stringify(source)), true);
+  const shifted = { ...grid, cols: 15, rows: 8, offsetX: 20, offsetY: 60 };
+  const expected = [{ kind: 'wall', from: { x: 0, y: 2 }, to: { x: 6, y: 2 } }];
+  ack(await gm.send({ ...calibrate(gm, asset.id), grid: shifted }));
+  expect(gm.view.terrain?.walls).toEqual(expected);
+  await session.app.close();
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`UPDATE journal SET snapshot = json_remove(snapshot, '$.scenes[0].terrain', '$.scenes[0].terrainRevision')
+      WHERE id = (SELECT max(id) FROM journal)`);
+  } finally { db.close(); }
+  const old = await setup(path);
+  expect(old.gm.view.terrain?.walls).toEqual(expected);
+  const edit = (client: Client) => ({
+    type: 'terrain' as const, context: client.view.locationId,
+    revision: client.view.terrainRevision!, mapRevision: client.view.mapRevision!,
+  });
+  ack(await old.gm.send({ ...edit(old.gm), change: { kind: 'remove', index: 0 } }));
+  await old.app.close();
+  const clean = await setup(path);
+  expect(clean.gm.view.terrain?.walls).toEqual([]);
+  expect(clean.tv.view.ink).toBeUndefined();
+  ack(await clean.gm.send({ ...edit(clean.gm), change: { kind: 'reset' } }));
+  expect(clean.gm.view.terrain?.walls).toEqual(expected);
+});
+
 it('keeps UVTT geometry in SQLite and restores the selected map, grid and player seat', async () => {
   const path = database();
   const session = await table(path);

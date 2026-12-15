@@ -40,6 +40,7 @@ export function beginTurn(token: Token) {
   delete token.turnActs;
   delete token.turnSpells;
   token.movement!.spent = 0;
+  delete token.movement!.odd;
 }
 
 // PHB 2014 pp. 7, 190–192. Stand using half the speed (round down), even
@@ -134,6 +135,7 @@ export function applyAction(
     case 'movement':
       if (!gm || !mine) return 'access';
       movement.spent = change.spent;
+      if (!change.spent) delete movement.odd;
       break;
   }
   state.revision++;

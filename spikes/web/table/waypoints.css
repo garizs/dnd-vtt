@@ -1,0 +1,34 @@
+.route-preview .waypoint-add { font-variant-numeric: tabular-nums; }
+.workspace .route-preview .actions { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.workspace .route-preview .actions button { padding-inline: 9px; gap: 6px; }
+.workspace .route-preview > div:first-child { flex-shrink: 0; }
+
+.phone .preview.route-preview { gap: 6px; padding: 8px; }
+.phone .preview.route-preview > div:first-child {
+  display: flex; align-items: baseline; justify-content: space-between;
+  width: 100%; flex-wrap: wrap; gap: 2px 6px; line-height: 1.25;
+}
+.phone .preview.route-preview strong { font-size: 15px; }
+.phone .route-preview small { width: 100%; }
+.phone .route-preview.overrun { background: var(--warn-bg, #29251c); border-color: var(--warn, #86663b); }
+.phone .route-preview.overrun span { color: var(--warn, var(--gold)); }
+.phone .route-preview .actions { width: 100%; gap: 6px; }
+.phone .route-preview .actions button { min-width: 48px; min-height: 48px; padding: 4px; gap: 4px; }
+.phone .route-preview .waypoint-add { flex-direction: column; gap: 1px; line-height: 1.15; font-size: 12px; }
+.phone .route-preview .actions .primary { line-height: 1.2; text-wrap: balance; }
+.phone .route-preview .actions .icon:last-child { margin-left: auto; }
+
+/* The sheet keeps reactions and tab navigation pinned below the board. */
+:host .route-preview { scroll-margin-bottom: calc(116px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 410px) {
+  .phone .route-preview .actions .primary { font-size: 13px; }
+  .phone .route-preview .actions .primary svg { display: none; }
+  .phone .preview.route-preview :is(span, small) { font-size: 13px; }
+}
+
+/* On short phones keep the route and confirmation together with the board. */
+@media (max-height: 700px) {
+  .phone:has(.route-preview) .turn-controls { order: 1; }
+  .phone:has(.route-preview):has(.turn-controls) { gap: 5px; padding-block: 6px; }
+}

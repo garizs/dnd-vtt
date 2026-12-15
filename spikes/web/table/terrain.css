@@ -1,0 +1,69 @@
+.scene .terrain-open { min-width: 42px; padding-inline: 10px; gap: 7px; }
+.scene .terrain-open[aria-pressed=true], .terrain-editor button[aria-pressed=true] {
+  background: #393327; color: var(--gold); border-color: var(--gold);
+}
+@container (max-width: 1150px) {
+  .terrain-open span { display: none; }
+}
+
+.terrain-editor > * { flex-shrink: 0; }
+.terrain-editor [inert] { opacity: .6; }
+.terrain-editor p, .terrain-editor small, .terrain-editor label { font-size: 13px; line-height: 1.45; }
+.terrain-editor .check { gap: 6px; cursor: pointer; min-height: 30px; }
+.terrain-editor button { padding-inline: 8px; gap: 6px; }
+.terrain-tools, .terrain-row { display: grid; gap: 6px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.terrain-tools { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.terrain-tools button { flex-direction: column; font-size: 12px; gap: 4px; padding: 8px 2px; }
+.terrain-tools svg { width: 22px; height: 22px; }
+.terrain-fields, .terrain-rules, .terrain-end { display: grid; gap: 9px; }
+.terrain-editor .actions { justify-content: space-between; gap: 6px; }
+.terrain-editor .actions button:last-child { margin-left: auto; }
+.terrain-editor .actions .primary { flex: 1; }
+.terrain-editor .terrain-pick, .terrain-radius { display: flex; gap: 6px; align-items: center; }
+.terrain-pick small, .terrain-radius small { flex: 1; }
+.terrain-pick small { text-align: center; font-variant-numeric: tabular-nums; }
+.terrain-pick strong { display: block; color: var(--gold); }
+.terrain-radius button { min-width: 42px; }
+.terrain-rules { border-top: 1px solid var(--edge); padding-top: 12px; }
+.terrain-rules select {
+  color-scheme: dark; background: #222e2f; border: 1px solid #3d4a4b; color: #fff;
+  font: 14px system-ui, sans-serif; border-radius: 9px; padding: 8px; min-height: 42px;
+}
+.terrain-end { margin-top: auto; }
+.terrain-end .plain { font-size: 13px; padding-inline: 3px; }
+.terrain-end .actions .plain { color: var(--muted); }
+@media (max-height: 800px) {
+  .panel.terrain-editor { gap: 11px; padding-block: 15px; }
+  .terrain-rules, .terrain-end, .terrain-fields { gap: 6px; }
+  .terrain-tools button { padding-block: 6px; }
+}
+
+.board .terrain-layer, .board .terrain-aim {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; overflow: hidden;
+}
+.terrain-layer.editing { z-index: 6; }
+.board .terrain-aim, .board .terrain-aim:hover {
+  z-index: 7; cursor: crosshair; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent; touch-action: none; pointer-events: auto;
+}
+.terrain-aim[aria-disabled=true] { cursor: default; }
+/* Keep lines thin on a dense phone overview. Wide windows have two rails,
+   closed doors have jambs and a solid span, open doors have a dashed span. */
+.terrain-ink { --ink: clamp(.7px, 7cqw / var(--cols), 3.5px); fill: none; }
+.terrain-ink path, .terrain-line, .terrain-glow, .terrain-point { vector-effect: non-scaling-stroke; }
+.terrain-ink .edge { stroke: #13191b; stroke-width: calc(1.8 * var(--ink)); }
+.terrain-ink .stone { stroke: #ffe9cd; stroke-width: var(--ink); }
+.terrain-ink .stone, .terrain-ink .edge:not(.gap) { stroke-linecap: round; }
+.terrain-ink .frame { stroke: #13191b; stroke-width: calc(2.8 * var(--ink)); }
+.terrain-ink .glass { stroke: #8eeaff; stroke-width: calc(2 * var(--ink)); }
+.terrain-ink .pane { stroke: #13313e; stroke-width: calc(.8 * var(--ink)); }
+.terrain-ink .closed { stroke: #ffac51; stroke-width: calc(2 * var(--ink)); }
+.terrain-ink .post { stroke: #ffd188; stroke-width: var(--ink); }
+.terrain-ink .open { stroke: #79ffca; stroke-width: var(--ink); }
+.terrain-ink .gap { stroke-dasharray: calc(1.5 * var(--ink)) calc(1.2 * var(--ink)); }
+.terrain-glow { stroke: #73f5c593; stroke-width: 15px; stroke-linecap: round; }
+.terrain-line, .terrain-point { stroke: #fff5ad; stroke-width: 2px; fill: none; }
+.terrain-line { filter: drop-shadow(0 1px 1px #142421); }
+.terrain-line.extending { stroke-dasharray: 5 4; }
+.terrain-point { fill: #0f2a29; }

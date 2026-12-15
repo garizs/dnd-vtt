@@ -13,6 +13,7 @@ import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
 import { CameraStage } from './Camera.tsx';
 import { useSignals } from './Signals.tsx';
+import { useTerrainTool } from './Terrain.tsx';
 import { Editor, loadImage, Modal } from './Editor.tsx';
 import { MapTools } from './MapTools.tsx';
 import { mode, room, useTable, type Send } from './connection.ts';
@@ -74,6 +75,7 @@ function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
 function Master({ view, images, send, disabled, error }: TableProps) {
   const [id, select] = useState<string>();
   const [at, place] = useState<Cell>();
+  const [waypoints, setWaypoints] = useState<Cell[]>([]);
   const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'check' | 'remove'>();
   const [dropped, setDropped] = useState<{ img: HTMLImageElement; name: string }>();
   const [copy, setCopy] = useState<Token>();
@@ -87,13 +89,19 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const area = useAreaTool(view, send, disabled);
   const fog = useFogTool(view, send, disabled || !!area.placement);
   const marks = useMarkTool(view, send, disabled || !!area.placement || !!fog.placement);
-  const placing = !!(area.placement || fog.placement || marks.placement);
+  const terrain = useTerrainTool(view, send, disabled || !!(area.placement || fog.placement || marks.placement));
+  const placing = !!(area.placement || fog.placement || marks.placement || terrain.placement);
   const signals = useSignals(view, send, disabled || placing);
   const drawing = placing || signals.active;
   const actor = drawing ? undefined : pending ? active : current;
   const destination = drawing ? undefined : pending?.at ?? at;
-  const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid) : undefined;
-  const preview = !pending && current && plan && at && !sameCell(current, at);
+  const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid, undefined,
+    { ground: view.ground, alternating: view.alternating, strictness: view.strictness,
+      waypoints: pending ? pending.waypoints : waypoints }) : undefined;
+  const preview = !pending && current && plan && at && (!sameCell(current, at) || waypoints.length > 0);
+  function cancelPlan() { place(undefined); setWaypoints([]); }
+  useEffect(cancelPlan, [view.mapRevision, view.turn]);
+  useEffect(() => { if (!current) setWaypoints([]); }, [id]);
   const first = current && !current.hidden && !current.defeated ? current
     : view.tokens.find(t => t.kind === 'hero' && !t.defeated) ?? view.tokens.find(t => !t.hidden && !t.defeated);
   useEffect(() => {
@@ -148,13 +156,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       setModal('add');
     } catch { setFileError(true); }
   }
-  function choose(next?: string) { select(next); place(undefined); }
+  function choose(next?: string) { select(next); cancelPlan(); }
   function move(dest: Cell, dragged?: string) {
     const actor = dragged ? view.tokens.find(t => t.id === dragged) : current;
     if (!actor) return place(dest);
-    choose(actor.id);
-    if (sameCell(actor, dest)) return;
-    if (view.turn) place(dest);
+    if (actor !== current) choose(actor.id);
+    if (sameCell(actor, dest) && (!waypoints.length || actor !== current)) return cancelPlan();
+    if (view.turn || (view.ground?.blocked && planMove(view.tokens, actor, null, dest, true, view.grid, undefined, view).reason)) place(dest);
     else send({ type: 'move', id: actor.id, from: { x: actor.x, y: actor.y }, turn: null, at: dest });
   }
   function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
@@ -164,10 +172,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
-          && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement || signals.active) && !document.querySelector('dialog[open]')
+          && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || terrain.placement || fog.placement || signals.active) && !document.querySelector('dialog[open]')
           && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
         e.preventDefault();
-        if (signals.active) signals.undo();
+        if (terrain.placement) terrain.undo();
+        else if (signals.active) signals.undo();
         else if (fog.placement) fog.undo();
         else undoLast();
         return;
@@ -187,8 +196,18 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         return;
       }
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (terrain.placement) {
+        if (e.key === 'Escape') terrain.close();
+        if (e.key === 'Delete') terrain.remove();
+        return;
+      }
       if (signals.active) {
         if (e.key === 'Escape' || e.code === 'KeyR') signals.close();
+        return;
+      }
+      if (e.code === 'KeyW') {
+        e.preventDefault();
+        terrain.open();
         return;
       }
       if (e.code === 'KeyR') {
@@ -244,9 +263,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
         {!placing && signals.controls}
-        {!signals.active && !fog.placement && !area.placement && marks.controls}
-        {!signals.active && !marks.placement && fog.controls}
-        {!signals.active && !marks.placement && !fog.placement && area.controls}
+        {!signals.active && !marks.placement && !fog.placement && !area.placement && terrain.controls}
+        {!signals.active && !terrain.placement && !fog.placement && !area.placement && marks.controls}
+        {!signals.active && !terrain.placement && !marks.placement && fog.controls}
+        {!signals.active && !terrain.placement && !marks.placement && !fog.placement && area.controls}
         <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
@@ -254,19 +274,19 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
           <Board {...{ view, images, plan }} signals={signals.board}
           at={destination} selected={actor?.id} select={choose} target={move} drop={drop}
-          placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} />
+          placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} terrainPlacement={terrain.placement} />
         </CameraStage>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
       {signals.active ? signals.panel : preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
-        disabled={disabled} send={send} cancel={() => place(undefined)} /> :
-        <footer>{drawing ? <span>{marks.placement ? 'Метки' : fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
+        disabled={disabled} send={send} setWaypoints={setWaypoints} cancel={cancelPlan} /> :
+        <footer>{drawing ? <span>{terrain.placement ? 'Стены и местность · Ctrl+Z — отменить' : marks.placement ? 'Метки' : fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
           : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
           : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
-    {marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
+    {terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
@@ -374,12 +394,15 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   const [zoom, setZoom] = useState(true);
   const [at, place] = useState<Cell>();
   const hp = useHealthPanel(view, false, send, disabled, error);
+  const [waypoints, setWaypoints] = useState<Cell[]>([]);
+  function cancelPlan() { place(undefined); setWaypoints([]); }
   const signals = useSignals(view, send, disabled);
   const pending = view.pendingMove;
   const allowed = !me.defeated && (!view.initiative || active === me);
-  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request]);
+  useEffect(cancelPlan, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id, view.locationId]);
   const destination = pending?.at ?? at;
-  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog);
+  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog,
+    { ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: pending ? pending.waypoints : waypoints });
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
@@ -393,7 +416,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
     <div className="scroller"><Board view={view} images={images} selected={me.id} at={signals.active ? undefined : destination}
       signals={signals.board} zoom={zoom} plan={allowed && !signals.active ? plan : undefined}
-      target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>
+      target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) && !waypoints.length ? undefined : p) : undefined} /></div>
     <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
       {signals.controls}
       <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
@@ -401,8 +424,8 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     {!me.defeated && !signals.active && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
-      : allowed ? at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
-      cancel={() => place(undefined)} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
+      : allowed ? at && (!sameCell(at, me) || waypoints.length > 0) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
+      setWaypoints={setWaypoints} cancel={cancelPlan} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
       : <p>{ru.waiting}</p>}
     {hp.undoButton}
     {hp.dialog}

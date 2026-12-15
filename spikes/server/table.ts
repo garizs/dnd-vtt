@@ -12,7 +12,8 @@ import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '../src/table/marks.ts';
 import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
-import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
+import { checkPendingMove, checkRoute, moveToken, playerMovement, resolveMove } from './opportunities.ts';
+import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createSignals } from './signals.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
@@ -69,7 +70,10 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
       deathSaves: own?.health?.current === 0 ? binding.profile.deathSaves : undefined,
       turnSpells: own?.turnSpells, turnActs: own?.turnActs, raging: !!own?.raging,
     } : undefined,
-    ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
+    ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id, campaign) : {}),
+    ...terrainFor(scene, gm),
+    terrainRevision: gm ? scene.terrainRevision ?? 0 : undefined,
+    alternating: campaign.alternating, strictness: campaign.strictness,
     tokens, map: open ? null : scene.map, grid: open && scene.map ? grid : scene.grid,
     locationId: scene.id, locationName: scene.name, blank: scene.blank,
     art: artFor(scene, gm),
@@ -182,9 +186,10 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.casts = scene.casts;
         view.undo = undo?.ticket;
         view.opportunities = campaign.opportunities !== false;
+        view.terrainSource = !!scene.asset && maps.hasGeometry(scene.asset);
         if (scene.pendingMove) {
-          const { request, id, at, cost, exits } = scene.pendingMove;
-          view.pendingMove = { request, id, at, cost, exits };
+          const { request, id, at, cost, exits, waypoints } = scene.pendingMove;
+          view.pendingMove = { request, id, at, cost, exits, waypoints };
         }
         const active = currentScene(campaign);
         view.awaitingLocation = active !== scene && active.pendingMove
@@ -230,6 +235,15 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
     const board = scene.grid ?? defaultGrid;
     const { cols, rows } = board;
+    if (cmd.type === 'checkRoute') {
+      if (seat?.role !== 'play' || seat.id !== cmd.id) return reject('access');
+      if (cmd.context !== scene.id) return reject('sceneChanged');
+      if (campaign.presentation || campaign.curtain ||
+          !scene.tokens.some(t => t.id === cmd.id && !t.hidden && visibleCell(scene.fog, board, t))) return reject('paused');
+      const result = checkRoute(scene, campaign, cmd);
+      if (result !== 'risk' && result !== 'clear') return reject(result);
+      return send(socket, { type: 'ack', id: result });
+    }
     if (cmd.type === 'signal') {
       if (!seat || seat.role === 'display') return reject('access');
       if (cmd.context !== scene.id || scene.id !== campaign.activeId) return reject('sceneChanged');
@@ -251,7 +265,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       send(socket, { type: 'ack' });
       return publish();
     }
-    const draft = structuredClone(campaign);
+    const draft = draftCampaign(campaign);
     const next = currentScene(draft, seat?.role === 'gm');
     let key: string | undefined;
     let id: string | undefined;
@@ -350,6 +364,9 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           next.areaRevision = cmd.revision + 1;
         }
         next.casts = next.casts!.filter(c => c !== notice);
+      } else if (cmd.type === 'terrain') {
+        const reason = changeTerrain(draft, next, maps, cmd);
+        if (reason) return reject(reason);
       } else if (cmd.type === 'mark') {
         if (!cmd.context) return reject('sceneChanged');
         if (next.pendingMove) return reject('pending');
@@ -381,7 +398,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (draft.scenes.some(s => s.pendingMove)) return reject('pending');
         draft.opportunities = cmd.enabled;
       } else if (cmd.type === 'resolveMove' || cmd.type === 'cancelMove') {
-        const reason = resolveMove(next, cmd);
+        const reason = resolveMove(next, cmd, draft);
         if (reason) return reject(reason);
       } else if (cmd.type === 'copyScene') {
         id = copyScene(draft, cmd.id);
@@ -458,7 +475,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!cmd.context) return reject('sceneChanged');
         if ((next.mapRevision ?? 0) !== cmd.revision) return reject('stale');
         if (!validGrid(maps, cmd.asset, cmd.grid)) return reject('invalid');
-        const reason = replaceMap(next, null, cmd.grid, cmd.asset);
+        const reason = replaceMap(next, null, cmd.grid, cmd.asset, maps);
         if (reason) return reject(reason);
       } else if (cmd.type === 'turn') {
         // A delayed handoff to someone who's already started must not restart their turn.
@@ -643,7 +660,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             }
             break;
           case 'move': {
-            const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false);
+            const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false, draft);
             if (reason) return reject(reason);
             break;
           }
@@ -686,7 +703,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           const before = campaign.scenes.find(s => s.id === location.id);
           if (before) alignCall(before, location);
         }
-        checkPendingMove(location);
+        checkPendingMove(location, draft);
       }
       // Staging a scene, including behind the curtain, must not change what the group hears.
       if (!draft.curtain) draft.soundtrack = currentScene(draft).music;

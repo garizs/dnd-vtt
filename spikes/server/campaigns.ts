@@ -7,6 +7,7 @@ import { archiveLimit, exportCampaign, importCampaign } from './archive.ts';
 import { MapTiles } from './map-tiles.ts';
 import { loadCampaign, migrateHealth, type Campaign } from './locations.ts';
 import { checkPendingMove } from './opportunities.ts';
+import { sourceTerrain } from './terrain.ts';
 import { registerLibrary } from './library.ts';
 
 const home = 'home';
@@ -38,7 +39,12 @@ function readGame(game: Game) {
   if (!last && game.id !== home) throw Error('В базе нет сохранения.');
   const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
   const campaign = loadCampaign(saved);
-  for (const scene of campaign.scenes) checkPendingMove(scene);
+  for (const scene of campaign.scenes) {
+    // Earlier saves kept all UVTT metadata in map_sources. An explicitly
+    // empty wall list is already edited and must not be repopulated.
+    if (!scene.terrain && scene.asset) scene.terrain = sourceTerrain(scene, game.maps);
+    checkPendingMove(scene, campaign);
+  }
   const migrated = migrateHealth(campaign);
   if (!saved || !('scenes' in saved) || migrated) game.save.run(saved ? 'migrate' : 'start', JSON.stringify(campaign));
   return campaign;

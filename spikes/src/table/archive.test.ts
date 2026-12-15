@@ -71,7 +71,7 @@ function game(db: DatabaseSync) {
   const portrait = image(db, photo);
   scene.tokens.push({
     kind: 'hero', id, name: profile.name, color: colors[0], portrait, x: 4, y: 5,
-    movement: { speed: profile.speed, spent: 15 }, health: { max: 21, current: 13, temp: 2 }, healthRevision: 3,
+    movement: { speed: profile.speed, spent: 15, odd: true }, health: { max: 21, current: 13, temp: 2 }, healthRevision: 3,
     slots: { revision: 2, levels: [{ level: 1, max: 3, current: 1 }] },
     actions: { action: 'used', bonus: true, reaction: false, prone: false, revision: 4 },
     turnSpells: [{ level: 1, economy: 'action' }],
@@ -82,6 +82,13 @@ function game(db: DatabaseSync) {
   scene.initiative.round = 4;
   scene.initiative.scores[id] = 18;
   scene.marks = [{ x: 3, y: 1, label: 'Сундук', note: 'Секрет', kind: 'trap', revealed: false }];
+  scene.terrain = {
+    walls: [{ from: { x: 2.5, y: 3 }, to: { x: 4, y: 3 }, kind: 'door', closed: false }],
+    difficult: fillFog(defaultGrid, true),
+  };
+  scene.terrainRevision = 2;
+  campaign.alternating = true;
+  campaign.strictness = 'warn';
   scene.fog = fillFog(defaultGrid, false);
   scene.area = { kind: 'cone', origin: { x: 5, y: 5 }, width: 5, angle: 90, size: 10 };
   scene.pendingMove = { id, request: randomUUID(), cost: 5, at: { x: 5, y: 5 }, path: [], exits: [], overrun: false };
@@ -122,6 +129,26 @@ it('restores current combat, sheets, private state and only referenced images in
   expect(await importCampaign(exportCampaign(dest, restored), database())).toEqual(restored);
   await expect(importCampaign(data, dest)).rejects.toThrow(/пустая/);
   expect(contents(dest)).toEqual({ images: ids, maps: [] });
+});
+
+it('rejects invalid terrain and out-of-grid doors before writing any assets', async () => {
+  const db = database(), dest = database();
+  const files = unzipSync(exportCampaign(db, game(db)));
+  const manifest = meta(files);
+  const terrain = currentScene(manifest.campaign).terrain!;
+  const original = structuredClone(terrain);
+  for (const malformed of [
+    { difficult: 'f' },
+    { difficult: 'x'.repeat(original.difficult!.length) },
+    { walls: [{ ...original.walls[0]!, to: { x: 17, y: 3 } }] },
+    { walls: [{ ...original.walls[0]!, closed: undefined }] },
+    { walls: [{ ...original.walls[0]!, from: original.walls[0]!.to }] },
+  ]) {
+    Object.assign(terrain, original, malformed);
+    files['campaign.json'] = encode(manifest);
+    await expect(importCampaign(pack(files), dest)).rejects.toThrow();
+    expect(contents(dest)).toEqual({ images: [], maps: [] });
+  }
 });
 
 async function mapped(db: DatabaseSync, reuseRaster = false) {

@@ -5,6 +5,7 @@ import { fitGrid } from '../src/table/calibration.ts';
 import { fillFog, revealedCells, visibleCell } from '../src/table/fog.ts';
 import { MapTiles, maxMapBytes } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
+import { resizeTerrain, sourceTerrain } from './terrain.ts';
 
 type Info = NonNullable<ReturnType<MapTiles['info']>>;
 
@@ -24,7 +25,7 @@ export function artFor(scene: Scene, gm = false) {
   return { id };
 }
 
-export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?: string) {
+export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?: string, maps?: MapTiles) {
   if (scene.pendingMove) return 'pending';
   const board = grid ?? defaultGrid;
   const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
@@ -34,6 +35,14 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
   // A mask belongs to one raster alignment. Keep replacement artwork closed
   // until deliberately revealed, even when the new dimensions happen to match.
   const previous = scene.grid ?? defaultGrid;
+  const newSource = scene.map !== map || scene.asset !== asset;
+  if (newSource) {
+    scene.terrain = asset && maps ? sourceTerrain({ ...scene, asset, grid }, maps) : undefined;
+  } else if (scene.terrain) {
+    const terrain = resizeTerrain(scene.terrain, previous, board);
+    if (!terrain) return 'fit';
+    scene.terrain = terrain;
+  }
   const replaced = scene.map !== map || scene.asset !== asset || previous.cellPx !== board.cellPx
       || previous.cols !== board.cols || previous.rows !== board.rows
       || previous.offsetX !== board.offsetX || previous.offsetY !== board.offsetY;
@@ -46,6 +55,7 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
     scene.fogRevision = (scene.fogRevision ?? 0) + 1;
   }
   if (replaced) {
+    scene.terrainRevision = (scene.terrainRevision ?? 0) + 1;
     delete scene.camera;
     scene.cameraRevision = (scene.cameraRevision ?? 0) + 1;
   }

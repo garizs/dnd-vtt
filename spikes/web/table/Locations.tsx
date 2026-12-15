@@ -4,6 +4,7 @@ import type { LocationInfo, View } from '../../src/table/protocol.ts';
 import { parseYouTube, watchUrl } from '../../src/table/youtube.ts';
 import type { Send } from './connection.ts';
 import { mapImage, Modal } from './Editor.tsx';
+import { MapChange, terrainLoss } from './MapChange.tsx';
 import './locations.css';
 
 const text = {
@@ -110,6 +111,8 @@ export function Locations({ view, images, send, disabled, error }: Props) {
             {open === 'create' || editing ? <LocationForm key={editing?.id ?? 'create'} location={editing}
               locations={locations} activeId={view.activeId} disabled={disabled || changed} send={send} onDirty={setDirty}
               currentMap={editing?.id === view.locationId && view.map ? images.get(view.map) : undefined}
+              tiled={editing?.id === view.locationId && !!view.art}
+              loss={editing?.id === view.locationId ? terrainLoss(view.terrain) : ''}
               copied={id => { if (id) setOpen({ id }); }}
               created={() => setOpen(undefined)} updated={() => setOpen(undefined)}
               deleted={() => setOpen(view.activeId ? { id: view.activeId } : 'create')} /> :
@@ -128,6 +131,8 @@ type FormProps = {
   locations: LocationInfo[];
   activeId?: string;
   currentMap?: string;
+  tiled: boolean;
+  loss: string;
   disabled: boolean;
   send: Send;
   onDirty: (dirty: boolean) => void;
@@ -137,10 +142,13 @@ type FormProps = {
   deleted: () => void;
 };
 
-function LocationForm({ location, locations, activeId, currentMap, disabled, send, onDirty, created, copied, updated, deleted }: FormProps) {
+function LocationForm({
+  location, locations, activeId, currentMap, tiled, loss, disabled, send, onDirty, created, copied, updated, deleted,
+}: FormProps) {
   const [name, setName] = useState(location?.name ?? '');
   const [music, setMusic] = useState(location?.music ? watchUrl(location.music) : '');
   const [confirm, setConfirm] = useState(false);
+  const [confirmMap, setConfirmMap] = useState(false);
   const [saved, setSaved] = useState(false);
   const [map, setMap] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -154,6 +162,7 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
   const badMusic = !!music.trim() && !track;
   const valid = !!trimmed && trimmed.length <= 48 && !duplicate && !badMusic && !loading && !mapError;
   const preview = map ?? currentMap;
+  const chooseLabel = preview || tiled ? 'Заменить карту' : 'Добавить карту';
   const dirty = loading || mapError || !!map || trimmed !== (location?.name ?? '')
     || badMusic || track?.videoId !== location?.music?.videoId || track?.start !== location?.music?.start;
   useEffect(() => {
@@ -188,6 +197,12 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!valid || disabled) return;
+    if (location && map && map !== currentMap && loss) return setConfirmMap(true);
+    save();
+  }
+
+  function save() {
+    setConfirmMap(false);
     if (location) send({ type: 'updateScene', id: location.id, name: trimmed, music: track, map }, () => {
       if (location.id === activeId) updated();
       else { setSaved(true); setMap(undefined); }
@@ -205,13 +220,13 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
     <section className="location-map" aria-label="Карта локации">
       <div className={'location-map-preview' + (loading ? ' is-loading' : '')} data-testid="location-map-preview">
         {preview ? <img src={preview} alt="Предпросмотр карты локации" data-testid="location-map-image" /> :
-          <span><MapPin />Карта по умолчанию</span>}
+          <span><MapPin />{tiled ? 'Загруженная карта' : 'Карта по умолчанию'}</span>}
         {map && <small>Новая карта</small>}
       </div>
       <div className="location-map-controls">
-        <label className="button upload"><ImagePlus />{preview ? 'Заменить карту' : 'Добавить карту'}
+        <label className="button upload"><ImagePlus />{chooseLabel}
           <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled || loading}
-            aria-label={preview ? 'Заменить карту локации' : 'Добавить карту локации'} data-testid="location-map-file"
+            aria-label={chooseLabel + ' локации'} data-testid="location-map-file"
             onChange={event => {
               const file = event.target.files?.[0];
               if (file) void chooseMap(file);
@@ -220,7 +235,7 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
         </label>
         <small role={loading ? 'status' : undefined}>{loading ? 'Готовим карту…' : 'JPG, PNG, WebP · до 20 МБ · кадр 16:9'}</small>
         {(map || loading || mapError) && <button type="button" className="plain" disabled={disabled}
-          data-testid="location-map-clear" onClick={clearMap}><X />{currentMap ? 'Отменить замену' : 'Убрать файл'}</button>}
+          data-testid="location-map-clear" onClick={clearMap}><X />{currentMap || tiled ? 'Отменить замену' : 'Убрать файл'}</button>}
       </div>
     </section>
     {mapError && <small role="alert" className="location-map-error" data-testid="location-map-error">
@@ -246,6 +261,8 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
     <button type="submit" className="primary wide" disabled={!valid || disabled} data-testid="location-save">
       {location ? 'Сохранить' : 'Добавить в библиотеку'}
     </button>
+    {confirmMap && loss && <MapChange loss={loss} action="Заменить карту" disabled={!valid || disabled}
+      close={() => setConfirmMap(false)} confirm={save} />}
     <small className="location-saved" role="status">{saved ? 'Изменения сохранены' : !location ? 'Новая локация откроется только у мастера.'
       : dirty && location.id !== activeId ? 'Сохраните изменения перед показом игрокам.' : '\u00a0'}</small>
     {location && location.id !== activeId && <div className="location-delete">

@@ -95,16 +95,19 @@ function offset(from: Cell, dx: number, dy: number, view: View, crossing = false
 
 function Movement({ view, images, disabled, send, me }: TableProps & { me: Token }) {
   const [at, place] = useState<Cell>();
+  const [waypoints, setWaypoints] = useState<Cell[]>([]);
+  function cancelPlan() { place(undefined); setWaypoints([]); }
   const pending = view.pendingMove;
   const allowed = !me.defeated && (!view.initiative || view.turn === me.id);
   const signals = useSignals(view, send, disabled);
   const canChoose = allowed && !disabled && !pending && !signals.active;
-  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
+  useEffect(cancelPlan, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
   const destination = pending?.at ?? at;
-  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog) : undefined,
-    [allowed, view.tokens, me, view.turn, destination, view.grid, view.fog]);
+  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog,
+    { ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: pending ? pending.waypoints : waypoints }) : undefined,
+    [allowed, view.tokens, me, view.turn, destination, view.grid, view.fog, view.ground, view.strictness, view.alternating, pending, waypoints]);
   function select(cell: Cell) {
-    place(sameCell(cell, me) ? undefined : cell);
+    place(sameCell(cell, me) && !waypoints.length ? undefined : cell);
     return cell;
   }
   return <>
@@ -119,8 +122,8 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
       : !plan ? <p>{ru.waiting}</p>
-      : at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send}
-        disabled={disabled} cancel={() => place(undefined)} />
+      : at && (!sameCell(at, me) || waypoints.length > 0) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send}
+        disabled={disabled} setWaypoints={setWaypoints} cancel={cancelPlan} />
       : <p>{ru.phoneHint} {plan.mine ? ru.reach : ru.freeHint}</p>}
   </>;
 }

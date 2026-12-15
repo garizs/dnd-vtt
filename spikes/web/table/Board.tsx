@@ -9,6 +9,7 @@ import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 import { FogLayer, type FogPlacement } from './Fog.tsx';
 import { MarksLayer, type MarkPlacement } from './Marks.tsx';
 import { SignalLayer, type BoardSignals } from './Signals.tsx';
+import { TerrainLayer, type TerrainPlacement } from './Terrain.tsx';
 import { TileLayer } from './TileLayer.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
@@ -51,6 +52,7 @@ type Props = {
   placement?: AreaPlacement;
   fogPlacement?: FogPlacement;
   markPlacement?: MarkPlacement;
+  terrainPlacement?: TerrainPlacement;
   signals?: BoardSignals;
 };
 type Press = Cell & {
@@ -65,10 +67,10 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement, signals }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
-  const aiming = !!(placement || fogPlacement || markPlacement);
+  const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
   const ref = useRef<HTMLDivElement>(null);
   const measuring = !!signals?.points;
   const start = useRef<Press | null>(null);
@@ -189,6 +191,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     {view.art && view.grid ? <TileLayer view={view} />
       : view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <GridLines {...grid} />
+    <TerrainLayer view={view} placement={terrainPlacement} />
     {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
       {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}
@@ -203,6 +206,12 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
           points={points} />
         {plan.path.cells.slice(1, -1).map(p => <circle key={coord(p)} cx={p.x*100+50} cy={p.y*100+50} r="10" strokeWidth="4" />)}
       </g>
+    </svg>}
+    {!!plan?.waypoints?.length && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
+      {plan.waypoints.map((p, i) => <g key={i} transform={'translate(' + (100 * p.x + 50) + ',' + (100 * p.y + 50) + ')'}>
+        <circle r="30" fill="#172322" stroke="#ffde8e" strokeWidth="5" />
+        <text fill="#ffde8e" textAnchor="middle" y="14" fontSize="42" fontWeight="bold">{i + 1}</text>
+      </g>)}
     </svg>}
     {at && <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at)}>
       <span>{plan?.reason ? '×' : coord(at)}</span>

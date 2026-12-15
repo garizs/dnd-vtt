@@ -1,0 +1,150 @@
+import { expect, it } from 'vitest';
+import { actionsOf } from './actions.ts';
+import { compileWalls } from './barriers.ts';
+import { planMove, riskyDestinations, type RouteOptions } from './movement.ts';
+import { colors, type Token } from './protocol.ts';
+
+const cell = (x: number, y = 0) => ({ x, y });
+const hero: Token = {
+  id: 'hero', name: 'Лия', kind: 'hero', x: 0, y: 0, color: colors[0], portrait: null,
+  movement: { speed: 30, spent: 0 },
+};
+const grid = { cols: 3, rows: 3 };
+
+// PHB 2014 p. 192 and DMG 2014 pp. 251–252.
+it('carries diagonal parity through straight steps, waypoints and separate moves in the same turn', () => {
+  const target = cell(3, 3);
+  const route = (options: RouteOptions, dest = target, actor = hero) =>
+    planMove([actor], actor, actor.id, dest, false, undefined, undefined, options);
+  expect(route({}).path).toMatchObject({ cost: 15, diagonals: 3 });
+  expect(route({ alternating: true }).path).toMatchObject({ cost: 20, diagonals: 3 });
+  const waypoints = [cell(1, 1), cell(2, 1)];
+  const plan = route({ waypoints, alternating: true }, cell(3, 2));
+  expect(plan.waypoints).toEqual(waypoints);
+  expect(plan.path?.cells).toEqual([cell(0), ...waypoints, cell(3, 2)]);
+  expect(plan.path).toMatchObject({ cost: 20, diagonals: 2 });
+  const moved = { ...hero, movement: { speed: 30, spent: 5, odd: true } };
+  const second = route({ alternating: true }, cell(1, 1), moved);
+  expect(second.path?.cells).toEqual([cell(0), cell(1, 1)]);
+  expect(second.path).toMatchObject({ cost: 10, diagonals: 1 });
+  expect(second.remaining).toBe(25);
+  expect(route({}, cell(1, 1), moved).path?.cost).toBe(5);
+});
+
+// PHB 2014 pp. 190–192. Occupied space and difficult ground overlap.
+it('charges difficult terrain once, adds crawling and allows passing but not stopping on an ally', () => {
+  const row = { cols: 3, rows: 1 };
+  const ally = { ...hero, id: 'ally', x: 1 };
+  const options = { ground: { difficult: '6' }, waypoints: [cell(1)] };
+  const move = (actor: Token, other: Token) =>
+    planMove([actor, other], actor, actor.id, cell(2), false, row, undefined, options);
+  const walk = move(hero, ally);
+  expect(walk.path?.cost).toBe(20);
+  expect(walk.paths.has('B1')).toBe(false);
+  expect(planMove([hero, ally], hero, hero.id, cell(1), false, row, undefined, options).reason).toBe('occupied');
+  const prone = { ...hero, actions: { ...actionsOf(hero), prone: true } };
+  expect(move(prone, ally).path?.cost).toBe(30);
+  expect(move(hero, { ...ally, kind: 'mob' }).reason).toBe('blocked');
+  expect(move(hero, { ...ally, kind: 'mob', hidden: true }).path?.cells).toEqual(walk.path?.cells);
+});
+
+// DMG 2014 pp. 251–252. C2, B3 and C3 are difficult. B2 costs 5 via
+// a diagonal, but reaching it for 10 with even parity saves 10 on entry to C3.
+it('retains a costlier prefix when it minimizes the whole route, with and without a waypoint', () => {
+  for (const waypoints of [[], [cell(1, 1)]]) {
+    const options = { alternating: true, ground: { difficult: '058' }, waypoints };
+    const plan = planMove([hero], hero, hero.id, cell(2, 2), false, grid, undefined, options);
+    expect(plan.path).toMatchObject({ cost: 20, diagonals: 1 });
+    expect(plan.path?.previous).toMatchObject({ at: cell(1, 1), cost: 10, diagonals: 0 });
+    expect(plan.reachable.get('B2')?.cost).toBe(5);
+    expect(plan.reachable.get('C3')).toBe(plan.path);
+    expect(plan.paths.get('C3')).toBe(plan.path);
+    const overlay = planMove([hero], hero, hero.id, undefined, false, grid, undefined, options);
+    expect(overlay.reachable.get('C3')?.cells).toEqual(plan.path?.cells);
+    expect(overlay.paths.get('C3')).toBe(overlay.reachable.get('C3'));
+  }
+});
+
+// PHB 2014 p. 192. A diagonal cannot cut the corner of a wall.
+it('routes around a wall tip and blocks a closed passage both in and out of combat', () => {
+  const board = { cols: 2, rows: 2 };
+  for (const turn of [hero.id, null]) {
+    const route = (height: number) => {
+      const blocked = compileWalls([{ kind: 'wall', from: cell(1), to: cell(1, height) }], board);
+      return planMove([hero], hero, turn, cell(1, 1), false, board, undefined, { ground: { blocked } });
+    };
+    expect(route(1).path?.cells).toEqual([cell(0), cell(0, 1), cell(1, 1)]);
+    const closed = route(2);
+    expect(closed.reason).toBe('blocked');
+    expect(closed.paths.has('B2')).toBe(false);
+  }
+});
+
+// PHB 2014 pp. 192, 195 and DMG 2014 pp. 251–252. Two diagonal squares
+// put C3 outside the guard's 10 ft reach only with alternating diagonals.
+it('uses the selected distance rule for exits, including warned overruns and overlay cells', () => {
+  const guard: Token = { ...hero, id: 'guard', kind: 'mob', reach: 10 };
+  const actor = { ...hero, ...cell(1, 1), movement: { speed: 30, spent: 30 } };
+  const target = cell(2, 2);
+  const route = (options: RouteOptions, mover = actor) =>
+    planMove([mover, guard], mover, mover.id, target, false, grid, undefined, options);
+  const block = route({ alternating: true, strictness: 'block' });
+  const warn = route({ alternating: true, strictness: 'warn' });
+  expect(block.reason).toBe('range');
+  expect(block.exits).toEqual([]);
+  expect(warn.reason).toBe('range');
+  expect(warn.path?.cells).toEqual(block.path?.cells);
+  expect(warn.exits).toEqual([{ id: guard.id, from: cell(1, 1), to: target }]);
+  expect(warn.reachable.size).toBe(0);
+  expect(route({ strictness: 'warn' }).exits).toEqual([]);
+  const fresh = { ...actor, movement: { speed: 30, spent: 0 } };
+  expect(riskyDestinations([guard], fresh, route({ alternating: true }, fresh))).toContain('C3');
+  expect(riskyDestinations([guard], fresh, route({}, fresh))).not.toContain('C3');
+});
+
+it('ignores restrictions in off mode but respects fog, occupancy, turn ownership and diagonal cost', () => {
+  const actor = { ...hero, movement: { speed: 30, spent: 30 } };
+  const guard: Token = { ...hero, id: 'guard', kind: 'mob', ...cell(1, 1) };
+  const blocked = compileWalls([{ kind: 'wall', from: cell(1), to: cell(1, 3) }], grid);
+  const options: RouteOptions = {
+    alternating: true, ground: { blocked, difficult: 'ff8' }, waypoints: [cell(1, 1)], strictness: 'off',
+  };
+  const route = (target = cell(2, 2), fog?: string, turn = actor.id) =>
+    planMove([actor, guard], actor, turn, target, false, grid, fog, options);
+  const free = route();
+  expect(free.reason).toBeUndefined();
+  expect(free.path).toMatchObject({ cost: 15, diagonals: 2 });
+  expect(free.exits).toEqual([]);
+  expect(riskyDestinations([guard], actor, free)).toEqual([]);
+  expect(free.reachable.get('C3')).toBe(free.path);
+  expect(route(guard).reason).toBe('occupied');
+  expect(route(guard, 'f78').reason).toBe('blocked');
+  expect(route(undefined, 'f78').paths.size).toBe(0);
+  expect(route(undefined, undefined, guard.id).reason).toBe('access');
+});
+
+it('requires all waypoints in order even when the route doubles back or the destination is the origin', () => {
+  const waypoints = [cell(2), cell(1), cell(1), cell(2)];
+  const plan = planMove([hero], hero, hero.id, cell(0), false, grid, undefined, { waypoints });
+  expect(plan.path?.cells).toEqual([cell(0), cell(1), cell(2), cell(1), cell(2), cell(1), cell(0)]);
+  expect(plan.reachable.get('A1')).toBe(plan.path);
+  for (const points of [[cell(3)], [cell(0, -1)], Array(13).fill(cell(1))]) {
+    const invalid = planMove([hero], hero, hero.id, cell(2), false, grid, undefined,
+      { waypoints: points, strictness: 'off' });
+    expect(invalid.reason).toBe('blocked');
+    expect(invalid.paths.size).toBe(0);
+  }
+});
+
+it('keeps both parities across twelve long legs on a 200 × 200 board', () => {
+  const board = { cols: 200, rows: 200 };
+  const corner = cell(199, 199);
+  const waypoints = Array.from({ length: 12 }, (_, i) => i % 2 ? cell(0) : corner);
+  const plan = planMove([hero], hero, hero.id, cell(1, 1), false, board, undefined,
+    { waypoints, alternating: true });
+  const diagonals = 12 * 199 + 1;
+  expect(plan.reason).toBe('range');
+  expect(plan.path).toMatchObject({ diagonals, cost: 5 * (diagonals + Math.floor(diagonals / 2)) });
+  expect(plan.path?.cells).toHaveLength(diagonals + 1);
+  expect(plan.reachable.size).toBe(0);
+});
