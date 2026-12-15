@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beginTurn, reviseActions } from '../src/table/actions.ts';
+import type { HeroProfile } from '../src/table/profile.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
 import { colors, defaultGrid, exampleSpeed, inBounds, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
@@ -8,6 +9,7 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  casts?: View['casts'];
   asset?: string;
   mapRevision?: number;
   grid?: View['grid'];
@@ -21,6 +23,7 @@ type Board = {
   revision: number;
 };
 type Room = {
+  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string }>;
   rolls?: View['rolls'];
   edition: '2014';
   owners: Record<string, string>;
@@ -88,7 +91,7 @@ export function currentScene(campaign: Campaign, gm = false) {
 
 export function createScene(campaign: Campaign, info: LocationInfo, map: string | null) {
   const tokens = currentScene(campaign, true).tokens.filter(t => t.kind === 'hero').map(t => ({
-    ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined,
+    ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined, turnSpells: undefined,
   }));
   const scene: Scene = { ...info, tokens, blank: true, map, turn: null, initiative: null, revision: 0 };
   // A new location starts with the default grid even when the party came from a bigger map.
@@ -133,7 +136,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
       } else {
         const cell = spawnCell(scene);
         if (!cell) return false;
-        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 }, actions: undefined });
+        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 }, actions: undefined, turnSpells: undefined });
       }
     }
     syncRoster(scene, availabilityChanged);
@@ -146,6 +149,7 @@ export const defeatedIds = (scene: Scene) => new Set(scene.tokens.filter(t => t.
 
 /** Called on an actual turn boundary, including a new round with one participant. */
 export function startTurnOrEndCombat(scene: Scene) {
+  for (const token of scene.tokens) delete token.turnSpells;
   if (scene.turn) {
     beginTurn(scene.tokens.find(t => t.id === scene.turn)!);
     return;
@@ -200,6 +204,7 @@ export function copyScene(campaign: Campaign, id: string) {
   copy.initiative = null;
   copy.revision = 0;
   delete copy.pendingMove;
+  delete copy.casts;
   delete copy.areaRevision;
   startTurnOrEndCombat(copy);
   for (const token of copy.tokens) {

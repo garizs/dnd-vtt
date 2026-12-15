@@ -13,6 +13,7 @@ import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
+import { applySpell } from '../src/table/casting.ts';
 import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
@@ -43,7 +44,13 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
   }));
   const queue = scene.initiative;
+  const binding = seat.role === 'play' && campaign.sheets?.[seat.id];
   return {
+    sheet: binding ? {
+      characterId: binding.profile.characterId, revision: binding.revision, operation: binding.operation,
+      pact: binding.profile.pact, resources: binding.profile.resources, concentration: binding.profile.concentration,
+      turnSpells: scene.tokens.find(t => seat.role === 'play' && t.id === seat.id)?.turnSpells,
+    } : undefined,
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: scene.map, grid: scene.grid, locationId: scene.id, locationName: scene.name, blank: scene.blank,
     art: artFor(scene),
@@ -126,6 +133,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
         view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
         view.activeId = campaign.activeId;
+        view.casts = scene.casts;
         view.undo = undo?.ticket;
         view.opportunities = campaign.opportunities !== false;
         if (scene.pendingMove) {
@@ -218,14 +226,28 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       key = secret();
       draft.owners[key] = id;
       seat = { role: 'play', id };
-      next.tokens.push({ id, kind: 'hero', movement: { speed: cmd.speed, spent: 0 }, ...at, name: cmd.name, color: cmd.color, portrait: image(cmd.portrait) });
+      const { profile } = cmd;
+      if (profile) {
+        if (cmd.speed !== profile.speed || cmd.name !== profile.name) return reject('invalid');
+        // A character ID is not an access credential. Replacing the existing
+        // owner requires the GM's explicit transfer to a volunteering device.
+        if (Object.values(draft.sheets ?? {}).some(s => s.profile.characterId === profile.characterId)) return reject('duplicateHero');
+        draft.sheets ??= {};
+        draft.sheets[id] = { profile, revision: 0 };
+      }
+      next.tokens.push({
+        id, kind: 'hero', movement: { speed: cmd.speed, spent: 0 }, ...at, name: cmd.name, color: cmd.color,
+        portrait: image(cmd.portrait), health: profile?.hp,
+        slots: profile ? { revision: 0, levels: profile.slots.max.flatMap((max, i) =>
+          max ? [{ level: i + 1, max, current: max - profile.slots.used[i]! }] : []) } : undefined,
+      });
     } else {
       if (!seat || seat.role === 'display') return reject('access');
       if (seat.role === 'play') {
         if (campaign.curtain) return reject('paused');
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
-              && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots') return reject('access');
+              && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
@@ -233,12 +255,23 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
       if ('at' in cmd && !inBounds(cmd.at, board)) return reject('invalid');
       if (cmd.type === 'move' && !inBounds(cmd.from, board)) return reject('invalid');
-      if (cmd.type === 'area' && cmd.area && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
+      if ((cmd.type === 'area' || cmd.type === 'cast') && cmd.area
+          && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
       if (cmd.type === 'roll') {
         const reason = addRoll(draft, seat, cmd);
         if (reason) return reject(reason);
+      } else if (cmd.type === 'resolveCast') {
+        if (!cmd.context) return reject('sceneChanged');
+        const notice = next.casts?.find(c => c.operation === cmd.operation);
+        if (!notice) return reject('stale');
+        if (cmd.show) {
+          if (!notice.area || cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
+          next.area = notice.area;
+          next.areaRevision = cmd.revision + 1;
+        }
+        next.casts = next.casts!.filter(c => c !== notice);
       } else if (cmd.type === 'area') {
         if (!cmd.context) return reject('sceneChanged');
         if (cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
@@ -376,6 +409,34 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!token) return reject('access');
         if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
         switch (cmd.type) {
+          case 'cast': {
+            if (!cmd.context || seat.role !== 'play') return reject('access');
+            const binding = draft.sheets?.[cmd.id];
+            if (!binding) return reject('access');
+            if (binding.operation === cmd.operation) return send(socket, { type: 'ack' });
+            if (binding.revision !== cmd.revision || cmd.actionRevision !== actionsOf(token).revision
+                || cmd.slotRevision !== token.slots?.revision
+                || cmd.initiativeRevision !== (next.initiative ? next.revision : null)) return reject('stale');
+            if (next.pendingMove?.id === token.id || (next.casts?.length ?? 0) >= 32) return reject('pending');
+            if ((cmd.area && cmd.targets.length) || new Set(cmd.targets).size !== cmd.targets.length) return reject('invalid');
+            if (cmd.targets.some(id => !next.tokens.some(t => t.id === id && !t.hidden))) return reject('access');
+            if (next.casts?.some(c => c.operation === cmd.operation)) return reject('stale');
+            const source = cmd.request.source;
+            const spell = binding.profile.spells.find(s => s.id === cmd.request.spellId
+              && s.classId === cmd.request.classId && s.resourceId === cmd.request.resourceId);
+            if (!spell) return reject('access');
+            const reason = applySpell(binding.profile, token, next.turn, cmd.request);
+            if (reason) return reject(reason);
+            binding.operation = cmd.operation;
+            binding.revision++;
+            const level = source === 'pact' ? binding.profile.pact!.level
+              : source?.startsWith('spellcasting:') ? Number(source.split(':')[1]) : spell.fixedSlot ?? spell.level;
+            next.casts ??= [];
+            next.casts.push({
+              id: cmd.id, operation: cmd.operation, label: cmd.label, targets: cmd.targets, area: cmd.area, level,
+            });
+            break;
+          }
           case 'action': {
             if (!next.initiative) return reject('access');
             if (cmd.initiativeRevision !== next.revision || cmd.revision !== actionsOf(token).revision) return reject('stale');
@@ -384,11 +445,15 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             break;
           }
           case 'slots': {
+            if (draft.sheets?.[token.id] && cmd.change.kind === 'set') return reject('access');
             const reason = applySlots(token, cmd.revision, cmd.change);
             if (reason) return reject(reason);
             break;
           }
           case 'health': {
+            if (draft.sheets?.[token.id] && cmd.change.kind === 'clear') return reject('access');
+            if (seat.role === 'play' && draft.sheets?.[token.id] && cmd.change.kind === 'set'
+                && cmd.change.max !== token.health?.max) return reject('access');
             if ((token.healthRevision ?? 0) !== cmd.revision) return reject('stale');
             const health = changeHealth(token.health, cmd.change);
             if (!health && cmd.change.kind !== 'clear') return reject('invalid');
@@ -417,7 +482,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
               if (seat.role !== 'gm') return reject('access');
               token.reach = cmd.reach;
             }
-            if (seat.role === 'play' && next.turn && cmd.speed !== token.movement!.speed) return reject('access');
+            if (seat.role === 'play' && (next.turn || draft.sheets?.[token.id])
+                && cmd.speed !== token.movement!.speed) return reject('access');
             if (next.turn && cmd.speed !== token.movement!.speed) reviseActions(token);
             token.movement!.speed = cmd.speed;
             token.name = cmd.name;
@@ -426,6 +492,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (token.kind === 'mob' && cmd.stats) token.stats = cmd.stats;
             break;
           case 'remove':
+            if (draft.sheets) delete draft.sheets[token.id];
             next.tokens = next.tokens.filter(t => t !== token);
             for (const k of Object.keys(draft.owners)) if (draft.owners[k] === token.id) delete draft.owners[k];
             break;
@@ -435,7 +502,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.type !== 'login') {
       if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
-        || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat' || cmd.type === 'slots')
+        || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
+            || cmd.type === 'slots' || cmd.type === 'cast')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) checkPendingMove(location);

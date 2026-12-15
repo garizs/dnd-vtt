@@ -7,7 +7,7 @@ import type { Campaign } from './locations.ts';
 // Never restore credentials, undo a roll, or rewind across another participant's write.
 export type Undo = { before: Campaign; ticket: NonNullable<View['undo']> };
 const edits = {
-  area: 'область', action: 'ресурсы хода', slots: 'ячейки', health: 'изменение HP',
+  area: 'область', resolveCast: 'решение по заклинанию', action: 'ресурсы хода', slots: 'ячейки', health: 'изменение HP',
   turn: 'управление боем', advance: 'переход хода', initiative: 'очередь',
   move: 'перемещение', resolveMove: 'решение о реакциях', defeat: 'отметку поражения',
   opportunities: 'настройку реакций', map: 'смену карты', calibrate: 'настройку карты', hide: 'видимость',

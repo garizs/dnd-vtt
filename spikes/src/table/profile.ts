@@ -21,6 +21,7 @@ const list = <T extends z.ZodType>(item: T, limit: number) =>
 // A source can be compound, e.g. owner:feat:magic-initiate or act:trait:luck#1.
 const id = z.string().max(128, { abort: true }).regex(/^[a-zA-Z0-9_-]+(?:[.:#][a-zA-Z0-9_-]+)*$/)
   .refine(key => key.split(/[.:#]/).every(part => part !== 'prototype' && !Object.hasOwn(Object.prototype, part)));
+export { id as profileId };
 const bonus = z.int().min(-999).max(999);
 const stat = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 const skill = z.enum([

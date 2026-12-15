@@ -25,9 +25,9 @@ export function artFor(scene: Scene) {
 export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?: string) {
   if (scene.pendingMove) return 'pending';
   const board = grid ?? defaultGrid;
-  const origin = scene.area?.origin;
+  const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
   if (scene.tokens.some(t => !inBounds(t, board))
-      || (origin && (origin.x > board.cols || origin.y > board.rows))) return 'fit';
+      || templates.some(a => a && (a.origin.x > board.cols || a.origin.y > board.rows))) return 'fit';
   scene.map = map;
   scene.grid = grid;
   scene.asset = asset;

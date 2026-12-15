@@ -3,6 +3,8 @@ import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
+import { heroProfile, type HeroProfile } from './profile.ts';
+import { castRequest } from './casting.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -86,7 +88,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancelRecovery') }),
   z.object({ type: z.literal('transfer'), id, pin: z.string().regex(/^\d{6}$/) }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
-  look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/) }),
+  look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional() }),
   look.extend({ type: z.literal('addHero'), at: cell, reach }),
   look.extend({
     type: z.literal('add'), ...stats.shape, reach, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
@@ -95,26 +97,32 @@ export const command = z.discriminatedUnion('type', [
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
+  z.object({
+    type: z.literal('cast'), id, operation: id, revision, initiativeRevision: revision.nullable(),
+    actionRevision: revision, slotRevision: revision, request: castRequest,
+    targets: z.array(id).max(128), area: area.optional(), label: z.string().trim().min(1).max(120),
+  }),
+  z.object({ type: z.literal('resolveCast'), operation: id, show: z.boolean(), revision }),
   z.object({ type: z.literal('defeat'), id, defeated: z.boolean() }),
   z.object({ type: z.literal('action'), id, revision, initiativeRevision: revision, change: actionChange }),
   z.object({
     type: z.literal('move'), id, at: cell, from: cell, turn: id.nullable(), override: z.boolean().optional(),
     revision: revision.optional(), initiativeRevision: revision.optional(), relocate: z.boolean().optional(),
-    preview: z.object({ path: z.array(cell).max(cols * rows), cost: z.int().nonnegative(), risk: z.boolean() }).optional(),
+    preview: z.object({ path: z.array(cell).max(maxAxis ** 2), cost: z.int().nonnegative(), risk: z.boolean() }).optional(),
   }),
   z.object({ type: z.literal('opportunities'), enabled: z.boolean() }),
   z.object({ type: z.literal('area'), area: area.nullable(), revision }),
   z.object({ type: z.literal('cancelMove'), id, request: id }),
-  z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(cols * rows) }),
+  z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(maxAxis ** 2) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
   z.object({ type: z.literal('remove'), id }),
   z.object({
     type: z.literal('turn'), id: id.nullable(), revision: revision.nullable().optional(),
-    remove: z.array(id).max(cols * rows * 2).optional(),
+    remove: z.array(id).max(maxAxis ** 2).optional(),
   }),
   z.object({ type: z.literal('advance'), id, revision }),
   z.object({
-    type: z.literal('initiative'), revision, order: z.array(id).min(1).max(cols * rows),
+    type: z.literal('initiative'), revision, order: z.array(id).min(1).max(maxAxis ** 2),
     scores: z.record(id, z.int().min(-999).max(999)),
   }),
   z.object({ type: z.literal('present'), image: jpeg.max(3_500_000).nullable(), caption: z.string().trim().max(80) }),
@@ -128,6 +136,7 @@ export type Stats = z.infer<typeof stats>;
 export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   movement?: { speed: number; spent: number };
   actions?: Actions;
+  turnSpells?: { economy: HeroProfile['spells'][number]['economy']; level: number }[];
   reach?: number;
   health?: Health;
   slots?: SpellSlots;
@@ -140,6 +149,12 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
+  sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration'> & {
+    revision: number;
+    operation?: string;
+    turnSpells?: Token['turnSpells'];
+  };
   art?: { id: string };
   mapRevision?: number;
   grid?: Grid;
@@ -175,6 +190,6 @@ export interface View {
 }
 export type Response =
   | { type: 'ack'; key?: string; id?: string; pin?: string }
-  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateScene' | 'sceneChanged' | 'party' }
+  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };
