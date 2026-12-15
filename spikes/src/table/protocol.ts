@@ -7,18 +7,32 @@ import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
 export const rows = 9;
+export const maxAxis = 200;
+const axis = z.int().min(1).max(maxAxis);
+export const grid = z.object({
+  cols: axis, rows: axis, cellPx: z.number().min(1).max(32768),
+  offsetX: z.number().min(0).max(32768), offsetY: z.number().min(0).max(32768),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i), opacity: z.number().min(0).max(1),
+  thickness: z.number().min(0.5).max(5),
+});
+export type Grid = z.infer<typeof grid>;
+export const defaultGrid: Grid = {
+  cols, rows, cellPx: 100, offsetX: 0, offsetY: 0, color: '#ffffff', opacity: 0.2, thickness: 1,
+};
 export const colors = ['#68dcca', '#84b7ff', '#c69aff', '#f694bc', '#ff8869', '#f4c565', '#b7d876', '#e0d5c0'] as const;
 export const cell = z.object({
-  x: z.int().min(0).lt(cols),
-  y: z.int().min(0).lt(rows),
+  x: z.int().min(0).lt(maxAxis),
+  y: z.int().min(0).lt(maxAxis),
 });
 export type Cell = z.infer<typeof cell>;
+export const inBounds = ({ x, y }: Cell, grid: Pick<Grid, 'cols' | 'rows'>) =>
+  Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < grid.cols && y < grid.rows;
 // A template starts on a grid crossing, including the far edges. Lengths are
 // feet. The angle runs clockwise from east in screen coordinates.
 const length = z.int().min(1).max(999);
 export const area = z.object({
   kind: z.enum(['cone', 'cube', 'sphere', 'cylinder', 'line']),
-  origin: z.object({ x: z.int().min(0).max(cols), y: z.int().min(0).max(rows) }),
+  origin: z.object({ x: z.int().min(0).max(maxAxis), y: z.int().min(0).max(maxAxis) }),
   size: length, width: length, angle: z.number().min(0).lt(360),
 });
 export type Area = z.infer<typeof area>;
@@ -27,7 +41,11 @@ export type PendingMove = { request: string; id: string; at: Cell; cost: number;
 // PHB 2014 p. 195 / SRD 5.1 p. 95. Individual reach may differ.
 export const defaultReach = 5;
 const reach = z.int().min(0).max(999).optional();
-export const coord = ({ x, y }: Cell) => String.fromCharCode(65 + x) + (y + 1);
+export function coord({ x, y }: Cell) {
+  let column = '';
+  for (let n = x + 1; n > 0; n = Math.floor((n - 1) / 26)) column = String.fromCharCode(65 + (n - 1) % 26) + column;
+  return column + (y + 1);
+}
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 
 const jpeg = z.string().regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/);
@@ -121,6 +139,7 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  grid?: Grid;
   undo?: { id: string; label: string };
   rolls?: Roll[];
   area?: Area;

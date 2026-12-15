@@ -35,8 +35,8 @@
 .area-aim { z-index: 6; touch-action: none; cursor: crosshair; }
 .area-hit::after {
   content: ''; position: absolute; top: 4%; left: 4%; width: 20%; aspect-ratio: 1;
-  pointer-events: none; background: #ff7145; border: max(1px, .15cqw) solid #fff4e0;
-  box-shadow: 0 0 0 max(1px, .12cqw) #371918; transform: rotate(45deg);
+  pointer-events: none; background: #ff7145; border: max(1px, 2.4cqw) solid #fff4e0;
+  box-shadow: 0 0 0 max(1px, 1.92cqw) #371918; transform: rotate(45deg);
 }
 @media (max-height: 800px) {
   .panel.area-editor { gap: 11px; padding-block: 15px; }

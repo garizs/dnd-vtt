@@ -11,7 +11,7 @@ import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
-import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
+import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
   copyScene, createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, reorderScene, spawnCell,
@@ -43,7 +43,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const queue = scene.initiative;
   return {
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
-    tokens, map: scene.map, locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    tokens, map: scene.map, grid: scene.grid, locationId: scene.id, locationName: scene.name, blank: scene.blank,
     rolls: visibleRolls(campaign.rolls, seat),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
@@ -168,6 +168,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     }
     const scene = currentScene(campaign, seat?.role === 'gm');
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
+    const board = scene.grid ?? defaultGrid;
+    const { cols, rows } = board;
+    if ('at' in cmd && !inBounds(cmd.at, board)) return reject('invalid');
+    if (cmd.type === 'move' && !inBounds(cmd.from, board)) return reject('invalid');
+    if (cmd.type === 'area' && cmd.area && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
     if (cmd.type === 'undo') {
       if (seat?.role !== 'gm') return reject('access');
       if (undo?.ticket.id !== cmd.id) return reject('stale');

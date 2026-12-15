@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, type PointerEvent, type DragEvent } from 'react';
+import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
 import { CircleSlash2, EyeOff } from 'lucide-react';
-import { cols, rows, coord, type Token, type View, type Cell } from '../../src/table/protocol.ts';
+import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '../../src/table/protocol.ts';
 import type { MovePlan } from '../../src/table/movement.ts';
 import { paint } from './landscape.ts';
 import { mode } from './connection.ts';
@@ -46,29 +46,47 @@ type Props = {
   drop?: (file: File, dest: Cell) => void;
   placement?: AreaPlacement;
 };
-function position(p: Cell) {
-  return { left: p.x * 100 / cols + '%', top: p.y * 100 / rows + '%' };
+// SVG keeps fractional cell boundaries aligned with tokens even on a dense grid.
+function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
+  const vertical = Array.from({ length: cols + 1 }, (_, x) => `M${x} 0V${rows}`).join('');
+  const horizontal = Array.from({ length: rows + 1 }, (_, y) => `M0 ${y}H${cols}`).join('');
+  return <svg className="grid" viewBox={`0 0 ${cols} ${rows}`} preserveAspectRatio="none" aria-hidden="true">
+    <path d={vertical + horizontal} stroke={color} strokeWidth={thickness} opacity={opacity} vectorEffect="non-scaling-stroke" />
+  </svg>;
 }
+
 export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement }: Props) {
+  const grid = view.grid ?? defaultGrid;
+  const { cols, rows } = grid;
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
-  // The phone gives up some board height to show the active hero's controls.
-  const myTurn = view.turn === view.self;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const board = ref.current;
     if (!zoom || !board || !self) return;
     const scroller = board.parentElement!;
-    scroller.scrollTo({
+    // Initiative and turn controls change the space left for the map on phones.
+    const center = () => scroller.scrollTo({
       left: (self.x+.5)*board.clientWidth/cols - scroller.clientWidth/2,
       top: (self.y+.5)*board.clientHeight/rows - scroller.clientHeight/2,
     });
-  }, [zoom, self?.x, self?.y, myTurn]);
+    center();
+    const observer = new ResizeObserver(center);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [zoom, self?.x, self?.y, cols, rows]);
+  const pathBox = `0 0 ${cols * 100} ${rows * 100}`;
   const points = plan?.path?.cells.map(p => (p.x*100+50)+','+(p.y*100+50)).join(' ');
+  // Cut only reachable cells out of the shade, avoiding up to 40,000 SVG nodes.
+  const reachable = plan?.mine && Array.from(plan.reachable.values(), ({ at: { x, y } }) =>
+    `M${100*x+2} ${100*y+2}h96v96h-96Z`).join('');
   const occupied = new Set(view.tokens.map(coord));
   const template = placement ? placement.preview : view.area;
-  const cells = placement?.cells ?? (template ? areaCells(template) : []);
+  const cells = placement?.cells ?? (template ? areaCells(template, grid) : []);
   const covered = new Set(cells.map(coord));
+  function position(p: Cell) {
+    return { left: p.x * 100 / cols + '%', top: p.y * 100 / rows + '%' };
+  }
   function label(t: Token) {
     const left = occupied.has(coord({ x: t.x - 1, y: t.y }));
     const right = occupied.has(coord({ x: t.x + 1, y: t.y }));
@@ -84,6 +102,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     if (x >= 0 && y >= 0 && x < cols && y < rows) return { x, y };
   }
   return <div className={'board' + (zoom ? ' enlarged' : '')} ref={ref}
+    style={{ '--cols': cols, '--rows': rows } as CSSProperties}
     onDragOver={e => { if (drop) e.preventDefault(); }}
     onDrop={e => {
       e.preventDefault();
@@ -91,31 +110,32 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       const dest = cell(e);
       if (!placement && file && dest) drop?.(file, dest);
     }}
-    onPointerDown={e => { start.current = placement ? null : { x: e.clientX, y: e.clientY }; }}
+    onPointerDown={e => {
+      if (!placement && target && e.isPrimary && e.button === 0) start.current = { x: e.clientX, y: e.clientY };
+    }}
+    onPointerCancel={() => { start.current = null; }}
     onPointerUp={e => {
-      if (placement || !start.current || e.button !== 0 || !target) return;
+      if (!e.isPrimary || e.button !== 0) return;
+      const from = start.current;
+      start.current = null;
+      if (placement || !from || !target) return;
       const dest = cell(e);
       if (!dest) return;
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
-      if (Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 7) {
+      const threshold = id && mode === 'gm' ? Math.min(7, ref.current!.clientWidth / cols / 2) : 7;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > threshold) {
         if (id && mode === 'gm') target(dest, id);
       } else if (id && mode === 'gm') select?.(id);
       else target(dest);
-      start.current = null;
     }}>
     {view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
-    <div className="grid" />
-    {plan?.mine && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
-      {Array.from({ length: cols*rows }, (_, i) => {
-        const x = i % cols, y = Math.floor(i / cols);
-        const path = plan.paths.get(coord({ x, y }));
-        const reachable = path && path.cost <= plan.remaining;
-        return <rect key={i} x={100*x+2} y={100*y+2} width="96" height="96"
-          fill={reachable ? '#42edcc30' : '#07171c62'} stroke={reachable ? '#9af5d9aa' : 'none'} strokeWidth="2" />;
-      })}
+    <GridLines {...grid} />
+    {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
+      <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
+      {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}
     </svg>}
-    {template && <AreaLayer template={template} cells={cells} draft={!!placement} />}
-    {plan?.path && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
+    {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
+    {plan?.path && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
         <polyline fill="none" strokeWidth="14" points={points} />
         <polyline fill="none" stroke={plan.reason ? '#ff977f' : '#ffde8e'} strokeWidth="7"
@@ -131,7 +151,9 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
         covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
-      onPointerDown={e => { if (mode === 'gm' && !placement) e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerDown={e => {
+        if (mode === 'gm' && !placement && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+      }}
       onPointerMove={e => {
         const el = e.currentTarget;
         if (mode !== 'gm' || !start.current || !el.hasPointerCapture(e.pointerId)) return;

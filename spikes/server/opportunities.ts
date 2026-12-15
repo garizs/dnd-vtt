@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
-import { planMove, reachExits, type MovePlan } from '../src/table/movement.ts';
+import { planMove, riskyDestinations, type MovePlan } from '../src/table/movement.ts';
 import {
   sameCell, type Cell, type Command, type PendingMove, type ReachExit, type Token, type View,
 } from '../src/table/protocol.ts';
@@ -18,12 +18,8 @@ export function playerMovement(scene: Scene, id: string): Pick<View, 'pendingMov
   }
   const actor = scene.tokens.find(t => t.id === id)!;
   if (actor.actions?.action === 'disengage') return {};
-  const { paths, remaining } = planMove(scene.tokens, actor, scene.turn);
-  const riskyCells: string[] = [];
-  for (const [key, path] of paths) {
-    if (path.cost <= remaining && reachExits(scene.tokens, actor, path.cells).length) riskyCells.push(key);
-  }
-  return { riskyCells };
+  const plan = planMove(scene.tokens, actor, scene.turn, undefined, false, scene.grid);
+  return { riskyCells: riskyDestinations(scene.tokens, actor, plan) };
 }
 
 function commitMove(token: Token, at: Cell, cost: number) {
@@ -46,7 +42,7 @@ export function moveToken(
       || (cmd.initiativeRevision != null && cmd.initiativeRevision !== scene.revision)
       || (cmd.revision != null && cmd.revision !== actionsOf(token).revision)) return 'stale';
   if (sameCell(cmd.at, token)) return 'invalid';
-  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override);
+  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, scene.grid);
   if (plan.reason === 'occupied') return 'occupied';
   // SRD 5.1 p. 95. Teleportation and involuntary movement have no walking path.
   if (cmd.relocate) {
@@ -86,7 +82,7 @@ export function checkPendingMove(scene: Scene) {
     delete scene.pendingMove;
     return;
   }
-  const plan = planMove(scene.tokens, actor, scene.turn, pending.at, pending.overrun);
+  const plan = planMove(scene.tokens, actor, scene.turn, pending.at, pending.overrun, scene.grid);
   if (!matchesPath(plan, pending)
       || plan.exits.length !== pending.exits.length
       || plan.exits.some(({ id, from }, i) => id !== pending.exits[i]!.id || !sameCell(from, pending.exits[i]!.from))) {

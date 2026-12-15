@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Box, Circle, Cone, Cylinder, Eye, EyeOff, MoveHorizontal, Shapes, X } from 'lucide-react';
-import { area, cols, rows, coord, type Area, type Cell, type View } from '../../src/table/protocol.ts';
+import { area, defaultGrid, coord, type Area, type Cell, type Grid, type View } from '../../src/table/protocol.ts';
 import { areaCells, areaPolygon } from '../../src/table/areas.ts';
 import { feetPerCell } from '../../src/table/movement.ts';
 import type { Send } from './connection.ts';
@@ -28,6 +28,7 @@ function start(revision: number, saved?: Area) {
 }
 type Draft = ReturnType<typeof start>;
 export type AreaPlacement = {
+  grid: Grid;
   preview?: Area;
   cells: Cell[];
   directed: boolean;
@@ -46,9 +47,11 @@ function read(draft: Draft) {
 /** Only explicit confirmation sends the draft. A second GM can change the shared template meanwhile. */
 export function useAreaTool(view: View, send: Send, disabled: boolean) {
   const [draft, edit] = useState<Draft>();
+  const grid = view.grid ?? defaultGrid;
   const revision = view.areaRevision;
   const blocked = revision == null || view.paused || !!view.pendingMove;
-  useEffect(() => { edit(undefined); }, [view.locationId, view.map, view.activeId, view.curtain, blocked]);
+  useEffect(() => { edit(undefined); }, [view.locationId, view.map, view.activeId, view.curtain, blocked,
+    grid.cols, grid.rows, grid.cellPx, grid.offsetX, grid.offsetY]);
   const close = () => edit(undefined);
   const locked = disabled || blocked;
   const controls = revision != null && <div className="area-toolbar">
@@ -63,13 +66,16 @@ export function useAreaTool(view: View, send: Send, disabled: boolean) {
   if (!draft || blocked) return { controls, close };
 
   const result = read(draft);
+  const errors = new Set(result.error?.issues.map(issue => issue.path.at(-1)));
+  if (Number(draft.x) > grid.cols) errors.add('x');
+  if (Number(draft.y) > grid.rows) errors.add('y');
+  const preview = errors.size ? undefined : result.data;
   const placement: AreaPlacement = {
-    preview: result.data,
-    cells: result.data ? areaCells(result.data) : [],
+    grid, preview,
+    cells: preview ? areaCells(preview, grid) : [],
     directed: !radial(draft.kind),
     change: fields => edit(previous => previous && { ...previous, ...fields }),
   };
-  const errors = new Set(result.error?.issues.map(issue => issue.path.at(-1)));
   const panel = <AreaEditor {...{ view, send, disabled, draft, placement, close, errors }} />;
   return { controls, close, panel, placement };
 }
@@ -80,6 +86,7 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
 }) {
   const { kind } = draft;
   const { preview, cells, directed, change } = placement;
+  const { cols, rows } = placement.grid;
   const covered = new Set(cells.map(coord));
   const targets = view.tokens.filter(token => covered.has(coord(token)));
   const conflict = view.areaRevision !== draft.revision;
@@ -111,6 +118,8 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
       {field('y', 'Y ↓ 0–' + rows, 0, rows)}
     </div>
     <p>Нажмите на пересечение линий сетки.{directed && ' Потяните от него, чтобы задать направление. 0° — вправо, 90° — вниз.'}</p>
+    {((errors.has('x') && draft.x !== '') || (errors.has('y') && draft.y !== '')) &&
+      <small role="alert">Укажите целые координаты в пределах сетки.</small>}
     {(errors.has('size') || errors.has('width')) && <small role="alert">Размер в футах — целое число от 1 до 999.</small>}
     {errors.has('angle') && <small role="alert">Угол от 0° до 360°, не включая 360°.</small>}
     <header className="area-count"><strong>В области <b>{targets.length}</b></strong><small>Клеток {cells.length}</small></header>
@@ -136,7 +145,7 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
 }
 
 /** This layer intercepts the pointer even above a token. Never start a move while aiming. */
-export function AimArea({ directed, change }: AreaPlacement) {
+export function AimArea({ grid: { cols, rows }, directed, change }: AreaPlacement) {
   const drag = useRef<Cell | null>(null);
   function point(event: PointerEvent) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -164,14 +173,16 @@ export function AimArea({ directed, change }: AreaPlacement) {
   }} onPointerMove={aim} onPointerUp={aim} onLostPointerCapture={() => { drag.current = null; }} />;
 }
 
-export function AreaLayer({ template, cells, draft }: { template: Area; cells: Cell[]; draft: boolean }) {
+export function AreaLayer({ grid, template, cells, draft }: { grid: Grid; template: Area; cells: Cell[]; draft: boolean }) {
   const { kind, size, origin } = template;
   const outline = radial(kind)
     ? <circle cx={origin.x} cy={origin.y} r={size / feetPerCell} />
     : <polygon points={areaPolygon(template).map(p => p.x + ',' + p.y).join(' ')} />;
   return <svg className="area-layer" data-testid={draft ? 'area-draft' : 'area-shared'}
-    viewBox={`0 0 ${cols} ${rows}`} role="img" aria-label={shapes[kind].name + ' · ' + size + ' фт'}>
-    {cells.map(p => <rect className="area-cell" key={coord(p)} x={p.x} y={p.y} width="1" height="1" />)}
+    viewBox={`0 0 ${grid.cols} ${grid.rows}`} preserveAspectRatio="none" role="img" aria-label={shapes[kind].name + ' · ' + size + ' фт'}>
+    {cells.length > 512
+      ? <path className="area-cell" d={cells.map(p => `M${p.x} ${p.y}h1v1h-1Z`).join('')} />
+      : cells.map(p => <rect className="area-cell" key={coord(p)} x={p.x} y={p.y} width="1" height="1" />)}
     <g fill="none" strokeLinejoin="round">
       <g stroke="#361d22" strokeWidth=".095">{outline}</g>
       <g stroke="#fff1db" strokeWidth=".047" strokeDasharray={draft ? '.17 .09' : undefined}>{outline}</g>

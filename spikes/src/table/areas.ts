@@ -1,5 +1,5 @@
 import { feetPerCell } from './movement.ts';
-import { cols, rows, type Area, type Cell } from './protocol.ts';
+import { defaultGrid, type Area, type Cell, type Grid } from './protocol.ts';
 
 // Tolerance for floating-point error at a shared edge or vertex.
 const epsilon = 1e-10;
@@ -61,7 +61,7 @@ function polygonTest(vertices: Cell[]) {
   });
 }
 
-export function areaCells(area: Area): Cell[] {
+export function areaCells(area: Area, { cols, rows }: Pick<Grid, 'cols' | 'rows'> = defaultGrid): Cell[] {
   const vertices = areaPolygon(area);
   const intersects = vertices.length ? polygonTest(vertices) : circleTest(area);
   const cells: Cell[] = [];

@@ -5,7 +5,7 @@ import {
   CircleSlash2, Copy, Dices, Eye, EyeOff, ImagePlus, Maximize,
   Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
-import { cols, rows, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
+import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
 import { planMove } from '../../src/table/movement.ts';
 import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
@@ -68,7 +68,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const area = useAreaTool(view, send, disabled);
   const actor = area.placement ? undefined : pending ? active : current;
   const destination = area.placement ? undefined : pending?.at ?? at;
-  const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true) : undefined;
+  const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid) : undefined;
   const preview = !pending && current && plan && at && !sameCell(current, at);
   const first = current && !current.hidden && !current.defeated ? current
     : view.tokens.find(t => t.kind === 'hero' && !t.defeated) ?? view.tokens.find(t => !t.hidden && !t.defeated);
@@ -84,9 +84,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     if (pending && !modal) choose(pending.id);
   }, [pending?.request, modal]);
-  const empty = Array.from({ length: rows*cols }, (_, i) => ({ x: i%cols, y: Math.floor(i/cols) }))
-    .filter(p => !view.tokens.some(t => sameCell(t, p)));
-  const available = empty[0];
+  const { cols, rows } = view.grid ?? defaultGrid;
+  const occupied = new Set(view.tokens.map(t => t.y * cols + t.x));
+  function* openCells(): Generator<Cell, undefined> {
+    for (let i = 0; i < rows * cols; i++) if (!occupied.has(i)) yield { x: i % cols, y: Math.floor(i / cols) };
+  }
+  const available = openCells().next().value;
   const heroLimit = view.tokens.filter(t => t.kind === 'hero').length >= maxHeroes;
   function addAtCell(kind: 'add' | 'hero') {
     const dest = (!current && at) || available;
@@ -101,7 +104,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     let n = 2;
     while (view.tokens.some(t => t.name === base + ' ' + n)) n++;
     const distance = (p: Cell) => Math.abs(p.x - original.x) + Math.abs(p.y - original.y);
-    place(empty.sort((a, b) => distance(a) - distance(b))[0]);
+    let nearest = available;
+    for (const p of openCells()) {
+      if (!nearest || distance(p) < distance(nearest)) nearest = p;
+      if (distance(nearest) === 1) break;
+    }
+    place(nearest);
     select(undefined);
     setCopy({ ...original, name: base + ' ' + n });
     setModal('add');
@@ -313,7 +321,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   const allowed = !me.defeated && (!active || active === me);
   useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request]);
   const destination = pending?.at ?? at;
-  const plan = planMove(view.tokens, me, view.turn, destination);
+  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid);
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />

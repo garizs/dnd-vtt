@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { beginTurn, reviseActions } from '../src/table/actions.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
-import { colors, cols, rows, exampleSpeed, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
+import { colors, defaultGrid, exampleSpeed, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
 import {
   reconcileInitiative, startInitiative, type Initiative,
 } from '../src/table/initiative.ts';
 
 type Board = {
+  grid?: View['grid'];
   area?: View['area'];
   areaRevision?: number;
   tokens: Token[];
@@ -92,6 +93,7 @@ export function createScene(campaign: Campaign, info: LocationInfo, map: string 
 }
 
 export function spawnCell(scene: Scene) {
+  const { cols, rows } = scene.grid ?? defaultGrid;
   for (let i = 0; i < cols * rows; i++) {
     const cell = { x: (2 + Math.floor(i / rows)) % cols, y: (4 + i) % rows };
     if (!scene.tokens.some(t => !t.hidden && sameCell(t, cell))) return cell;
