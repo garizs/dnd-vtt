@@ -25,3 +25,7 @@
 .session-heading b, .session-banner span { min-width: 0; overflow-wrap: anywhere; }
 .session-turn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 10px 0; }
 .session-turn button { font-size: 14px; padding: 6px 2px; min-height: 48px; }
+.session-roll { width: min(90vw, 340px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 20px; padding: 20px; text-align: center; }
+.session-roll::backdrop { background: #15111b88; }
+.session-roll strong { display: block; overflow-wrap: anywhere; font-size: 28px; margin: 12px auto; }
+.session-roll button { width: 100%; margin-top: 6px; min-height: 48px; }

@@ -10,6 +10,7 @@ import { colors, type View } from '../src/table/protocol.ts';
 import { useTable, type Send } from '../web/table/connection.ts';
 import { TableMap } from './TableMap.tsx';
 import { Spell } from './Spell.tsx';
+import { Rolls } from './Rolls.tsx';
 import './session.css';
 
 const invite = new URLSearchParams(location.search).get('code')?.match(/^\d{4}$/)?.[0] ?? '';
@@ -194,6 +195,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
   return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send,
     connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
+    {active && hero && selected?.id === hero && <Rolls key={hero} />}
     <TableProvider value={{
       Combat, Invitation,
       ...(bound ? { Turn, Spell, project: (c: Character) => current?.id === c.id ? current : c } : {}),

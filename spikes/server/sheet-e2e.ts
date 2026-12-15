@@ -99,6 +99,27 @@ function checkProjection(frames: Response[], hiddenId: string, ownId?: string) {
   }
 }
 
+async function sheetResult(page: Page, frames: Response[]) {
+  const toast = page.locator('.roll .box');
+  const total = toast.locator('.total:not(.counting)');
+  await total.waitFor();
+  const current = views(frames).at(-1);
+  const roll = current?.rolls?.[0];
+  assert(roll?.kind === 'digital' && roll.authorId === current?.self);
+  assert.equal(Number(await total.innerText()), roll.total);
+  assert.deepEqual((await toast.locator('.die-num').allTextContents()).map(Number), roll.groups[0]!.values);
+  assert.equal(frames.filter(f => f.type === 'ack' && f.id === roll.id).length, 1);
+  return roll;
+}
+
+async function checkLocalHistory(page: Page, expected: number) {
+  await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+  const history = page.locator('.sheet .list .li .val');
+  await history.first().waitFor();
+  assert.deepEqual(await history.allTextContents(), [String(expected)]);
+  await page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
+}
+
 try {
   const gm = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   const wizard = await phone(360, 800);
@@ -136,7 +157,6 @@ try {
   assert.equal(profile.speed, 30);
   assert.deepEqual(profile.hp, { current: 17, temp: 2, max: 20 });
   assert.equal(profile.spells.find(s => s.id === 'burning-hands')?.save?.dc, 13);
-  await wizard.locator('.bottomnav').getByText('Магия').tap();
   await other.goto(origin + '/sheet/');
   await loadHero(other, ally, ally.name);
   await other.getByText('Подключиться к столу', { exact: true }).tap();
@@ -147,8 +167,58 @@ try {
   const allyId = observer.sent.find(f => f.type === 'join')?.profile?.characterId;
   assert(allyId && allyId !== profile.characterId);
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
+  await tv.locator('.invitation').waitFor({ state: 'detached' });
   await tv.getByTitle('Мира · C5').waitFor();
   await tv.getByTitle('Ивар · C6').waitFor();
+
+  // A private roll from the sheet's own dice tray must not even notify another seat.
+  await gm.getByTestId('dice-open').click();
+  const history = gm.getByTestId('dice-history').locator('li');
+  const beforePrivate = [owner.received.length, display.received.length];
+  await other.getByRole('button', { name: 'Кубы', exact: true }).tap();
+  await other.getByPlaceholder('2к6 + 3').fill('2к6+3');
+  await other.getByRole('button', { name: 'Бросить', exact: true }).tap();
+  await other.getByTestId('sheet-roll').getByText('2к6+3').waitFor();
+  assert(!observer.sent.some(c => c.type === 'roll'));
+  await other.getByTestId('sheet-roll-private').tap();
+  const secret = await sheetResult(other, observer.received);
+  assert.equal(secret.visibility, 'gm');
+  assert.equal(secret.total, secret.groups[0]!.values.reduce((sum, face) => sum + face, 3));
+  await history.getByText('Тайно').waitFor();
+  assert.equal(Number(await history.locator('.dice-value').innerText()), secret.total);
+  assert.deepEqual([owner.received.length, display.received.length], beforePrivate);
+  await other.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+  await other.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
+
+  // PHB 2014 p. 173. The phone keeps the same d20 as the server, including ties.
+  await wizard.locator('.bottomnav').getByText('Лист').tap();
+  await wizard.locator('.mode-btn').tap();
+  await wizard.locator('.stat').filter({ hasText: 'Инициатива' }).tap();
+  const request = wizard.getByTestId('sheet-roll');
+  await request.getByText('С преимуществом').waitFor();
+  await request.getByText('1к20+2').waitFor();
+  await capture(wizard, 'roll-visibility-360');
+  await wizard.getByTestId('sheet-roll-public').tap();
+  const initiative = await sheetResult(wizard, owner.received);
+  assert.equal(initiative.visibility, 'public');
+  assert.equal(initiative.mode, 'advantage');
+  const dice = initiative.groups[0]!;
+  assert.equal(dice.values.length, 2);
+  assert.equal(initiative.total, Math.max(...dice.values) + profile.initiative);
+  assert(dice.dropped === 0 || dice.dropped === 1);
+  assert.deepEqual(await wizard.locator('.roll .die').evaluateAll(nodes => nodes.map(n => n.classList.contains('dropped'))),
+    [dice.dropped === 0, dice.dropped === 1]);
+  await history.first().getByText('1d20+2 · Преимущество').waitFor();
+  assert.equal(Number(await history.first().locator('.dice-value').innerText()), initiative.total);
+  assert.equal(await history.count(), 2);
+  await tv.getByTestId('dice-display').getByText(mage.name).waitFor();
+  assert.equal(Number(await tv.getByTestId('dice-display').locator('.dice-value').innerText()), initiative.total);
+  await capture(wizard, 'roll-advantage-360');
+  await wizard.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+  await gm.keyboard.press('Escape');
+  await checkLocalHistory(other, secret.total);
+  await wizard.locator('.bottomnav').getByText('Магия').tap();
+
   const row = gm.locator('.list .row').filter({ hasText: mage.name });
   const health = row.getByTestId('health-button');
   const slots = row.getByTestId('slots-button');
@@ -254,6 +324,7 @@ try {
   assert.equal(owner.sent.filter(f => f.type === 'join').length, 1);
   assert.equal(owner.sent.filter(f => f.type === 'cast').length, 1);
   await capture(wizard, 'reconnected-360');
+  await checkLocalHistory(wizard, initiative.total);
   await wizard.getByRole('button', { name: 'Меню' }).tap();
   const download = wizard.waitForEvent('download');
   await wizard.getByRole('button', { name: /Сохранить героя/ }).tap();
@@ -343,6 +414,13 @@ try {
   const seat = owner.received.find(f => f.type === 'ack' && f.key);
   assert(seat?.type === 'ack' && seat.key);
   assert(!file.includes(seat.key));
+  for (const traffic of [owner, observer]) assert.equal(traffic.sent.filter(c => c.type === 'roll').length, 1);
+  for (const traffic of [owner, display]) {
+    const wire = JSON.stringify(traffic.received);
+    assert(!wire.includes(secret.id) && !wire.includes(secret.formula));
+    assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative]);
+  }
+  for (const traffic of [master, observer]) assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative, secret]);
   const privateFields = [seat.key, profile.characterId, 'Волшебная стрела', 'Дребезги',
     ...owner.sent.filter(f => f.type === 'cast').map(f => f.operation)];
   for (const traffic of [observer, display]) {
@@ -351,7 +429,7 @@ try {
   }
   for (const traffic of [owner, observer, display, master]) {
     const wire = JSON.stringify(traffic);
-    for (const secret of [mage.notes, ally.notes, reserve.name]) assert(!wire.includes(secret), secret);
+    for (const value of [mage.notes, ally.notes, reserve.name]) assert(!wire.includes(value), value);
   }
   checkProjection(owner.received, hiddenId, profile.characterId);
   checkProjection(observer.received, hiddenId, allyId);
