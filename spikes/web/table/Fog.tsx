@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from '
 import { Brush, Check, CloudFog, Eye, EyeOff, Pentagon, RectangleHorizontal, Undo2 } from 'lucide-react';
 import { defaultGrid, sameCell, type Cell, type Grid, type View } from '../../src/table/protocol.ts';
 import { fillFog, fogPath, paintFog, revealedCells, type FogShape } from '../../src/table/fog.ts';
+import { fullyVisible } from '../../src/table/footprint.ts';
 import type { Send } from './connection.ts';
 import './fog.css';
 
@@ -52,7 +53,7 @@ export function useFogTool(view: View, send: Send, disabled: boolean) {
   const unfinished = points.length > 0 && points.length < 3;
   const shown = revealedCells(conflict ? view.fog : preview, grid);
   const total = grid.rows * grid.cols;
-  const waiting = view.tokens.filter(t => t.kind === 'hero' && shown && !shown.has(t.y * grid.cols + t.x));
+  const waiting = view.tokens.filter(t => t.kind === 'hero' && !fullyVisible(t, grid, shown));
   const privateScene = view.activeId !== view.locationId || view.curtain;
   const commit = (mask: string, nextReveal = reveal) => {
     if (!locked) edit({ ...draft, mask, points: [], reveal: nextReveal,
@@ -106,8 +107,7 @@ export function useFogTool(view: View, send: Send, disabled: boolean) {
       <button disabled={disabled} onClick={open}>Начать заново</button>
     </> : <>
       {!!waiting.length && <small className="fog-warning" role="status">Под туманом · {waiting.map(t => t.name).join(', ')}.
-        {' '}{waiting.length === 1 ? 'Игрок увидит карту на телефоне, когда вы откроете клетку героя.'
-          : 'Игроки увидят карту на телефонах, когда вы откроете клетки их героев.'}</small>}
+        {' '}Чтобы игрок увидел карту на телефоне, откройте все клетки его героя.</small>}
       <small>{privateScene ? 'Игроки увидят изменения при показе карты.' : 'После подтверждения карта обновится на ТВ и телефонах.'}</small>
     </>}
     <div className="actions">

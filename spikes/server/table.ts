@@ -25,8 +25,10 @@ import { applySpell } from '../src/table/casting.ts';
 import { applyAct } from '../src/table/abilities.ts';
 import { buildTag, sameBuild, updateBuild } from '../src/table/reconcile.ts';
 import type { HeroProfile } from '../src/table/profile.ts';
-import { fillFog, revealedCells, validateFog, visibleCell } from '../src/table/fog.ts';
-import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
+import { fillFog, revealedCells, validateFog, visibleToken } from '../src/table/fog.ts';
+import { canPlace, contains, fullyVisible } from '../src/table/footprint.ts';
+import { deployment, resizeTemplate, setFigure } from './figures.ts';
+import { defaultGrid, inBounds, command, maxAxis, maxHeroes, recoveryLifetime, type Command, type Token, type View, type Response } from '../src/table/protocol.ts';
 
 import {
   copyScene, createScene, currentScene, defeatedIds, reorderScene, spawnCell,
@@ -51,12 +53,12 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const grid = scene.grid ?? defaultGrid;
   const gm = seat.role === 'gm';
   const open = gm ? undefined : revealedCells(scene.fog, grid);
-  const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && (!open || open.has(t.y * grid.cols + t.x))).map(t => ({
+  const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && fullyVisible(t, grid, open)).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots }
       : {}),
     defeated: t.defeated,
-    id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color,
+    id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color, figure: t.figure,
     name: t.reveal?.name === false ? '???' : t.name,
     portrait: t.reveal?.portrait === false ? null : t.portrait,
     enemy: enemyFor(t),
@@ -248,7 +250,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (seat?.role !== 'play' || seat.id !== cmd.id) return reject('access');
       if (cmd.context !== scene.id) return reject('sceneChanged');
       if (campaign.presentation || campaign.curtain ||
-          !scene.tokens.some(t => t.id === cmd.id && !t.hidden && visibleCell(scene.fog, board, t))) return reject('paused');
+          !scene.tokens.some(t => t.id === cmd.id && visibleToken(scene.fog, board, t))) return reject('paused');
       const result = checkRoute(scene, campaign, cmd);
       if (result !== 'risk' && result !== 'clear') return reject(result);
       return send(socket, { type: 'ack', id: result });
@@ -258,7 +260,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (cmd.context !== scene.id || scene.id !== campaign.activeId) return reject('sceneChanged');
       if (campaign.curtain || campaign.presentation) return reject('paused');
       const from = seat.role === 'play' ? seat.id : undefined;
-      if (from && !scene.tokens.some(t => t.id === from && !t.hidden && visibleCell(scene.fog, board, t))) return reject('paused');
+      if (from && !scene.tokens.some(t => t.id === from && visibleToken(scene.fog, board, t))) return reject('paused');
       const reason = signals.point(scene, cmd.points, from);
       if (reason) return reject(reason);
       send(socket, { type: 'ack' });
@@ -336,7 +338,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (campaign.curtain) return reject('paused');
         const heroId = seat.id;
         const hero = scene.tokens.find(t => t.id === heroId);
-        if (!hero || !visibleCell(scene.fog, board, hero)) return reject('paused');
+        if (!hero || !visibleToken(scene.fog, board, hero)) return reject('paused');
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
               && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast'
@@ -432,7 +434,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           }
         } else {
           id = randomUUID();
-          createScene(draft, { id, name: cmd.name, music: cmd.music }, image(cmd.map));
+            if (!createScene(draft, { id, name: cmd.name, music: cmd.music }, image(cmd.map))) return reject('fit');
         }
       } else if (cmd.type === 'selectScene' || cmd.type === 'showScene' || cmd.type === 'deleteScene') {
         if (!draft.scenes.some(s => s.id === cmd.id)) return reject('sceneChanged');
@@ -516,7 +518,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       } else if (cmd.type === 'addHero') {
         if (scene.id !== campaign.activeId) return reject('party');
         if (next.tokens.filter(t => t.kind === 'hero').length >= maxHeroes) return reject('full');
-        if (next.tokens.some(t => sameCell(t, cmd.at))) return reject('occupied');
+        if (next.tokens.some(t => contains(t, cmd.at))) return reject('occupied');
         id = randomUUID();
         next.tokens.push({
           id, kind: 'hero', ...cmd.at, name: cmd.name, color: cmd.color, portrait: image(cmd.portrait),
@@ -525,20 +527,23 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       } else if (cmd.type === 'add') {
         const { name, color, hidden, hp, ac, note, speed, count = 1 } = cmd;
         if (cmd.start && (hidden || next.turn)) return reject('access');
-        if (next.tokens.length + count > cols * rows) return reject('full');
-        if (next.tokens.some(t => !!t.hidden === hidden && sameCell(t, cmd.at))) return reject('occupied');
-        const distance = (p: Cell) => Math.max(Math.abs(p.x - cmd.at.x), Math.abs(p.y - cmd.at.y));
-        const nearby = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) }))
-          .filter(p => !sameCell(p, cmd.at) && !next.tokens.some(t => sameCell(t, p)))
-          .sort((a, b) => distance(a) - distance(b));
-        if (nearby.length < count - 1) return reject('full');
+        if (next.tokens.length + count > maxAxis ** 2) return reject('full');
+        const figure = cmd.creature ? {
+          side: cmd.figure?.side ?? 'enemy' as const, facing: cmd.figure?.facing ?? 0, size: cmd.creature.size,
+          space: cmd.creature.size === 'gargantuan' ? cmd.figure?.space : undefined,
+        } : cmd.figure;
+        const seed: Token = {
+          id: randomUUID(), kind: 'mob', ...cmd.at, name, color, hidden, figure, portrait: null,
+        };
+        const places = deployment(next, seed, count, draft.strictness !== 'off');
+        if (typeof places === 'string') return reject(places);
         const portrait = image(cmd.portrait);
         for (let i = 0; i < count; i++) {
-          const newId = randomUUID();
+          const newId = i === 0 ? seed.id : randomUUID();
           id ??= newId;
           const label = count > 1 ? name.slice(0, 29) + ' ' + (i + 1) : name;
           next.tokens.push({
-            id: newId, kind: 'mob', ...(i ? nearby[i - 1]! : cmd.at), name: label, color,
+            id: newId, kind: 'mob', ...places[i]!, name: label, color, figure,
             movement: { speed, spent: 0 }, reach: cmd.reach, hidden, health: startingHealth(hp),
             stats: { ac, note, creature: cmd.creature }, portrait,
             reveal: cmd.reveal, dossier: cmd.dossier ?? (cmd.creature?.srd ? srdDossier(cmd.creature.srd) : undefined),
@@ -551,7 +556,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       } else {
         const token = next.tokens.find(t => t.id === cmd.id);
         if (!token) return reject('access');
-        if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
+        if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move' && cmd.type !== 'figure') return reject('party');
         switch (cmd.type) {
           case 'updateProfile': {
             const binding = draft.sheets?.[cmd.id];
@@ -607,7 +612,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if ((next.casts?.length ?? 0) >= 32) return reject('pending');
             if ((cmd.area && cmd.targets.length) || new Set(cmd.targets).size !== cmd.targets.length) return reject('invalid');
             if (cmd.targets.some(id => !next.tokens.some(t =>
-              t.id === id && !t.hidden && visibleCell(next.fog, board, t)))) return reject('access');
+              t.id === id && visibleToken(next.fog, board, t)))) return reject('access');
             if (next.casts?.some(c => c.operation === cmd.operation)) return reject('stale');
             const source = cmd.request.source;
             const spell = binding.profile.spells.find(s => s.id === cmd.request.spellId
@@ -680,6 +685,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (reason) return reject(reason);
             break;
           }
+          case 'figure': {
+            if (seat.role !== 'gm') return reject('access');
+            if ((token.figureRevision ?? 0) !== cmd.revision) return reject('stale');
+            const reason = setFigure(next, token, cmd.figure, draft.strictness !== 'off');
+            if (reason) return reject(reason);
+            break;
+          }
           case 'reveal':
             if (seat.role !== 'gm' || token.kind !== 'mob') return reject('access');
             if ((token.revealRevision ?? 0) !== cmd.revision) return reject('stale');
@@ -689,7 +701,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             break;
           case 'hide':
             if (token.kind !== 'mob') return reject('access');
-            if (next.tokens.some(t => t !== token && !!t.hidden === cmd.hidden && sameCell(t, token))) return reject('occupied');
+            if (!canPlace(next.tokens, { ...token, hidden: cmd.hidden })) return reject('occupied');
             token.hidden = cmd.hidden;
             break;
           case 'edit':
@@ -705,6 +717,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             token.color = cmd.color;
             if (cmd.portrait !== undefined) token.portrait = image(cmd.portrait);
             if (token.kind === 'mob' && cmd.stats) {
+              if ((cmd.figureRevision ?? 0) !== (token.figureRevision ?? 0)) return reject('stale');
+              if (cmd.stats.creature && cmd.stats.creature.size !== token.stats?.creature?.size) {
+                const reason = resizeTemplate(next, token, cmd.stats.creature.size, draft.strictness !== 'off');
+                if (reason) return reject(reason);
+              }
               const source = cmd.stats.creature?.srd;
               if (source !== token.stats?.creature?.srd) {
                 // A new template must not inherit auto-disclosure or reveal its

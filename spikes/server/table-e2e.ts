@@ -304,7 +304,7 @@ try {
   await gm.getByLabel('Показать группу и начать бой').check();
   await capture(gm, 'group');
   await gm.getByText('Поставить на карту').click();
-  await tv.getByText('Страж 3', { exact: true }).waitFor();
+  await tv.locator('.board').getByText('Страж 3', { exact: true }).waitFor();
   await gm.locator('.details h3').getByText('Страж 1').waitFor();
   const field = (await gm.locator('.board').boundingBox())!;
   await gm.mouse.click(field.x + 7.5 * field.width / 16, field.y + 4.5 * field.height / 9);

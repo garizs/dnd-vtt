@@ -90,6 +90,7 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
   const [ac, setAC] = useState(String((initial ?? token?.stats)?.ac ?? ''));
   const [note, setNote] = useState((initial ?? token?.stats)?.note ?? '');
   const [traits, setTraits] = useState<Creature | undefined>((initial ?? token?.stats)?.creature);
+  const [figureRevision] = useState(token?.figureRevision);
   const checked = traits && creature.safeParse(traits);
   const invalid = checked?.success === false;
   const [error, setError] = useState(false);
@@ -165,9 +166,9 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
       note: String(data.get('note') ?? ''),
       creature: checked?.data,
     } : undefined;
-    if (token && !at) send({ type: 'edit', id: token.id, ...look, stats }, done);
+    if (token && !at) send({ type: 'edit', id: token.id, ...look, stats, figureRevision }, done);
     else if (at && stats) send({ type: 'add', ...look, ...stats, hp: hp === '' ? null : Number(hp),
-      reveal: data.has('unidentified') ? { name: false, portrait: false } : token?.reveal,
+      figure: token?.figure, reveal: data.has('unidentified') ? { name: false, portrait: false } : token?.reveal,
       dossier: token?.stats?.creature?.srd === stats.creature?.srd ? token?.dossier : undefined,
       at, count: Number(count), start, hidden: !start && data.has('secret') }, done);
     else if (heroAt) send({ type: 'addHero', ...look, at: heroAt }, done);
@@ -245,7 +246,7 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
       {at && (start ? <small>{ru.firstTurn}</small> :
         <label className="check"><input type="checkbox" name="secret" defaultChecked />{ru.ambush}</label>)}
       {at && <label className="check"><input type="checkbox" name="unidentified" />
-        До опознания скрыть имя, портрет и характеристики</label>}
+        До опознания показывать «???» без портрета и свойств</label>}
     </>}
     <button className="primary wide" disabled={!name.trim() || disabled || loading || invalid}>
       {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}

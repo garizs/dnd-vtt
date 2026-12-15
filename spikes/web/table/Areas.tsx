@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Box, Circle, Cone, Cylinder, Eye, EyeOff, MoveHorizontal, Shapes, X } from 'lucide-react';
-import { area, defaultGrid, coord, type Area, type Cell, type Grid, type View } from '../../src/table/protocol.ts';
+import { area, defaultGrid, coord, type Area, type Cell, type Grid, type Token, type View } from '../../src/table/protocol.ts';
 import { areaCells, areaPolygon } from '../../src/table/areas.ts';
+import { footprint, fullyVisible } from '../../src/table/footprint.ts';
+import { revealedCells } from '../../src/table/fog.ts';
 import { feetPerCell } from '../../src/table/movement.ts';
 import type { Send } from './connection.ts';
 import './areas.css';
@@ -14,6 +16,13 @@ const shapes = {
   line: { name: 'Линия', icon: MoveHorizontal, size: 'Длина' },
 };
 const radial = (kind: Area['kind']) => kind === 'sphere' || kind === 'cylinder';
+
+/** Count each affected creature once, including each miniature sharing a cell. */
+export function areaTargets(tokens: Token[], cells: Cell[]) {
+  if (!cells.length) return [];
+  const covered = new Set(cells.map(coord));
+  return tokens.filter(token => footprint(token).some(cell => covered.has(coord(cell))));
+}
 
 // Keep empty fields distinct from zero (a valid coordinate or angle).
 function start(revision: number, saved?: Area) {
@@ -87,8 +96,8 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
   const { kind } = draft;
   const { preview, cells, directed, change } = placement;
   const { cols, rows } = placement.grid;
-  const covered = new Set(cells.map(coord));
-  const targets = view.tokens.filter(token => covered.has(coord(token)));
+  const open = useMemo(() => revealedCells(view.fog, placement.grid), [view.fog, placement.grid]);
+  const targets = areaTargets(view.tokens, cells);
   const conflict = view.areaRevision !== draft.revision;
   const privateScene = view.activeId !== view.locationId || view.curtain;
   function field(key: 'size' | 'width' | 'angle' | 'x' | 'y', label: string, min: number, max: number) {
@@ -127,7 +136,8 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
       {!targets.length && <p>{preview ? 'Никого не задевает' : 'Укажите точку и размер области'}</p>}
       {targets.map(token => <div key={token.id}>
         <small>{coord(token)}</small><span>{token.name}</span>
-        {token.hidden && <small><EyeOff />Скрыт</small>}
+        {token.hidden ? <small><EyeOff />Скрыт</small>
+          : !fullyVisible(token, placement.grid, open) && <small><EyeOff />В тумане</small>}
       </div>)}
     </div>
     <p>Урон и другие эффекты примените вручную.</p>

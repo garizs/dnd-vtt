@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Ke
 import { createPortal } from 'react-dom';
 import { Maximize, Minimize, Swords } from 'lucide-react';
 import { areaCells } from '../src/table/areas.ts';
+import { contains, fullyVisible } from '../src/table/footprint.ts';
+import { revealedCells } from '../src/table/fog.ts';
 import { feetPerCell, planMove } from '../src/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '../src/table/protocol.ts';
 import { Board } from '../web/table/Board.tsx';
+import { EnemyList } from '../web/table/EnemyList.tsx';
 import { useSignals } from '../web/table/Signals.tsx';
-import type { AreaPlacement } from '../web/table/Areas.tsx';
+import { areaTargets, type AreaPlacement } from '../web/table/Areas.tsx';
 import type { Send } from '../web/table/connection.ts';
 import { PhoneInitiative } from '../web/table/Initiative.tsx';
 import { Meter, MovePreview } from '../web/table/Movement.tsx';
@@ -76,8 +79,9 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
       <Board {...board} zoom={zoom} />
     </div>
     <footer>
-      <span><span className="phone-location">{board.selected === me.id ? 'Ваша клетка' : title}</span> · {coord(me)}</span>
+      <span><span className="phone-location">{board.selected === me.id ? 'Вы' : title}</span> · {coord(me)}</span>
       {board.signals?.controls}
+      {board.signals && <EnemyList key={view.locationId} view={view} images={board.images} />}
       {placement && zoom && <button type="button" title="Сдвигать карту, сохраняя область" aria-pressed={pan}
         onClick={() => setPan(!pan)}>Сдвиг</button>}
       <button type="button" className="plain" onClick={() => { setZoom(!zoom); setPan(false); }}>
@@ -144,9 +148,12 @@ const shapeNames = { sphere: 'Сфера', cylinder: 'Цилиндр', cube: 'К
 export function SpellMap({ view, images, disabled, aoe, value, onChange }: SpellProps) {
   const me = view.tokens.find(token => token.id === view.self);
   const { area: template, targets } = value;
-  const tokens = useMemo(() => view.tokens.filter(token => !token.hidden), [view.tokens]);
-  const visible = targets.filter(id => tokens.some(token => token.id === id));
   const grid = view.grid ?? defaultGrid;
+  const tokens = useMemo(() => {
+    const open = revealedCells(view.fog, grid);
+    return view.tokens.filter(token => !token.hidden && fullyVisible(token, grid, open));
+  }, [view.tokens, view.fog, grid]);
+  const visible = targets.filter(id => tokens.some(token => token.id === id));
   const cells = useMemo(() => template ? areaCells(template, grid) : [], [template, grid]);
   if (view.paused || !me) return <p role="status">{ru.paused}</p>;
 
@@ -166,16 +173,16 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
       else if (angle != null) aim({ angle: Number(angle) });
     },
   };
-  const covered = new Set(cells.map(coord));
-  const hits = tokens.filter(token => covered.has(coord(token)));
+  const hits = areaTargets(tokens, cells);
   function toggle(id: string) {
     // Keep a missing target in the draft until the player acknowledges it.
     // The spell card blocks submission, even if the last target disappears.
     if (!disabled) onChange({ targets: targets.includes(id) ? targets.filter(other => other !== id) : [...targets, id] });
   }
-  function select(cell: Cell) {
-    const token = tokens.find(t => sameCell(t, cell));
-    if (token) toggle(token.id);
+  function select(cell: Cell, id?: string) {
+    // A tap between small pieces must not pick an arbitrary neighbour.
+    const matches = tokens.filter(t => (id === undefined || t.id === id) && contains(t, cell));
+    if (matches.length === 1) toggle(matches[0]!.id);
   }
   const hint = !template ? 'Выберите цели на карте или в списке.'
     : 'Укажите пересечение линий сетки касанием или стрелками.' + (directed ? ' Потяните, чтобы задать направление.' : '');

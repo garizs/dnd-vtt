@@ -1,4 +1,5 @@
-import type { Cell, Grid } from './protocol.ts';
+import type { Cell, Grid, Token } from './protocol.ts';
+import { fits, span } from './footprint.ts';
 
 type Bounds = Pick<Grid, 'cols' | 'rows'>;
 export type FogShape = { kind: 'brush' | 'rect' | 'polygon'; points: Cell[]; radius: number };
@@ -30,6 +31,18 @@ function onBoard({ x, y }: Cell, grid: Bounds, crossing = false) {
 export function visibleCell(mask: string | undefined, grid: Bounds, at: Cell): boolean {
   if (!onBoard(at, grid)) return false;
   return mask === undefined || (validateFog(mask, grid) && revealed(mask, at.y * grid.cols + at.x));
+}
+
+// Check one token without decoding the whole map for a single tile request.
+export function visibleToken(mask: string | undefined, grid: Bounds, token: Token): boolean {
+  if (token.hidden || !fits(token, grid)) return false;
+  if (mask === undefined) return true;
+  if (!validateFog(mask, grid)) return false;
+  const n = span(token);
+  for (let y = token.y; y < token.y + n; y++) {
+    for (let x = token.x; x < token.x + n; x++) if (!revealed(mask, y * grid.cols + x)) return false;
+  }
+  return true;
 }
 
 // Only absent fog means unrestricted access. Corrupt masks grant no cells.

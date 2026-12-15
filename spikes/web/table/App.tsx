@@ -6,11 +6,14 @@ import {
   Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
-import { planMove } from '../../src/table/movement.ts';
+import { planMove, spansWall } from '../../src/table/movement.ts';
+import { fits, footprint, sizeOf, tinyCapacity } from '../../src/table/footprint.ts';
+import { FigureControls } from './FigureControls.tsx';
 import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
 import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
+import { EnemyList } from './EnemyList.tsx';
 import { CameraStage } from './Camera.tsx';
 import { useSignals } from './Signals.tsx';
 import { useTerrainTool } from './Terrain.tsx';
@@ -135,9 +138,22 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     if (pending && !modal) choose(pending.id);
   }, [pending?.request, modal]);
   const { cols, rows } = view.grid ?? defaultGrid;
-  const occupied = new Set(view.tokens.map(t => t.y * cols + t.x));
-  function* openCells(): Generator<Cell, undefined> {
-    for (let i = 0; i < rows * cols; i++) if (!occupied.has(i)) yield { x: i % cols, y: Math.floor(i / cols) };
+  const occupied = new Uint8Array(cols * rows);
+  for (const t of view.tokens) for (const p of footprint(t)) {
+    const i = p.y * cols + p.x;
+    occupied[i] = Math.min(tinyCapacity, occupied[i]! + (sizeOf(t) === 'tiny' ? 1 : tinyCapacity));
+  }
+  function free(candidate: Token, p: Cell) {
+    const capacity = sizeOf(candidate) === 'tiny' ? tinyCapacity : 1;
+    return fits(candidate, { cols, rows }, p)
+      && footprint(candidate, p).every(cell => occupied[cell.y * cols + cell.x]! < capacity)
+      && (view.strictness === 'off' || !spansWall(candidate, p, { cols, rows }, view.ground));
+  }
+  function* openCells(candidate?: Token): Generator<Cell, undefined> {
+    for (let i = 0; i < rows * cols; i++) {
+      const p = { x: i % cols, y: Math.floor(i / cols) };
+      if (candidate ? free(candidate, p) : !occupied[i]) yield p;
+    }
   }
   const available = openCells().next().value;
   const heroLimit = view.tokens.filter(t => t.kind === 'hero').length >= maxHeroes;
@@ -158,10 +174,15 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     setBestiary(false);
     requestAnimationFrame(() => catalogButton.current?.focus());
   }
-  function placeMonster(mob: MobTemplate, dest = at ?? available) {
-    if (!dest || disabled) return;
-    if (occupied.has(dest.y * cols + dest.x)) {
-      setCatalogError('Выберите свободную клетку для существа.');
+  function placeMonster(mob: MobTemplate, dest = at) {
+    if (disabled) return;
+    const candidate: Token = {
+      id: '', x: 0, y: 0, kind: 'mob', name: mob.name, color: mob.color, portrait: null,
+      figure: { size: mob.creature?.size ?? 'medium', side: 'enemy', facing: 0 },
+    };
+    dest ??= openCells(candidate).next().value;
+    if (!dest || !free(candidate, dest)) {
+      setCatalogError('Выберите свободное место для всей миниатюры.');
       return;
     }
     select(undefined);
@@ -186,11 +207,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     let n = 2;
     while (view.tokens.some(t => t.name === base + ' ' + n)) n++;
     const distance = (p: Cell) => Math.abs(p.x - original.x) + Math.abs(p.y - original.y);
-    let nearest = available;
-    for (const p of openCells()) {
+    let nearest: Cell | undefined;
+    for (const p of openCells(original)) {
       if (!nearest || distance(p) < distance(nearest)) nearest = p;
-      if (distance(nearest) === 1) break;
+      if (distance(nearest) <= 1) break;
     }
+    if (!nearest) return setCatalogError('Для копии такого размера нет свободного места.');
     place(nearest);
     select(undefined);
     setCopy({ ...original, name: base + ' ' + n });
@@ -206,7 +228,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       setModal('add');
     } catch { setFileError(true); }
   }
-  function choose(next?: string) { select(next); cancelPlan(); }
+  function choose(next?: string) { setCatalogError(''); select(next); cancelPlan(); }
   function move(dest: Cell, dragged?: string) {
     const actor = dragged ? view.tokens.find(t => t.id === dragged) : current;
     if (!actor) return place(dest);
@@ -329,7 +351,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
-      {browsing && catalogError && <small role="alert">{catalogError}</small>}
+      {catalogError && <small role="alert">{catalogError}</small>}
       <div className="table-area">
         <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
           <Board {...{ view, images, plan }} signals={signals.board}
@@ -349,7 +371,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         </footer>}
     </section>
     {browsing ? <aside className="panel catalog-panel">
-      <Bestiary disabled={disabled || !available} close={exitCatalog} choose={placeMonster} />
+      <Bestiary disabled={disabled || !occupied.some(n => n < tinyCapacity)} close={exitCatalog} choose={placeMonster} />
     </aside> : terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
@@ -398,7 +420,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           <header><h3>{current.name}</h3><span className="spacer" />
             {current.kind === 'hero' && !preparing && <TransferHero key={current.id} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
               online={!!view.online?.includes(current.id)} error={error} />}
-            {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available} onClick={() => duplicate(current)}><Copy /></button>}
+            {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available && sizeOf(current) !== 'tiny'} onClick={() => duplicate(current)}><Copy /></button>}
             <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
           <div className="health-actions">
             <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
@@ -412,6 +434,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
+          <FigureControls key={view.locationId} token={current} send={send} disabled={disabled || !!view.paused || !!pending} />
           {current.kind === 'mob' && <RevealControls key={'reveal-' + current.id} token={current} send={send} disabled={disabled || !!view.paused} />}
           {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.stats?.note && <p>{current.stats.note}</p>}
@@ -489,6 +512,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) && !waypoints.length ? undefined : p) : undefined} /></div>
     <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
       {signals.controls}
+      <EnemyList key={view.locationId} view={view} images={images} />
       <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
     </footer>
     {!me.defeated && !signals.active && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}

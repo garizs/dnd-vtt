@@ -8,6 +8,7 @@ import { editInitiative } from '../src/table/initiative.ts';
 import { initiativeResult } from '../src/table/collection.ts';
 import { maxWalls, onGrid, strictness, wall } from '../src/table/terrain.ts';
 import { creature } from '../src/table/bestiary.ts';
+import { figure, fits } from '../src/table/footprint.ts';
 import { dossier, reveal } from '../src/table/reveal.ts';
 import { markChange } from '../src/table/marks.ts';
 import { heroProfile, profileId } from '../src/table/profile.ts';
@@ -64,6 +65,7 @@ const token = z.strictObject({
   movement: z.strictObject({ speed: count.max(999), spent: count, odd: flag }), reach: count.max(999).optional(),
   health: health.optional(), healthRevision: revision.optional(), defeated: flag, hidden: flag,
   reveal: reveal.optional(), revealRevision: revision.optional(), dossier: dossier.optional(),
+  figure: figure.optional(), figureRevision: revision.optional(),
   stats: z.strictObject({ ac: count.max(999).nullable(), note: z.string().max(400), creature: creature.optional() }).optional(),
   group: groupCommand.shape.name.unwrap().optional(), slots: slots.optional(), actions: actions.optional(),
   raging: flag, turnActs: turnActs.optional(),
@@ -186,7 +188,7 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
   check(unique([...mobGroups(s.tokens).keys()].map(k => k.normalize().toLowerCase())), 'Совпадают названия групп.');
   let party = 0;
   for (const t of s.tokens) {
-    check(inBounds(t, board), 'Участник вне карты.');
+    check(fits(t, board), 'Участник вне карты.');
     if (t.kind === 'mob') {
       check(!mobs.has(t.id) && !heroes.has(t.id), 'Идентификатор моба уже занят.');
       mobs.add(t.id);

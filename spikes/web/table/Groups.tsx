@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Eye, EyeOff, Pencil, Plus, Users } from 'lucide-react';
 import { revealedCells } from '../../src/table/fog.ts';
+import { fullyVisible } from '../../src/table/footprint.ts';
 import { applyGroup, groupCollision, groupCommand, mobGroups, type GroupCommand } from '../../src/table/groups.ts';
 import { coord, defaultGrid, type Token, type View } from '../../src/table/protocol.ts';
 import { Avatar } from './Board.tsx';
@@ -42,7 +43,7 @@ export function Groups({ view, images, send, disabled, error, selected }: Props)
   const showList = () => setPanel('list');
   const grid = view.grid ?? defaultGrid;
   const open = panel && revealedCells(view.fog, grid);
-  const fogged = (t: Token) => open && !open.has(t.y * grid.cols + t.x);
+  const fogged = (t: Token) => !fullyVisible(t, grid, open);
   function save(cmd: GroupCommand) {
     if (blocked) return;
     if (cmd.hidden !== undefined) {
@@ -97,7 +98,7 @@ export function Groups({ view, images, send, disabled, error, selected }: Props)
 
 function GroupEditor({ view, images, initial, blocked, nameField, fogged, save, back }: Pick<Props, 'view' | 'images'> & {
   initial: GroupCommand; blocked: boolean; nameField: React.RefObject<HTMLInputElement | null>;
-  fogged: (t: Token) => boolean | undefined; save: (cmd: GroupCommand) => void; back: () => void;
+  fogged: (t: Token) => boolean; save: (cmd: GroupCommand) => void; back: () => void;
 }) {
   const [name, setName] = useState(initial.name ?? '');
   const [members, setMembers] = useState(new Set(initial.members));

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { defaultGrid, inBounds, type Grid } from '../src/table/protocol.ts';
 import { fitGrid } from '../src/table/calibration.ts';
-import { fillFog, revealedCells, visibleCell } from '../src/table/fog.ts';
+import { fillFog, revealedCells, visibleToken } from '../src/table/fog.ts';
+import { fits } from '../src/table/footprint.ts';
 import { MapTiles, maxMapBytes } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
@@ -30,7 +31,7 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
   if (scene.pendingMove) return 'pending';
   const board = grid ?? defaultGrid;
   const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
-  if (scene.tokens.some(t => !inBounds(t, board))
+  if (scene.tokens.some(t => !fits(t, board))
       || scene.marks?.some(m => !inBounds(m, board))
       || templates.some(a => a && (a.origin.x > board.cols || a.origin.y > board.rows))) return 'fit';
   // A mask belongs to one raster alignment. Keep replacement artwork closed
@@ -129,7 +130,7 @@ export function registerMaps(
       if (key === gmKey && artFor(scene, true)?.id === id) return { scene, full: true };
       if (key !== gmKey && key !== displayKey) {
         const token = scene.tokens.find(t => t.id === current.owners[key]);
-        if (!token || !visibleCell(scene.fog, scene.grid ?? defaultGrid, token)) return;
+        if (!token || !visibleToken(scene.fog, scene.grid ?? defaultGrid, token)) return;
       }
       if (artFor(scene)?.id === id) return { scene, full: false };
     }

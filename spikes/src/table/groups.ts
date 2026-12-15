@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { footprint, sizeOf, tinyCapacity } from './footprint.ts';
 import type { Cell, Token } from './protocol.ts';
 
 const name = z.string().trim().min(1).max(48).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
@@ -34,12 +35,16 @@ export function mobGroups(tokens: readonly Token[]) {
 // Hidden and public layers can overlap. Moving the whole group onto either
 // layer must also catch a collision *between* two members of a mixed group.
 export function groupCollision(tokens: readonly Token[], members: ReadonlySet<string>, hidden: boolean): Cell | undefined {
-  const occupied = new Set<string>();
+  const occupied = new Map<string, number>();
   for (const token of tokens) {
     if (!!token.hidden !== hidden && !members.has(token.id)) continue;
-    const cell = token.x + ',' + token.y;
-    if (occupied.has(cell)) return token;
-    occupied.add(cell);
+    const units = sizeOf(token) === 'tiny' ? 1 : tinyCapacity;
+    for (const cell of footprint(token)) {
+      const key = cell.x + ',' + cell.y;
+      const total = (occupied.get(key) ?? 0) + units;
+      if (total > tinyCapacity) return cell;
+      occupied.set(key, total);
+    }
   }
 }
 

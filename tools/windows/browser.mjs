@@ -85,6 +85,19 @@ async function checkBestiary(gm) {
   assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
   await editor.getByText('Поставить на карту · K8').click();
   await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
+  const figure = id => gm.getByTestId('figure-' + id);
+  await figure('toggle').click();
+  assert.equal(await figure('size').inputValue(), 'small');
+  await figure('size').selectOption('large');
+  await figure('side').selectOption('neutral');
+  await figure('facing').fill('135');
+  await figure('save').click();
+  await gm.locator('.piece.hidden[data-span="2"][data-side="neutral"][data-facing="135"]').waitFor();
+  await gm.getByTestId('reveal-toggle').click();
+  await gm.getByTestId('reveal-name').click();
+  await gm.locator('[data-testid=reveal-name][aria-pressed=false]').waitFor();
+  await gm.getByTestId('reveal-health-bar').click();
+  await gm.locator('[data-testid=reveal-health-bar][aria-pressed=true]').waitFor();
 }
 
 const dir = resolve(import.meta.dirname, '../../../work/windows');
@@ -251,6 +264,9 @@ try {
   assert(goblin?.hidden && goblin.stats?.creature?.srd === 'goblin');
   assert.equal(goblin.health?.current, 7);
   assert.equal(goblin.stats.ac, 15);
+  assert.deepEqual(goblin.figure, { size: 'large', side: 'neutral', facing: 135 });
+  assert.equal(goblin.reveal.name, false);
+  assert.equal(goblin.reveal.health, 'bar');
   assert(!audience.some(s => /Гоблин|Goblin|Nimble Escape/i.test(s) || s.includes(goblin.id)));
   assert(!frames.some(s => s.includes(hero.notes)));
   assert.deepEqual(issues, []);

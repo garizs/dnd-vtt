@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { clearLine } from '../src/table/distance.ts';
-import { visibleCell } from '../src/table/fog.ts';
-import { defaultGrid, sameCell, type Cell, type View } from '../src/table/protocol.ts';
+import { visibleToken } from '../src/table/fog.ts';
+import { contains } from '../src/table/footprint.ts';
+import { defaultGrid, type Cell, type View } from '../src/table/protocol.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 
 // There is one temporary pointer per table. It must never enter a journal,
@@ -18,8 +19,9 @@ export function createSignals(publish: () => void) {
   function point(scene: Scene, points: Cell[], from?: string) {
     if (!clearLine(points, scene.grid ?? defaultGrid, scene.fog)) return 'access';
     // Never consult hidden tokens when processing a phone's request.
-    if (!from && points.some(p => scene.tokens.some(t => t.hidden && sameCell(t, p))
-      && !scene.tokens.some(t => !t.hidden && sameCell(t, p)))) return 'access';
+    if (!from && points.some(p => scene.tokens.some(t => contains(t, p)
+        && !visibleToken(scene.fog, scene.grid ?? defaultGrid, t))
+      && !scene.tokens.some(t => contains(t, p) && visibleToken(scene.fog, scene.grid ?? defaultGrid, t)))) return 'access';
     if (from) {
       const now = Date.now();
       for (const [id, previous] of last) if (now - previous >= 800) last.delete(id);
@@ -37,7 +39,7 @@ export function createSignals(publish: () => void) {
     const { location, revision, signal } = active;
     const grid = scene.grid ?? defaultGrid;
     const authorVisible = !signal.from || scene.tokens.some(t =>
-      t.id === signal.from && !t.hidden && visibleCell(scene.fog, grid, t));
+      t.id === signal.from && visibleToken(scene.fog, grid, t));
     if (location !== scene.id || (scene.mapRevision ?? 0) !== revision || campaign.curtain || campaign.presentation
         || !authorVisible || !clearLine(signal.points, grid, scene.fog)) {
       clear();

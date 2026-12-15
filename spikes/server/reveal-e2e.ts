@@ -104,7 +104,8 @@ await rehearseTable('reveal-e2e', async ({
       cursors[index] = client.received.length;
     }));
   }
-  const shown: Token = { id, color, x: 7, y: 3, name: '???', kind: 'mob', portrait: null };
+  const shown: Token = { id, color, x: 7, y: 3, name: '???', kind: 'mob', portrait: null,
+    figure: { size: 'medium', side: 'enemy', facing: 0 } };
   const enemy: Enemy = {};
   const card = (page: typeof gm) => page.getByTestId(page === tv ? 'enemy-tv' : 'enemy-card')
     .and(page.locator('[data-enemy-id="' + id + '"]'));

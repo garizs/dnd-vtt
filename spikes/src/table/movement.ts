@@ -1,5 +1,5 @@
 import {
-  coord, defaultGrid, defaultReach, inBounds, sameCell, type Cell, type Grid, type ReachExit, type Token,
+  coord, defaultGrid, defaultReach, sameCell, type Cell, type Grid, type ReachExit, type Token,
 } from './protocol.ts';
 import { priorityQueue } from './priority-queue.ts';
 import { movementBudget } from './actions.ts';
@@ -7,6 +7,7 @@ import { revealedCells } from './fog.ts';
 import { blockedStep } from './barriers.ts';
 import { maxWaypoints, type Ground, type Strictness } from './terrain.ts';
 import { distance, feetPerCell } from './distance.ts';
+import { fits, fullyVisible, hostile, sizeOf, sizeRank, span, tinyCapacity } from './footprint.ts';
 
 export { feetPerCell } from './distance.ts';
 export type RouteOptions = {
@@ -27,7 +28,7 @@ export type MovePlan = {
   // completes the search across the entire board, including over-budget cells.
   readonly paths: Map<string, Path>;
   readonly reachable: Map<string, Path>;
-  readonly isRevealed: (at: Cell) => boolean;
+  readonly isRevealed: (token: Token) => boolean;
   readonly alternating: boolean;
   readonly waypoints?: Cell[];
   readonly strictness: Strictness;
@@ -40,20 +41,24 @@ export type MovePlan = {
   reason?: 'occupied' | 'blocked' | 'range' | 'access';
 };
 
-// PHB 2014 pp. 192, 195 / DMG 2014 pp. 251–252. Measure from the enemy,
-// independently of the mover's past diagonals, crawling or difficult terrain.
-function inReach(enemy: Token, at: Cell, alternating: boolean) {
-  return distance([enemy, at], alternating) <= (enemy.reach ?? defaultReach);
+// PHB 2014 pp. 191–192, 195 / DMG 2014 pp. 251–252. The nearest occupied
+// squares minimize both axis gaps, including with alternating diagonals.
+function inReach(enemy: Token, actor: Token, at: Cell, alternating: boolean) {
+  const a = span(actor) - 1, b = span(enemy) - 1;
+  if (!a && !b) return distance([enemy, at], alternating) <= (enemy.reach ?? defaultReach);
+  const x = Math.max(0, enemy.x - at.x - a, at.x - enemy.x - b);
+  const y = Math.max(0, enemy.y - at.y - a, at.y - enemy.y - b);
+  return distance([{ x: 0, y: 0 }, { x, y }], alternating) <= (enemy.reach ?? defaultReach);
 }
 
 // Reaction availability is private and must never affect route warnings.
 function opponents(tokens: Token[], actor: Token) {
   if (actor.hidden || actor.defeated || actor.actions?.action === 'disengage') return [];
-  return tokens.filter(t => t.kind !== actor.kind && !t.hidden && !t.defeated);
+  return tokens.filter(t => hostile(actor, t) && !t.hidden && !t.defeated);
 }
 
-function leavesReach(enemy: Token, from: Cell, to: Cell, alternating: boolean) {
-  return inReach(enemy, from, alternating) && !inReach(enemy, to, alternating);
+function leavesReach(enemy: Token, actor: Token, from: Cell, to: Cell, alternating: boolean) {
+  return inReach(enemy, actor, from, alternating) && !inReach(enemy, actor, to, alternating);
 }
 
 // One prompt per opponent, in path order.
@@ -65,7 +70,7 @@ export function reachExits(tokens: Token[], actor: Token, cells: Cell[], alterna
   for (let i = 1; i < cells.length; i++) {
     const from = cells[i - 1]!, to = cells[i]!;
     for (const enemy of enemies) {
-      if (seen.has(enemy.id) || !leavesReach(enemy, from, to, alternating)) continue;
+      if (seen.has(enemy.id) || !leavesReach(enemy, actor, from, to, alternating)) continue;
       exits.push({ id: enemy.id, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y } });
       seen.add(enemy.id);
     }
@@ -85,7 +90,7 @@ export function riskyDestinations(tokens: Token[], actor: Token, plan: MovePlan)
     if (!previous) return false;
     const known = risk.get(path);
     if (known !== undefined) return known;
-    const result = risky(previous) || enemies.some(t => leavesReach(t, previous.at, path.at, plan.alternating));
+    const result = risky(previous) || enemies.some(t => leavesReach(t, actor, previous.at, path.at, plan.alternating));
     risk.set(path, result);
     return result;
   }
@@ -122,17 +127,64 @@ class Route implements Path {
   }
 }
 
+type Board = Pick<Grid, 'cols' | 'rows'>;
+
+// PHB 2014 pp. 191–192. A footprint cannot straddle a wall, including
+// when an internal diagonal touches the tip of a closed passage.
+export function spansWall(token: Token, at: Cell, grid: Board, ground?: Ground) {
+  const side = span(token);
+  if (side === 1 || !ground?.blocked) return false;
+  const { blocked } = ground;
+  const right = at.x + side - 1, bottom = at.y + side - 1;
+  for (let y = at.y; y <= bottom; y++) for (let x = at.x; x <= right; x++) {
+    if (blocked[y * grid.cols + x] === '0') continue;
+    const from = { x, y };
+    if (x < right && blockedStep(blocked, grid, from, { x: x + 1, y })) return true;
+    if (y === bottom) continue;
+    if (blockedStep(blocked, grid, from, { x, y: y + 1 })) return true;
+    if (x < right && blockedStep(blocked, grid, from, { x: x + 1, y: y + 1 })) return true;
+    if (x > at.x && blockedStep(blocked, grid, from, { x: x - 1, y: y + 1 })) return true;
+  }
+  return false;
+}
+
+// Every possible top-left position of the mover that touches a given square
+// or creature. The search then needs one lookup per step, even for 8 × 8.
+function coveringAnchors(
+  grid: Board, side: number, x: number, y: number, width: number, visit: (key: number) => void,
+) {
+  const left = Math.max(0, x - side + 1), right = Math.min(grid.cols - side + 1, x + width);
+  const top = Math.max(0, y - side + 1), bottom = Math.min(grid.rows - side + 1, y + width);
+  for (let j = top; j < bottom; j++) for (let i = left; i < right; i++) visit(j * grid.cols + i);
+}
+
+// Translating the figure moves every square by the same vector. OR the
+// existing direction bits across the footprint, retaining reverse symmetry.
+function sweptSteps(grid: Board, side: number, blocked?: string) {
+  if (side === 1 || !blocked) return blocked;
+  const size = grid.cols * grid.rows;
+  if (blocked.length !== size || /[^a-f\d]/i.test(blocked)) return 'f'.repeat(size);
+  const steps = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    if (blocked[i] === '0') continue;
+    const bits = Number.parseInt(blocked[i]!, 16);
+    coveringAnchors(grid, side, i % grid.cols, Math.floor(i / grid.cols), 1, k => { steps[k]! |= bits; });
+  }
+  return Array.from(steps, n => n.toString(16)).join('');
+}
+
 export function planMove(
   tokens: Token[], actor: Token, turn: string | null, dest?: Cell, includeOverrun = false,
   grid: Pick<Grid, 'cols' | 'rows'> = defaultGrid, fog?: string, options: RouteOptions = {},
 ): MovePlan {
   const { cols, rows } = grid;
-  const { kind } = actor;
+  const side = span(actor);
   const { alternating = false, strictness = 'block' } = options;
   const waypoints = options.waypoints?.map(({ x, y }) => ({ x, y })) ?? [];
   const mine = turn === actor.id;
   const checked = strictness !== 'off';
   const ground = checked ? options.ground : undefined;
+  const blocked = sweptSteps(grid, side, ground?.blocked);
   const difficult = ground?.difficult ? revealedCells(ground.difficult, grid) : undefined;
   // PHB 2014 p. 191. Crawling adds one foot for each foot moved.
   const rate = turn && actor.actions?.prone ? 2 : 1;
@@ -140,11 +192,42 @@ export function planMove(
   const parity = (diagonals: number) => (prior + diagonals) % 2;
   const index = ({ x, y }: Cell) => y * cols + x;
   const revealed = revealedCells(fog, grid);
-  const isRevealed = (at: Cell) => inBounds(at, grid) && (!revealed || revealed.has(index(at)));
+  const isRevealed = (t: Token) => fullyVisible(t, grid, revealed);
   // Geometry, occupancy errors and reactions must all use the same player projection.
   const visible = tokens.filter(isRevealed);
-  const occupied = new Map(visible.filter(t => t.id !== actor.id && !!t.hidden === !!actor.hidden)
-    .map(t => [index(t), t.kind]));
+  const occupied = new Map<number, { forbidden: boolean; full: boolean; count: number }>();
+  for (const other of visible) {
+    if (other.id === actor.id || !!other.hidden !== !!actor.hidden) continue;
+    // PHB 2014 pp. 191–192. Hostiles must differ by at least two size categories.
+    // The table's shared Tiny spaces are an exception to stopping, spec §6.
+    const forbidden = hostile(actor, other) && Math.abs(sizeRank(actor) - sizeRank(other)) < 2;
+    const share = sizeOf(actor) === 'tiny' && sizeOf(other) === 'tiny';
+    coveringAnchors(grid, side, other.x, other.y, span(other), key => {
+      const slot = occupied.get(key) ?? { forbidden: false, full: false, count: 0 };
+      slot.count++;
+      slot.forbidden ||= forbidden;
+      slot.full ||= !share || slot.count >= tinyCapacity;
+      occupied.set(key, slot);
+    });
+  }
+  // Inspect each anchor at most once. One difficult square is enough, no
+  // matter how many cells of the footprint overlap the brush (PHB 2014 p. 190).
+  const clear = 1, rough = 2, barrier = 3;
+  const cache = side > 1 && (revealed || difficult || blocked) ? new Uint8Array(cols * rows) : undefined;
+  function terrain(x: number, y: number, key: number) {
+    if (side === 1) return revealed && !revealed.has(key) ? barrier : difficult?.has(key) ? rough : clear;
+    if (!cache) return clear;
+    if (cache[key]) return cache[key];
+    if (blocked && blocked[key] !== '0' && spansWall(actor, { x, y }, grid, ground)) return cache[key] = barrier;
+    let result = clear;
+    for (let j = y; j < y + side; j++) for (let i = x; i < x + side; i++) {
+      const k = j * cols + i;
+      if (revealed && !revealed.has(k)) return cache[key] = barrier;
+      if (difficult?.has(k)) result = rough;
+    }
+    return cache[key] = result;
+  }
+  const canEnter = (at: Cell) => fits(actor, grid, at) && terrain(at.x, at.y, index(at)) !== barrier;
   // Preserve the old tie-break (fewest diagonals, last queued first). Under
   // 5–10–5 prefer a single 10 ft diagonal to two 5 ft steps at the same cost.
   function rank(cost: number, steps: number, diagonals: number, other: Route) {
@@ -177,7 +260,7 @@ export function planMove(
     const even = best.get(key), odd = alternating ? best.get(key + size) : undefined;
     return odd && (!even || compare(odd, even) < 0) ? odd : even;
   }
-  const valid = isRevealed(actor) && waypoints.length <= maxWaypoints && waypoints.every(isRevealed);
+  const valid = isRevealed(actor) && waypoints.length <= maxWaypoints && waypoints.every(canEnter);
   if (valid) enqueue(new Route({ x: actor.x, y: actor.y }, 0, 0, order++));
 
   // Resume Dijkstra only as far as needed for one destination, the movement
@@ -191,21 +274,21 @@ export function planMove(
       if (best.get(state(index(current.at), current.diagonals)) !== current) continue;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const x = current.at.x + dx, y = current.at.y + dy;
-        if ((!dx && !dy) || x < 0 || x >= cols || y < 0 || y >= rows) continue;
+        if ((!dx && !dy) || x < 0 || x + side > cols || y < 0 || y + side > rows) continue;
         const key = y * cols + x;
-        if (revealed && !revealed.has(key)) continue;
+        const surface = terrain(x, y, key);
+        if (surface === barrier) continue;
         const other = occupied.get(key);
-        // PHB 2014 pp. 190–191. Heroes and mobs are the two sides on the rehearsal board.
-        if (checked && turn && other && other !== kind) continue;
-        if (ground?.blocked !== undefined && blockedStep(ground.blocked, grid, current.at, { x, y })) continue;
+        if (checked && turn && other?.forbidden) continue;
+        if (blocked !== undefined && blockedStep(blocked, grid, current.at, { x, y })) continue;
         // DMG 2014 pp. 251–252. Count every second diagonal across the whole turn.
         const diagonal = dx && dy ? 1 : 0;
         const diagonals = current.diagonals + diagonal;
         const doubled = alternating && diagonal && parity(current.diagonals);
         // PHB 2014 pp. 190–192. Other creatures and rough ground both count
         // as difficult terrain only once. Crawling adds a separate foot per foot.
-        const rough = (checked && turn && other) || difficult?.has(key);
-        const cost = current.cost + feetPerCell * (doubled ? 2 : 1) * (rate + (rough ? 1 : 0));
+        const slow = (checked && turn && other) || surface === rough;
+        const cost = current.cost + feetPerCell * (doubled ? 2 : 1) * (rate + (slow ? 1 : 0));
         const prev = best.get(state(key, diagonals));
         if (prev && rank(cost, current.steps + 1, diagonals, prev) >= 0) continue;
         enqueue(new Route({ x, y }, cost, diagonals, order++, current));
@@ -240,7 +323,7 @@ export function planMove(
     for (const route of best.values()) {
       if (route.cost <= 0 || route.cost > limit) continue;
       const key = index(route.at);
-      if (!occupied.has(key) && route === cheapest(key)) paths.set(coord(route.at), route);
+      if (!occupied.get(key)?.full && route === cheapest(key)) paths.set(coord(route.at), route);
     }
     return paths;
   }
@@ -257,9 +340,9 @@ export function planMove(
     exits: [], budget, remaining, mine, free: !turn,
   };
   if (!dest) return plan;
-  if (!valid || !isRevealed(dest)) plan.reason = 'blocked';
+  if (!valid || !canEnter(dest)) plan.reason = 'blocked';
   else if (sameCell(actor, dest) && waypoints.every(at => sameCell(actor, at))) return plan;
-  else if (occupied.has(index(dest))) plan.reason = 'occupied';
+  else if (occupied.get(index(dest))?.full) plan.reason = 'occupied';
   else {
     expand(Infinity, dest);
     plan.path = cheapest(index(dest));

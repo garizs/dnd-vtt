@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dices, Pencil, Swords } from 'lucide-react';
 import type { CollectionView, InitiativeResult } from '../../src/table/collection.ts';
 import { revealedCells } from '../../src/table/fog.ts';
+import { fullyVisible } from '../../src/table/footprint.ts';
 import { sortInitiative } from '../../src/table/initiative.ts';
 import { coord, defaultGrid, type Token, type View } from '../../src/table/protocol.ts';
 import { Avatar } from './Board.tsx';
@@ -76,7 +77,7 @@ function CollectionDialog({ view, call, images, send, disabled, error, close, re
           {order.map((id, index) => {
             const token = members.get(id)!;
             const result = call.entries[id];
-            const fogged = cells && !cells.has(token.y * grid.cols + token.x);
+            const fogged = !fullyVisible(token, grid, cells);
             const seat = token.kind === 'mob' ? '' : view.gmHeroes?.includes(id) ? ru.atPC
               : view.online?.includes(id) ? ru.online : ru.offlineHero;
             return <li key={id} data-testid="collect-row" data-token-id={id}>

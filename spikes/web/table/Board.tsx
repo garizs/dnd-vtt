@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type Point
 import { EnemyCard } from './EnemyCard.tsx';
 import { CircleSlash2, EyeOff } from 'lucide-react';
 import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '../../src/table/protocol.ts';
+import { contains, fits, footprint, sideNames, sideOf, sizeOf, span } from '../../src/table/footprint.ts';
 import type { MovePlan } from '../../src/table/movement.ts';
 import { paint } from './landscape.ts';
 import { mode } from './connection.ts';
@@ -59,7 +60,39 @@ type Props = {
 };
 type Press = Cell & {
   pointer: number; id?: string; threshold: number; moved: boolean; timer: number; events: AbortController;
+  grab?: Cell;
 };
+
+// The server stores the upper-left cell. A tiny figure's quarter is purely
+// visual, derived from the same roster order for previews and actual moves.
+function figureLayout(tokens: Token[]) {
+  const occupied = new Set<string>();
+  const tiny = new Map<string, number[]>();
+  const rank = new Map<Token, number>();
+  const cellKey = (token: Token, at: Cell) => (token.hidden ? 'hidden-' : '') + coord(at);
+  tokens.forEach((token, i) => {
+    for (const p of footprint(token)) occupied.add(coord(p));
+    if (sizeOf(token) !== 'tiny') return;
+    rank.set(token, i);
+    const key = cellKey(token, token);
+    const group = tiny.get(key) ?? [];
+    group.push(i);
+    tiny.set(key, group);
+  });
+  function box(token: Token | undefined, at: Cell) {
+    if (!token || sizeOf(token) !== 'tiny') return { x: at.x, y: at.y, width: token ? span(token) : 1 };
+    const order = rank.get(token)!;
+    const others = tiny.get(cellKey(token, at))?.filter(i => i !== order) ?? [];
+    if (!others.length) return { x: at.x + .25, y: at.y + .25, width: .5 };
+    const quarter = others.filter(i => i < order).length % 4;
+    return { x: at.x + (quarter % 2) / 2, y: at.y + Math.floor(quarter / 2) / 2, width: .5, quarter };
+  }
+  function center(token: Token | undefined, at: Cell) {
+    const { x, y, width } = box(token, at);
+    return { x: x + width / 2, y: y + width / 2 };
+  }
+  return { occupied, box, center };
+}
 // SVG keeps fractional cell boundaries aligned with tokens even on a dense grid.
 function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   const vertical = Array.from({ length: cols + 1 }, (_, x) => `M${x} 0V${rows}`).join('');
@@ -92,41 +125,52 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   useLayoutEffect(() => cancel, [aiming, measuring, !!signals?.ping, zoom, view.locationId, view.mapRevision,
     view.map, view.art?.id, view.fog, view.turn, cols, rows]);
   const self = view.tokens.find(t => t.id === view.self);
+  const { occupied, box, center } = figureLayout(view.tokens);
+  const focus = self && center(self, self);
   const inCombat = !!view.initiative;
   const myTurn = view.turn === view.self;
   useLayoutEffect(() => {
     const board = ref.current;
-    if (!zoom || !board || !self) return;
+    if (!zoom || !board || !focus) return;
     const scroller = board.parentElement!;
     // Center synchronously when turn controls change the height. The first tap
     // can arrive before ResizeObserver handles a new layout.
     const center = () => scroller.scrollTo({
-      left: (self.x+.5)*board.clientWidth/cols - scroller.clientWidth/2,
-      top: (self.y+.5)*board.clientHeight/rows - scroller.clientHeight/2,
+      left: focus.x*board.clientWidth/cols - scroller.clientWidth/2,
+      top: focus.y*board.clientHeight/rows - scroller.clientHeight/2,
     });
     center();
     const observer = new ResizeObserver(center);
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [zoom, self?.x, self?.y, self?.defeated, cols, rows, inCombat, myTurn]);
+  }, [zoom, focus?.x, focus?.y, self?.defeated, cols, rows, inCombat, myTurn]);
   const pathBox = `0 0 ${cols * 100} ${rows * 100}`;
-  const points = plan?.path?.cells.map(p => (p.x*100+50)+','+(p.y*100+50)).join(' ');
+  const actor = plan && view.tokens.find(t => t.id === selected);
+  const largeRoute = actor && span(actor) > 1;
+  const route = plan?.path?.cells.map(p => center(actor, p));
+  const points = route?.map(p => p.x*100+','+p.y*100).join(' ');
   // Cut only reachable cells out of the shade, avoiding up to 40,000 SVG nodes.
   const reachable = plan?.mine && Array.from(plan.reachable.values(), ({ at: { x, y } }) =>
     `M${100*x+2} ${100*y+2}h96v96h-96Z`).join('');
-  const occupied = new Set(view.tokens.map(coord));
   const template = placement ? placement.preview : view.area;
   const cells = placement?.cells ?? (template ? areaCells(template, grid) : []);
   const covered = new Set(cells.map(coord));
-  function position(p: Cell) {
-    return { left: p.x * 100 / cols + '%', top: p.y * 100 / rows + '%' };
+  function position(p: Cell, token?: Token): CSSProperties {
+    const { x, y, width } = box(token, p);
+    return {
+      left: x * 100 / cols + '%', top: y * 100 / rows + '%',
+      width: Math.min(width, cols - x) * 100 / cols + '%',
+      height: Math.min(width, rows - y) * 100 / rows + '%',
+      '--facing': (token?.figure?.facing ?? 0) + 'deg',
+    } as CSSProperties;
   }
   function label(t: Token) {
-    const left = occupied.has(coord({ x: t.x - 1, y: t.y }));
-    const right = occupied.has(coord({ x: t.x + 1, y: t.y }));
+    const width = span(t), y = t.y + width - 1;
+    const left = occupied.has(coord({ x: t.x - 1, y }));
+    const right = occupied.has(coord({ x: t.x + width, y }));
     return {
       left: left || t.x === 0 ? 0 : undefined,
-      right: right || t.x === cols - 1 ? 0 : undefined,
+      right: right || t.x + width === cols ? 0 : undefined,
     };
   }
   function cell(e: PointerEvent | DragEvent): Cell | undefined {
@@ -135,7 +179,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     const y = Math.floor((e.clientY - rect.top) * rows / rect.height);
     if (x >= 0 && y >= 0 && x < cols && y < rows) return { x, y };
   }
-  return <><div className={'board' + (zoom ? ' enlarged' : '') + (measuring ? ' measuring' : '')} ref={ref}
+  return <><div className={'board' + (zoom ? ' enlarged' : '') + (measuring ? ' measuring' : '') + (largeRoute ? ' figure-route' : '')} ref={ref}
     style={{ '--cols': cols, '--rows': rows } as CSSProperties}
     // Mark the board as a touch target. Otherwise Chromium redirects taps on
     // the last row of a dense overview to the nearby zoom button.
@@ -161,7 +205,10 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       if (aiming || !e.isPrimary || e.button !== 0 || (!target && !signals)) return;
       const dest = cell(e);
       if (!dest) return;
-      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
+      // Touch target adjustment can send a tap on the empty square next
+      // to a small token to its focusable element. Respect the map position.
+      const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
+      const id = hit && view.tokens.some(t => t.id === hit && contains(t, dest)) ? hit : undefined;
       const threshold = id && !measuring && mode === 'gm' ? Math.min(7, ref.current!.getBoundingClientRect().width / cols / 2) : 7;
       const events = new AbortController();
       const opts = { signal: events.signal };
@@ -177,7 +224,9 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         cancel();
         ping.current?.(dest);
       }, 550);
-      start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId, id, threshold, events, timer, moved: false };
+      const token = id && view.tokens.find(t => t.id === id);
+      const grab = token && contains(token, dest) ? { x: dest.x - token.x, y: dest.y - token.y } : undefined;
+      start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId, id, grab, threshold, events, timer, moved: false };
     }}
     onPointerCancel={cancel}
     onPointerLeave={cancel}
@@ -198,9 +247,14 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       const dest = cell(e);
       if (!dest) return;
       if (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) > from.threshold) {
-        if (from.id && !measuring && mode === 'gm') target?.(dest, from.id);
+        if (from.id && !measuring && mode === 'gm') {
+          const token = view.tokens.find(t => t.id === from.id);
+          const anchor = from.grab ? { x: dest.x - from.grab.x, y: dest.y - from.grab.y } : dest;
+          if (token && fits(token, grid, anchor)) target?.(anchor, from.id);
+        }
       } else if (measuring) signals?.add(dest);
       else if (from.id && mode === 'gm') select?.(from.id);
+      else if (from.id && mode === 'play' && !signals) target?.(dest, from.id);
       else if (inspect && from.id && view.tokens.some(t => t.kind === 'mob' && t.id === from.id)) setDetails(from.id);
       else target?.(dest);
     }}>
@@ -214,25 +268,28 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     </svg>}
     {(view.fog || fogPlacement) && <FogLayer grid={grid} mask={view.fog} master={view.fogRevision != null} placement={fogPlacement} />}
     {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
-    {plan?.path && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
+    {plan && route && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
         <polyline fill="none" strokeWidth="14" points={points} />
         <polyline fill="none" stroke={plan.reason ? '#ff977f' : '#ffde8e'} strokeWidth="7"
           strokeDasharray={plan.reason ? '14 8' : undefined}
           points={points} />
-        {plan.path.cells.slice(1, -1).map(p => <circle key={coord(p)} cx={p.x*100+50} cy={p.y*100+50} r="10" strokeWidth="4" />)}
+        {route.slice(1, -1).map((p, i) => <circle key={i} cx={p.x*100} cy={p.y*100} r="10" strokeWidth="4" />)}
       </g>
     </svg>}
     {!!plan?.waypoints?.length && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
-      {plan.waypoints.map((p, i) => <g key={i} transform={'translate(' + (100 * p.x + 50) + ',' + (100 * p.y + 50) + ')'}>
+      {plan.waypoints.map(p => center(actor, p)).map((p, i) => <g key={i} transform={'translate(' + 100 * p.x + ',' + 100 * p.y + ')'}>
         <circle r="30" fill="#172322" stroke="#ffde8e" strokeWidth="5" />
         <text fill="#ffde8e" textAnchor="middle" y="14" fontSize="42" fontWeight="bold">{i + 1}</text>
       </g>)}
     </svg>}
-    {at && <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at)}>
+    {at && <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at, actor)}>
       <span>{plan?.reason ? '×' : coord(at)}</span>
     </div>}
     {view.tokens.map(t => <div key={t.id} data-id={t.id} title={t.name + ' · ' + coord(t)}
+      data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
+      data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
+      aria-description={sideNames[sideOf(t)] + ' · ' + (t.figure?.facing ?? 0) + '°'}
       {...(inspect && t.kind === 'mob' ? {
         role: 'button', tabIndex: 0, 'aria-label': 'Карточка · ' + t.name + ' · ' + coord(t),
         onKeyDown: (e: React.KeyboardEvent) => {
@@ -243,8 +300,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         },
       } : {})}
       className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
-        covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
-      style={position(t)}
+        covered.size && footprint(t).some(p => covered.has(coord(p))) ? 'area-hit' : ''].join(' ')}
+      style={position(t, t)}
       onPointerDown={e => {
         if (mode === 'gm' && !aiming && !measuring && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
       }}
@@ -255,6 +312,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       }}
       onLostPointerCapture={e => { e.currentTarget.style.transform = ''; }}>
       <Avatar token={t} images={images} />
+      <span className="figure-side" aria-hidden="true" />
       <span className="tag" style={label(t)}>{t.name}</span>
     </div>)}
     <MarksLayer view={view} placement={markPlacement} />

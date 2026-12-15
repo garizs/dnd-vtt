@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { creature } from './bestiary.ts';
+import { figure, type Figure } from './footprint.ts';
 import { reveal, dossier, type Reveal, type Dossier, type Enemy } from './reveal.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
@@ -121,9 +122,9 @@ export const command = z.discriminatedUnion('type', [
   look.extend({
     type: z.literal('add'), ...stats.shape, reach, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
     hidden: z.boolean(), count: z.int().min(1).max(maxGroup).optional(), start: z.boolean().optional(),
-    reveal: reveal.optional(), dossier: dossier.optional(),
+    reveal: reveal.optional(), dossier: dossier.optional(), figure: figure.optional(),
   }),
-  look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
+  look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach, figureRevision: revision.optional() }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional() }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
   z.object({
@@ -162,6 +163,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancelMove'), id, request: id }),
   z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(maxAxis ** 2) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
+  z.object({ type: z.literal('figure'), id, revision, figure }),
   z.object({ type: z.literal('reveal'), id, revision, reveal, dossier: dossier.optional() }),
   z.object({ type: z.literal('remove'), id }),
   z.object({
@@ -199,6 +201,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   hidden?: boolean;
   stats?: Stats;
   reveal?: Reveal;
+  figure?: Figure;
+  figureRevision?: number;
   revealRevision?: number;
   dossier?: Dossier;
   /** Filtered by the server for players and the table display only. */

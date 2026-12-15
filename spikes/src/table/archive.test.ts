@@ -80,6 +80,8 @@ function game(db: DatabaseSync) {
   scene.tokens[0]!.reveal = { name: false, health: 'bar', features: true };
   scene.tokens[0]!.revealRevision = 3;
   scene.tokens[0]!.dossier = { features: 'Чуткий слух', defenses: 'Тайная защита' };
+  scene.tokens[0]!.figure = { side: 'neutral', size: 'large', facing: 270 };
+  scene.tokens[0]!.figureRevision = 3;
   scene.turn = id;
   scene.initiative = startInitiative(visibleIds(scene), id);
   scene.initiative.round = 4;

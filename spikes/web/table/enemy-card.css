@@ -32,7 +32,7 @@ dialog.enemy-modal {
 .enemy-heading .enemy-identity { flex: 1; flex-wrap: wrap; }
 .enemy-heading .enemy-name { flex-basis: calc(100% - 4em); }
 .enemy-heading .enemy-name strong { font: 600 22px/1.2 Georgia, serif; }
-.enemy-heading .icon { width: 48px; height: 48px; flex-shrink: 0; }
+.enemy-heading .icon { width: 48px; height: 48px; flex-shrink: 0; color: inherit; }
 .enemy-heading .enemy-life { padding-left: 3.3em; }
 .enemy-heading .enemy-bar { width: 8em; }
 .enemy-modal .enemy-facts, .enemy-empty {
@@ -41,6 +41,40 @@ dialog.enemy-modal {
 .enemy-empty { color: var(--muted); }
 .enemy-modal .enemy-facts { display: grid; gap: 12px; }
 .enemy-modal .enemy-facts strong { display: block; font-size: 14px; margin-bottom: 2px; }
+
+/* The overview can put four creatures in a single small square. This list
+   provides a full-size touch target for each without enlarging the map. */
+.phone footer .enemy-list-open { min-width: 48px; min-height: 48px; padding-inline: 7px; gap: 5px; }
+@media (max-width: 560px) {
+  .phone .enemy-list-open span { display: none; }
+}
+@media (max-width: 420px) {
+  .phone footer:has(.enemy-list-open) { gap: 6px; }
+  .phone footer:has(.enemy-list-open) > span { gap: 3px; }
+}
+dialog.enemy-list {
+  padding: 0; width: min(460px, 100% - 24px); max-height: 86dvh;
+  color: var(--text, #f4efdf); font: 16px/1.4 system-ui, sans-serif;
+  overflow: hidden; text-align: left;
+}
+.enemy-list[open] { display: flex; flex-direction: column; }
+.enemy-list header { margin: 0; padding: 8px 12px 8px 16px; }
+.enemy-list .icon { min-width: 48px; min-height: 48px; color: inherit; }
+.enemy-list input {
+  margin: 0 12px 10px; width: auto; min-height: 48px;
+  background: var(--surface, #222e2f); color: inherit; border-color: var(--edge);
+}
+.enemy-list-rows { padding: 4px 12px 14px; overflow-y: auto; overscroll-behavior: contain; }
+.enemy-list-rows button {
+  width: 100%; min-height: 64px; padding: 8px;
+  color: inherit; text-align: left; border: none; border-top: 1px solid var(--edge);
+  background: transparent; border-radius: 0;
+}
+.enemy-list-rows button:hover { background: var(--surface, #253335); }
+.enemy-list-rows button:focus-visible { outline-offset: -2px; }
+.enemy-list-rows button > span:nth-child(2) { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.enemy-list-rows button strong { font-size: 16px; }
+.enemy-list-rows small { font-weight: 400; }
 
 /* A reserved row directly below initiative. QR and map always retain their
    own space. Stable row height avoids camera jumps as the roster pages. */

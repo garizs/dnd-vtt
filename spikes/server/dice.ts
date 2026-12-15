@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { rollDice, type Roll, type RollCommand } from '../src/table/dice.ts';
 import { currentScene, type Campaign } from './locations.ts';
 import { defaultGrid } from '../src/table/protocol.ts';
-import { visibleCell } from '../src/table/fog.ts';
+import { visibleToken } from '../src/table/fog.ts';
 
 type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
 const publicLimit = 12;
@@ -23,7 +23,7 @@ export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targ
   if (seat.role === 'gm' && visibility === 'public' && campaign.activeId !== campaign.selectedId) return 'sceneChanged';
   const scene = currentScene(campaign);
   if (targetId && !scene.tokens.some(t => t.id === targetId && !t.hidden &&
-      visibleCell(scene.fog, scene.grid ?? defaultGrid, t))) return 'access';
+      visibleToken(scene.fog, scene.grid ?? defaultGrid, t))) return 'access';
   const hero = seat.role === 'play' ? scene.tokens.find(t => t.kind === 'hero' && t.id === seat.id) : undefined;
   if (seat.role === 'play' && !hero) return 'access';
   const result = roll.kind === 'physical' ? roll : rollDice(roll, sides => randomInt(1, sides + 1));

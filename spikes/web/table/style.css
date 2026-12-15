@@ -143,7 +143,7 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .piece, .spot {
   position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows));
   display: grid; place-items: center; grid-template: 100% / 100%;
-  /* Descendant cqw units follow a single square, including in the phone overview. */
+  /* Descendant cqw units follow the figure's footprint, including tiny quarters. */
   container-type: inline-size;
   transition: top .17s, left .17s;
 }
@@ -155,6 +155,39 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .piece.hidden .avatar { border-style: dashed; }
 .piece.selected { z-index: 2; box-shadow: inset 0 0 0 2px #ffe7a0; background: #fdd06835; }
 .piece.active .avatar { outline: 4.16cqw solid #ffdc74; outline-offset: 3.2cqw; box-shadow: 0 0 24cqw 6.4cqw #fca73d; }
+/* The silhouette marks allegiance even if the portrait frame uses the same
+   colour. Only the portrait and the white bearing marker turn with the piece. */
+.piece .avatar img { transform: rotate(var(--facing)); }
+.piece .avatar::after {
+  content: ''; position: absolute; inset: -10%; transform: rotate(var(--facing));
+  background: white; clip-path: polygon(50% 0, 60% 15%, 50% 12%, 40% 15%);
+}
+.figure-side {
+  position: absolute; bottom: 10%; left: 7%; width: 25%; aspect-ratio: 1;
+  background: #111d1f;
+}
+.figure-side::after { content: ''; position: absolute; inset: 14%; }
+.piece[data-side=party] .figure-side,
+.piece[data-side=party] .figure-side::after { clip-path: polygon(0 0, 100% 0, 96% 66%, 50% 100%, 4% 66%); }
+.piece[data-side=party] .figure-side::after { background: #6be7ed; }
+.piece[data-side=enemy] .figure-side { transform: rotate(45deg); width: 21%; left: 9%; }
+.piece[data-side=enemy] .figure-side::after { background: #ff8265; }
+.piece[data-side=neutral] .figure-side,
+.piece[data-side=neutral] .figure-side::after { border-radius: 50%; }
+.piece[data-side=neutral] .figure-side::after { background: #f5eedc; }
+.piece:not([data-span="1"])::before {
+  content: ''; position: absolute; inset: 1px; pointer-events: none;
+  border: clamp(1px, 1.5cqw, 4px) solid #fff1ccad; border-radius: 6%;
+  box-shadow: inset 0 0 0 1px #000a; background: #18222340;
+}
+.piece.hidden:not([data-span="1"])::before { border-style: dashed; }
+.piece:not([data-span="1"]) .avatar { width: 77%; font-size: 35cqw; }
+.piece:not([data-span="1"]) .figure-side { width: 15%; }
+.piece[data-side=enemy]:not([data-span="1"]) .figure-side { width: 12%; }
+.piece.area-hit:not([data-span="1"])::after {
+  width: min(16%, 34px); border-width: min(3px, 2.4cqw); box-shadow: 0 0 0 min(2px, 1.92cqw) #371918;
+}
+.piece[data-size=tiny] .avatar { box-shadow: 0 0 0 max(.5px, 4cqw) #121819; }
 .tag {
   display: none;
   position: absolute; top: 95%; z-index: 3;
@@ -167,6 +200,11 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .display .stage { overflow: hidden; }
 .display .tag { font-size: clamp(min(29.12cqw, 2vw), 1.7vw, 38cqw); top: auto; bottom: 0; line-height: 1.1; max-width: 192cqw; text-align: center; padding-inline: .25em; }
 .display .piece .avatar { align-self: start; width: 76%; }
+.display .piece .figure-side { bottom: 29%; }
+.display .piece[data-size=tiny] .tag { max-width: 100%; }
+.display .piece[data-quarter] .tag { display: none; }
+.display .piece:not([data-span="1"]) .avatar { align-self: center; width: 70%; }
+.display .piece:not([data-span="1"]) .tag { max-width: 99%; font-size: min(2vw, 19cqw); }
 .display:has(.banner) .stage { margin-top: 4.5vw; }
 .display aside { width: 26vw; background: var(--panel); display: grid; place-items: center; }
 .display .invitation { font-size: 1.7vw; width: 100%; }
@@ -268,6 +306,8 @@ input::-webkit-inner-spin-button { appearance: none; }
 .spot span { background: #192726; color: var(--gold); padding: .12em .25em; border-radius: 4px; font-size: 29.6cqw; }
 .spot.denied { border-color: #ff947f; background: #ff63442e; }
 .spot.denied span { color: #ff947f; font-size: 51.2cqw; line-height: 1; }
+.board.figure-route .path:has(polyline, text) { z-index: 3; }
+.board.figure-route .spot span { font-size: clamp(10px, 14cqw, 22px); }
 .meter { display: grid; gap: 8px; margin-block: 6px; }
 .meter header, .phone .meter header { justify-content: space-between; }
 .meter header span { display: flex; align-items: center; gap: 8px; color: var(--muted); }

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
-import { planMove, riskyDestinations, type MovePlan } from '../src/table/movement.ts';
+import { canPlace, fits } from '../src/table/footprint.ts';
+import { planMove, riskyDestinations, spansWall, type MovePlan } from '../src/table/movement.ts';
 import {
-  sameCell, type Cell, type Command, type PendingMove, type ReachExit, type Token, type View,
+  defaultGrid, sameCell, type Cell, type Command, type PendingMove, type ReachExit, type Token, type View,
 } from '../src/table/protocol.ts';
 import type { Campaign, Scene } from './locations.ts';
 import { terrainFor } from './terrain.ts';
@@ -67,6 +68,7 @@ export function checkRoute(scene: Scene, campaign: Campaign, cmd: Extract<Comman
     options(scene, false, campaign, cmd.waypoints));
   if (plan.reason && !(plan.reason === 'range' && campaign.strictness === 'warn')) return plan.reason;
   if (!matchesPath(plan, cmd.preview)) return 'stale';
+  if (!canPlace(scene.tokens, actor, cmd.at)) return 'blocked';
   return campaign.opportunities !== false && plan.exits.length ? 'risk' : 'clear';
 }
 
@@ -79,9 +81,13 @@ export function moveToken(
       || (cmd.initiativeRevision != null && cmd.initiativeRevision !== scene.revision)
       || (cmd.revision != null && cmd.revision !== actionsOf(token).revision)) return 'stale';
   if (sameCell(cmd.at, token) && !cmd.waypoints?.some(p => !sameCell(token, p))) return 'invalid';
-  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, scene.grid, gm ? undefined : scene.fog,
-    options(scene, gm, rules, cmd.waypoints));
+  const route = options(scene, gm, rules, cmd.waypoints);
+  const grid = scene.grid ?? defaultGrid;
+  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, grid, gm ? undefined : scene.fog, route);
   if (plan.reason === 'occupied') return 'occupied';
+  // Even explicit GM overrides must land on the board and fit between walls.
+  if (gm && (!fits(token, grid, cmd.at) || !canPlace(scene.tokens, token, cmd.at)
+      || (rules.strictness !== 'off' && spansWall(token, cmd.at, grid, route.ground)))) return 'blocked';
   // SRD 5.1 p. 95. Teleportation and involuntary movement have no walking path.
   if (cmd.relocate) {
     Object.assign(token, cmd.at);
@@ -94,6 +100,9 @@ export function moveToken(
   // A different token may have moved or changed reach since the preview.
   // Never trust a supplied route for cost, collision or reaction checks.
   if (cmd.preview && (!matchesPath(plan, cmd.preview) || risk !== cmd.preview.risk)) return 'stale';
+  // Partially obscured figures cannot affect previews, reactions or error
+  // precedence. Refuse only a final overlap without identifying the occupant.
+  if (!gm && !canPlace(scene.tokens, token, cmd.at)) return 'blocked';
   if (!plan.mine) {
     Object.assign(token, cmd.at);
     return;
@@ -118,7 +127,7 @@ export function checkPendingMove(scene: Scene, rules: Rules = {}) {
   const pending = scene.pendingMove;
   if (!pending) return;
   const actor = scene.tokens.find(t => t.id === pending.id);
-  if (!actor || actor.id !== scene.turn) {
+  if (!actor || actor.id !== scene.turn || !canPlace(scene.tokens, actor, pending.at)) {
     delete scene.pendingMove;
     return;
   }
