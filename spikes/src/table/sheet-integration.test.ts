@@ -55,6 +55,42 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
 
+it('collects a private check once per seat with the confirmed initiative modifier', async () => {
+  const { app, gm, tv, player, code } = await setup();
+  const other = await connect(app);
+  const hero = join(code);
+  hero.profile.initiative = 0;
+  const { id, key } = ack(await player.send(hero));
+  const peer = ack(await other.send(join(code, 'hero-private-b'))).id!;
+  const context = gm.view.locationId!;
+  const collect = { type: 'collectInitiative', revision: gm.view.initiativeRevision!, context } as const;
+  expect(await player.send(collect)).toEqual(rejected('access'));
+  const tvLength = tv.traffic.length;
+  ack(await gm.send(collect));
+  const call = gm.view.initiativeCall!.id;
+  expect(player.view.initiativeCall?.bonuses).toEqual({ [id!]: 0 });
+  const before = other.traffic.length;
+  const request = { type: 'initiativeRoll', context, call, id: id!, previous: null,
+    roll: { kind: 'digital', mode: 'disadvantage' } } as const;
+  expect(await player.send({ ...request, id: peer })).toEqual(rejected('access'));
+  expect(await player.send({ ...request, roll: { ...request.roll, bonus: 1 } })).toEqual(rejected('access'));
+  ack(await player.send(request));
+  const result = gm.view.initiativeCall!.entries[id!]!;
+  expect(result.faces).toHaveLength(2);
+  expect(result.total).toBe(Math.min(...result.faces!));
+  expect(player.view.initiativeCall!.entries[id!]).toEqual(result);
+  const tab = await connect(app);
+  ack(await tab.send({ type: 'login', key: key! }));
+  expect(await tab.send(request)).toEqual(rejected('stale'));
+  expect(await tab.send({ ...request, previous: result.id })).toEqual(rejected('stale'));
+  ack(await gm.send({ ...request, previous: result.id, roll: { kind: 'physical', total: -4 } }));
+  expect(await gm.send({ ...request, previous: result.id })).toEqual(rejected('stale'));
+  expect(other.traffic).toHaveLength(before);
+  expect(tv.traffic).toHaveLength(tvLength);
+  privateTraffic(other, result.id);
+  privateTraffic(tv, result.id, call);
+});
+
 it('spends cards and bonus strikes once, against a confirmed profile, without exposing private counters', async () => {
   const { app, player, gm, tv, code } = await setup();
   const other = await connect(app);

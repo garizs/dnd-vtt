@@ -13,6 +13,7 @@ import { applyMark, publicMarks } from '../src/table/marks.ts';
 import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
+import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
@@ -84,7 +85,10 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     curtain: seat.role === 'gm' && campaign.curtain ? true : undefined,
     presentation: seat.role === 'gm' ? campaign.presentation : undefined,
     paused: !!campaign.presentation,
+    initiativeCall: callFor(campaign, scene, seat),
+    initiativeRevision: gm ? scene.revision : undefined,
     initiative: queue ? {
+      canDelay: gm ? scene.id === campaign.activeId && !campaign.curtain && canDelay(scene) : undefined,
       order: open ? queue.order.filter(id => visible.has(id)) : queue.order, round: queue.round, revision: scene.revision,
       scores: seat.role === 'gm' ? queue.scores : undefined,
     } : undefined,
@@ -288,7 +292,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
               && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast'
-              && cmd.type !== 'act' && cmd.type !== 'adjust' && cmd.type !== 'updateProfile') return reject('access');
+              && cmd.type !== 'act' && cmd.type !== 'adjust' && cmd.type !== 'updateProfile'
+              && cmd.type !== 'initiativeRoll') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
@@ -300,7 +305,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
-      if (cmd.type === 'roll') {
+      if (next.initiativeCall && (cmd.type === 'turn' || (cmd.type === 'add' && cmd.start))) return reject('pending');
+      if (cmd.type === 'collectInitiative' || cmd.type === 'initiativeRoll' || cmd.type === 'finishInitiative' || cmd.type === 'delay') {
+        const reason = collect(draft, next, seat, cmd);
+        if (reason) return reject(reason);
+      } else if (cmd.type === 'roll') {
         const reason = addRoll(draft, seat, cmd);
         if (reason) return reject(reason);
         id = draft.rolls![0]!.id;
@@ -445,7 +454,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         else next.initiative ??= startInitiative(visibleIds(next), cmd.id);
         next.revision++;
         // Selecting the current participant here is the GM's explicit “Новый ход”.
-        startTurnOrEndCombat(next);
+        startTurnOrEndCombat(next, true);
       } else if (cmd.type === 'addHero') {
         if (scene.id !== campaign.activeId) return reject('party');
         if (next.tokens.filter(t => t.kind === 'hero').length >= maxHeroes) return reject('full');
@@ -487,7 +496,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           case 'updateProfile': {
             const binding = draft.sheets?.[cmd.id];
             if (!cmd.context || seat.role !== 'play' || !binding || cmd.profile.characterId !== binding.profile.characterId
-                || draft.scenes.some(s => !!s.initiative || !!s.pendingMove || s.casts?.some(c => c.id === cmd.id))) return reject('access');
+                || draft.scenes.some(s => !!s.initiative || !!s.initiativeCall || !!s.pendingMove || s.casts?.some(c => c.id === cmd.id))) return reject('access');
             if (binding.revision !== cmd.revision || (token.healthRevision ?? 0) !== cmd.healthRevision ||
                 token.slots?.revision !== cmd.slotRevision) return reject('stale');
             const result = updateBuild(binding.profile, token, cmd.profile);
@@ -645,7 +654,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
-      for (const location of draft.scenes) checkPendingMove(location);
+      for (const location of draft.scenes) {
+        if (location.initiativeCall) {
+          const before = campaign.scenes.find(s => s.id === location.id);
+          if (before) alignCall(before, location);
+        }
+        checkPendingMove(location);
+      }
       // Staging a scene, including behind the curtain, must not change what the group hears.
       if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
       save.run(cmd.type, JSON.stringify(draft));

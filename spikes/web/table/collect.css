@@ -1,0 +1,36 @@
+.collect-open { min-height: 38px; padding-block: 6px; }
+.collect-open:has(b) { color: var(--gold); border-color: #9e8355; background: #33342c; }
+dialog:has(> .collect) { width: min(100%, 590px); }
+.collect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.collect > strong { color: var(--gold); }
+.collect p { font-size: 14px; margin: 0; }
+.collect-list, .collect-missing, .delay-list {
+  max-height: 50dvh; overflow: auto; padding: 0; margin: 0; list-style: none;
+  overflow-wrap: anywhere;
+}
+.collect-list li {
+  display: flex; align-items: center; gap: 10px; padding: 10px 3px;
+  border-bottom: 1px solid var(--edge);
+}
+.collect-list .avatar, .delay-list .avatar { width: 34px; font-size: 19px; }
+.collect-list small, .delay-list small { display: block; font-size: 13px; font-weight: 400; }
+.collect-token { flex: 1; }
+.collect-score { text-align: right; max-width: 48%; }
+.collect-score strong { font-size: 18px; color: #a0ebd2; font-variant-numeric: tabular-nums; }
+.collect-list button { color: var(--gold); }
+.collect .actions { justify-content: space-between; flex-wrap: wrap-reverse; }
+.collect .actions .primary { flex: 1 auto; }
+.collect-missing { margin-bottom: 14px; }
+.collect-missing li { padding-block: 5px; }
+.initiative-gm .primary svg { color: currentColor; }
+.delay-turn { overflow-wrap: anywhere; }
+.delay-list { display: grid; gap: 6px; padding: 3px; }
+.delay-list button { justify-content: start; text-align: left; }
+.delay-list button span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.delay-list button svg { color: var(--gold); }
+@media (max-width: 480px) {
+  .collect .actions > button { width: 100%; }
+  .collect-list li { gap: 6px; }
+  .collect-list .avatar { display: none; }
+  .collect-score { max-width: 36%; }
+}

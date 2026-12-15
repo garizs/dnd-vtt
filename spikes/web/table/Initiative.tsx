@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Check, ListOrdered, Swords, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swords, Trash2 } from 'lucide-react';
 import { coord, type Token, type View } from '../../src/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '../../src/table/initiative.ts';
 import { Avatar } from './Board.tsx';
@@ -177,11 +177,45 @@ function EndCombat({ view, initiative, images, send, disabled, close }: Props & 
   </Modal>;
 }
 
+function DelayTurn({ view, initiative, active, images, send, disabled, close }: Props & {
+  initiative: Initiative; active: Token; close: () => void;
+}) {
+  const eligible = new Map(view.tokens.filter(t => !t.hidden && !t.defeated).map(t => [t.id, t]));
+  const later = initiative.order.slice(initiative.order.indexOf(active.id) + 1)
+    .map(id => eligible.get(id)).filter(token => token !== undefined);
+  return <Modal title="Задержать ход" close={close}>
+    <div className="initiative-editor delay-turn">
+      <p><strong>{active.name}</strong> переместится в очереди сразу за выбранным участником.
+        Ход получит {later[0]?.name}. Задержать ход можно один раз за раунд.</p>
+      <div className="delay-list" role="group" aria-label="После кого ходить">
+        {later.map(token =>
+          <button key={token.id} type="button" disabled={disabled} data-testid="delay-after" data-token-id={token.id}
+            onClick={() => {
+              send({ type: 'delay', id: active.id, revision: initiative.revision, after: token.id });
+              close();
+            }}>
+            <Avatar token={token} images={images} />
+            <span>{token.name}<small>{coord(token)}</small></span>
+            <ArrowRight />
+          </button>)}
+      </div>
+    </div>
+  </Modal>;
+}
+
 export function GMInitiative({ view, images, send, disabled }: Props) {
-  const [editing, setEditing] = useState<'initiative' | 'end'>();
+  const [editing, setEditing] = useState<'initiative' | 'end' | 'delay'>();
+  const delayButton = useRef<HTMLButtonElement>(null);
   const { active, next } = participants(view);
   const initiative = view.initiative;
+  const canDelay = initiative?.canDelay && !view.paused;
   useEffect(() => { setEditing(undefined); }, [view.locationId]);
+  useEffect(() => {
+    if (editing !== 'delay') return;
+    if (!canDelay) setEditing(undefined);
+    return () => delayButton.current?.focus();
+  }, [editing, canDelay]);
+  useEffect(() => { setEditing(current => current === 'delay' ? undefined : current); }, [initiative?.revision]);
   useEffect(() => {
     if (editing === 'end' && (view.pendingMove || view.paused)) setEditing(undefined);
   }, [editing, view.pendingMove, view.paused]);
@@ -214,11 +248,15 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
         <button className="primary wide" title={text.nextTurn + ' · Пробел'} disabled={disabled}
           onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
           <ArrowRight />{text.nextTurn}</button>
+        <button className="icon" ref={delayButton} disabled={disabled || !canDelay} data-testid="delay-open" aria-label="Задержать ход"
+          title="Задержать ход · Один раз за раунд до расхода движения и действий, пока есть следующие участники"
+          onClick={() => setEditing('delay')}><ClockArrowDown /></button>
         <button className="wide plain" disabled={disabled} onClick={() => setEditing('initiative')}><ListOrdered />{text.initiative}</button>
       </div>
     </section>
     {editing === 'initiative' && <InitiativeEditor {...{ view, initiative, images, send, disabled }} close={() => setEditing(undefined)} />}
     {editing === 'end' && <EndCombat {...{ view, initiative, images, send, disabled }} close={() => setEditing(undefined)} />}
+    {editing === 'delay' && canDelay && <DelayTurn {...{ view, initiative, active, images, send, disabled }} close={() => setEditing(undefined)} />}
   </>;
 }
 

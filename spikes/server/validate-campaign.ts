@@ -5,6 +5,7 @@ import { validateFog } from '../src/table/fog.ts';
 import { groupCollision, groupCommand, mobGroups } from '../src/table/groups.ts';
 import { healthLimit } from '../src/table/health.ts';
 import { editInitiative } from '../src/table/initiative.ts';
+import { initiativeResult } from '../src/table/collection.ts';
 import { markChange } from '../src/table/marks.ts';
 import { heroProfile, profileId } from '../src/table/profile.ts';
 import { area, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '../src/table/protocol.ts';
@@ -73,6 +74,8 @@ const scene = z.strictObject({
   marks: list(markChange.shape.mark.unwrap(), cells).optional(), markRevision: revision.optional(),
   area: area.strict().extend({ origin: area.shape.origin.strict() }).optional(), areaRevision: revision.optional(),
   tokens: list(token, 2 * cells), turn: id.nullable(),
+  initiativeCall: z.strictObject({ id, revision, entries: record(id, initiativeResult, cells) }).optional(),
+  postponed: z.strictObject({ round: count.positive(), ids: list(id, cells) }).optional(),
   initiative: z.strictObject({
     round: count.positive(), order: list(id, cells), scores: record(id, z.int().min(-999).max(999), cells),
   }).nullable(),
@@ -203,6 +206,21 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
   }
   check(party === heroes.size, 'Состав группы различается в локациях.');
   check(!!s.turn === !!s.initiative, 'Ход и очередь не согласованы.');
+  if (s.initiativeCall) {
+    const entries = Object.entries(s.initiativeCall.entries);
+    check(!s.initiative && unique(entries.map(([, row]) => row.id)), 'Неверный сбор инициативы.');
+    const eligible = new Set(s.tokens.filter(t => !t.hidden && !t.defeated).map(t => t.id));
+    for (const [id, row] of entries) {
+      check(eligible.has(id), 'Инициатива недоступного участника.');
+      const bonus = campaign.sheets?.[id]?.profile.initiative;
+      check(row.kind !== 'digital' || bonus == null || row.bonus === bonus, 'Неверный бонус инициативы.');
+    }
+  }
+  if (s.postponed) {
+    const { round, ids } = s.postponed;
+    const roster = new Set(s.initiative?.order);
+    check(s.initiative?.round === round && ids.length && unique(ids) && ids.every(id => roster.has(id)), 'Неверная задержка хода.');
+  }
   if (s.initiative) {
     const { order, scores, round } = s.initiative;
     check(s.tokens.some(t => t.id === s.turn && !t.hidden && !t.defeated), 'Неверный текущий участник.');

@@ -17,6 +17,8 @@ import { mode, room, useTable, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './style.css';
 import { GMInitiative, PhoneInitiative, DisplayInitiative } from './Initiative.tsx';
+import { Collect } from './Collect.tsx';
+import { PlayerScore } from './PlayerScore.tsx';
 import { GMShow, DisplayShow } from './Presentation.tsx';
 import { Broadcast, Intermission } from './Broadcast.tsx';
 import { RecoverPhone, TransferHero } from './Recovery.tsx';
@@ -251,9 +253,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
-        : <div className="turn"><Swords /><small>{ru.free}</small>
+        : !view.initiativeCall && <div className="turn"><Swords /><small>{ru.free}</small>
           {first && <button onClick={() => send({ type: 'turn', id: first.id, revision: null }, () => choose(first.id))}>{ru.startCombat}</button>}
         </div>}
+      <Collect view={view} images={images} send={send} disabled={disabled || !!pending} error={error} />
       {pending && active ? <MoveDecision key={pending.request} actor={active} pending={pending}
         tokens={view.tokens} images={images} send={send} disabled={disabled}>
         <HealthButton token={active} disabled={disabled || (preparing && active.kind === 'hero')} open={() => hp.open(active)} />
@@ -308,7 +311,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">
             {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
-              : !current.defeated && <button onClick={() => send({
+              : !current.defeated && !view.initiativeCall && <button onClick={() => send({
                 type: 'turn', id: current.id, revision: view.initiative?.revision ?? null,
               }, () => place(undefined))}>
                 <Swords />{active === current ? ru.restart : ru.turn}</button>}
@@ -336,7 +339,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       {alert}
     </Modal>}
     {(modal === 'add' || modal === 'edit') && <Modal title={modal === 'add' ? ru.newMob : ru.edit} close={close}>
-      <Editor inCombat={!!active} token={copy ?? current} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
+      <Editor inCombat={!!active || !!view.initiativeCall} token={copy ?? current} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
         src={images.get((copy ?? current)?.portrait ?? '')} send={send} done={newId => { choose(newId ?? id); close(); }} />
       {alert}
     </Modal>}
@@ -367,7 +370,8 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       <Slots token={me} {...{ send, disabled, error }} />
       <HealthButton token={me} disabled={disabled} open={() => hp.open(me)} />
     </header>
-    {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
+    {view.initiativeCall && !me.defeated ? <PlayerScore view={view} send={send} disabled={disabled} />
+      : active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
     <div className="scroller"><Board view={view} images={images} selected={me.id} at={destination} zoom={zoom}
       plan={allowed ? plan : undefined} target={allowed && !pending ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>

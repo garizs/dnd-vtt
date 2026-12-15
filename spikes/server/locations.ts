@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beginTurn, reviseActions } from '../src/table/actions.ts';
 import type { HeroProfile } from '../src/table/profile.ts';
 import type { MapMark } from '../src/table/marks.ts';
+import type { Collection } from '../src/table/collection.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
 import { colors, defaultGrid, exampleSpeed, inBounds, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
@@ -10,6 +11,8 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  initiativeCall?: Collection;
+  postponed?: { round: number; ids: string[] };
   marks?: MapMark[];
   markRevision?: number;
   fog?: string;
@@ -157,12 +160,16 @@ export const visibleIds = (scene: Scene) => scene.tokens.filter(t => !t.hidden).
 export const defeatedIds = (scene: Scene) => new Set(scene.tokens.filter(t => t.defeated).map(t => t.id));
 
 /** Called on an actual turn boundary, including a new round with one participant. */
-export function startTurnOrEndCombat(scene: Scene) {
+export function startTurnOrEndCombat(scene: Scene, restart = false) {
+  if (scene.postponed && scene.initiative?.round !== scene.postponed.round) delete scene.postponed;
   for (const token of scene.tokens) {
     delete token.turnSpells;
     delete token.turnActs;
   }
   if (scene.turn) {
+    // Delaying only changes the initiative order. A reaction spent while waiting
+    // stays spent when the same participant resumes in this round.
+    if (!restart && scene.postponed?.ids.includes(scene.turn)) return;
     beginTurn(scene.tokens.find(t => t.id === scene.turn)!);
     return;
   }
@@ -176,6 +183,11 @@ export function startTurnOrEndCombat(scene: Scene) {
 
 /** Keep the active participant and their budget through edits to the roster. */
 export function syncRoster(scene: Scene, availabilityChanged = false) {
+  if (scene.postponed) {
+    const roster = new Set(visibleIds(scene));
+    scene.postponed.ids = scene.postponed.ids.filter(id => roster.has(id));
+    if (!scene.postponed.ids.length) delete scene.postponed;
+  }
   if (!scene.turn) return;
   const ids = visibleIds(scene);
   if (!scene.initiative) {
@@ -218,6 +230,8 @@ export function copyScene(campaign: Campaign, id: string) {
   copy.revision = 0;
   delete copy.pendingMove;
   delete copy.casts;
+  delete copy.initiativeCall;
+  delete copy.postponed;
   delete copy.areaRevision;
   startTurnOrEndCombat(copy);
   for (const token of copy.tokens) {

@@ -8,6 +8,7 @@ import { actRequest, type TurnActs } from './abilities.ts';
 import { castRequest } from './casting.ts';
 import { markChange, type MapMark, type PublicMark } from './marks.ts';
 import { groupCommand } from './groups.ts';
+import { initiativeInput, type CollectionView } from './collection.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -77,6 +78,10 @@ const location = z.object({ name: z.string().trim().min(1).max(48), music: youtu
 export type LocationInfo = z.infer<typeof location> & { id: string };
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
 export const command = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('collectInitiative'), revision }),
+  z.object({ type: z.literal('finishInitiative'), call: id, revision, start: z.boolean() }),
+  z.object({ type: z.literal('initiativeRoll'), call: id, id, previous: id.nullable(), roll: initiativeInput }),
+  z.object({ type: z.literal('delay'), id, after: id, revision }),
   groupCommand,
   z.object({ type: z.literal('mark'), change: markChange, revision, mapRevision: revision }),
   rollCommand,
@@ -212,7 +217,9 @@ export interface View {
   riskyCells?: string[];
   pendingMove?: PendingMove;
   awaitingLocation?: string;
-  initiative?: { order: string[]; round: number; scores?: Record<string, number>; revision: number };
+  initiativeRevision?: number;
+  initiativeCall?: CollectionView;
+  initiative?: { order: string[]; round: number; scores?: Record<string, number>; revision: number; canDelay?: boolean };
   presentation?: { image: string; caption: string };
   curtain?: boolean;
   preview?: View;

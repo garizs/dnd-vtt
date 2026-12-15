@@ -7,6 +7,7 @@ import type { Campaign } from './locations.ts';
 // Never restore credentials, undo a roll, or rewind across another participant's write.
 export type Undo = { before: Campaign; ticket: NonNullable<View['undo']> };
 const edits = {
+  delay: 'задержку хода', finishInitiative: 'завершение сбора инициативы',
   mark: 'изменение метки', group: 'изменение группы',
   fog: 'изменение тумана',
   area: 'область', resolveCast: 'решение по заклинанию', action: 'ресурсы хода', slots: 'ячейки', health: 'изменение HP',
@@ -37,6 +38,11 @@ export function restoreEdit(current: Campaign, undo: Undo): Campaign {
   }
   for (const scene of restored.scenes) {
     const now = current.scenes.find(s => s.id === scene.id);
+    const call = scene.initiativeCall;
+    if (call && (call.id !== now?.initiativeCall?.id || call.revision !== now.initiativeCall.revision)) {
+      call.revision = Math.max(call.revision, now?.initiativeCall?.revision ?? 0) + 1;
+      call.id = randomUUID();
+    }
     if (scene.pendingMove && scene.pendingMove.request !== now?.pendingMove?.request) {
       scene.pendingMove.request = randomUUID();
     }

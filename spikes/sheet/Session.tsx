@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Character } from '@sheet/rules/character';
+import { contextualRollMode } from '@sheet/rules/rollcontext';
 import { useStore, useCurrent, installTableSession } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
@@ -9,6 +10,7 @@ import { buildTag } from '../src/table/reconcile.ts';
 import { actionsOf } from '../src/table/actions.ts';
 import { colors, type View } from '../src/table/protocol.ts';
 import { useTable, type Send } from '../web/table/connection.ts';
+import { PlayerScore, playerCall } from '../web/table/PlayerScore.tsx';
 import { TableMap } from './TableMap.tsx';
 import { Spell } from './Spell.tsx';
 import { Rolls } from './Rolls.tsx';
@@ -30,16 +32,34 @@ type Session = {
   view?: View; send: Send; images: Map<string, string>; disabled: boolean;
   error: string; ready: boolean; bound: boolean; active: boolean; busy: boolean;
   pin?: string; proposed?: HeroProfile;
+  scoreCard: RefObject<HTMLElement | null>;
+  enterCombat: RefObject<(() => void) | null>;
+  focusInitiative?: () => void;
   connect: () => void; leave: (save: boolean) => void;
 };
 const Context = createContext<Session | null>(null);
 export const useSession = () => useContext(Context)!;
 
 function Invitation({ enter, inCombat }: TableInvitationProps) {
-  const { bound, view, disabled } = useSession();
+  const { bound, view, disabled, enterCombat, focusInitiative } = useSession();
   const [entered, setEntered] = useState(false);
+  useLayoutEffect(() => {
+    enterCombat.current = enter;
+    return () => { enterCombat.current = null; };
+  }, [enterCombat, enter]);
   useEffect(() => { setEntered(false); }, [view?.locationId, !!view?.initiative, bound]);
-  if (inCombat || !bound || !view?.initiative || entered || disabled) return null;
+  if (inCombat || !bound || !view || disabled) return null;
+  if (focusInitiative && view.self) {
+    const result = view.initiativeCall?.entries[view.self];
+    return <div className="session-banner">
+      <span role="status"><b>{result ? 'Инициатива принята · ' + result.total : 'Мастер собирает инициативу'}</b>
+        <small>{view.locationName}</small></span>
+      <button className={result ? undefined : 'primary'} data-testid="sheet-score-enter" onClick={focusInitiative}>
+        Открыть «Бой»
+      </button>
+    </div>;
+  }
+  if (!view.initiative || entered) return null;
   return <div className="session-banner">
     <span><b>Начался бой</b><small>{view.locationName} · раунд {view.initiative?.round}</small></span>
     <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>Вступить в бой</button>
@@ -115,6 +135,8 @@ function Combat(props: TableCombatProps) {
   const session = useSession();
   const { view, bound, error, disabled, leave, proposed, send, busy, ready } = session;
   const [confirm, setConfirm] = useState(false);
+  const selected = useStore(s => s.rollMode);
+  const set = useStore(s => s.setRollMode);
   if (!bound || !view) return <Join {...props} />;
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
@@ -139,6 +161,10 @@ function Combat(props: TableCombatProps) {
         Обновить параметры за столом
       </button>
     </div>}
+    {session.focusInitiative && <PlayerScore ref={session.scoreCard} view={view} send={send} disabled={disabled}
+      sheetMode={{ selected, set, ...contextualRollMode(selected, {
+        character: props.c, sheet: props.sheet, kind: 'check', ability: 'dex',
+      }) }} />}
     {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
   </section>;
 }
@@ -184,6 +210,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const hero = confirmed?.sheet?.characterId ?? resume;
   const local = useStore(s => s.chars[hero]);
   const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
+  const scoreCard = useRef<HTMLElement>(null);
+  const enterCombat = useRef<(() => void) | null>(null);
+  const focusInitiative = bound && playerCall(view) ? () => {
+    if (!scoreCard.current) enterCombat.current?.();
+    requestAnimationFrame(() => {
+      scoreCard.current?.focus({ preventScroll: true });
+      scoreCard.current?.scrollIntoView({ block: 'center' });
+    });
+  } : undefined;
   const me = confirmed?.tokens.find(t => t.id === confirmed.self);
   useEffect(() => {
     if (!active) return;
@@ -247,11 +282,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setResume('');
   }
   return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send, pin, proposed,
-    connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
+    scoreCard, enterCombat, focusInitiative, connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
     {active && hero && selected?.id === hero && <Rolls key={hero} />}
     {active && hero && selected?.id === hero && <Abilities key={'acts-' + hero} />}
     <TableProvider value={{
-      Combat, Invitation,
+      Combat, Invitation, focusInitiative,
       ...(bound ? { Turn, Spell, project: (c: Character) => current?.id === c.id ? current : c } : {}),
     }}>{children}</TableProvider>
   </Context.Provider>;

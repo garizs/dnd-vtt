@@ -1,0 +1,41 @@
+.player-score {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--accent-bg, var(--panel));
+  border: 1px solid var(--accent, var(--gold));
+  scroll-margin-block: 80px;
+}
+.session-card .player-score { margin-block: 12px; }
+.player-score:focus { outline: 2px solid var(--accent, var(--gold)); outline-offset: 3px; }
+.player-score [role=status] { color: var(--accent-text, var(--gold)); font-size: 16px; }
+.player-score small { display: block; font-size: 14px; color: var(--text-2, var(--muted)); }
+.player-score .score-input { margin-top: 10px; }
+.score-input { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.score-fields, .score-number { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.score-fields { flex-wrap: wrap; }
+.score-fields > span { font-size: 14px; white-space: nowrap; }
+.score-input button { min-height: 44px; }
+.score-input .score-switch {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent-text, var(--gold));
+  padding-inline: 4px;
+}
+.score-switch:hover { text-decoration: underline; }
+.score-number { flex: 1 0 108px; }
+.score-number button { min-width: 44px; font-size: 20px; padding: 0; }
+.score-fields select, .score-number input {
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px 6px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--surface, #222e2f);
+  border: 1px solid var(--border, var(--edge));
+  border-radius: 9px;
+}
+.score-fields select { flex: 3 0 142px; }
+.score-number input { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.score-input small[role=alert] { color: var(--bad, #ffac98); }
