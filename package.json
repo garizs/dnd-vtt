@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r --parallel typecheck",
     "build": "pnpm -r build",
     "lab": "pnpm --filter @vtt/spikes lab",
-    "lab:build": "pnpm --filter @vtt/spikes build"
+    "lab:build": "pnpm --filter @vtt/spikes build",
+    "sheet:build": "pnpm --filter @vtt/spikes sheet:build"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

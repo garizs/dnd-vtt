@@ -1,0 +1,11 @@
+.table-spell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.table-spell > button {
+  min-height: 48px;
+}

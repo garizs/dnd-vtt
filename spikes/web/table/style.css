@@ -172,6 +172,7 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .entry, dialog, .phone { width: min(100%,460px); margin: auto; padding: 24px; }
 .entry { padding-top: clamp(18px,6vh,80px); }
 .entry .brand { justify-content: center; margin-bottom: 28px; }
+.entry .sheet-link { text-decoration: none; margin-bottom: 16px; min-height: 48px; color: var(--gold); width: 100%; }
 .entry h2 { margin-bottom: 10px; }
 .entry p { margin-bottom: 20px; }
 dialog { background: var(--panel); color: inherit; border: 1px solid #45504d; border-radius: 18px; max-height: 96dvh; box-shadow: 0 24px 90px #000b; }

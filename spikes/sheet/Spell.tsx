@@ -1,0 +1,124 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { catalog } from '@sheet/data/catalog';
+import { ECONOMY_RU, spellEconomy } from '@sheet/rules/acts';
+import { spellListKey } from '@sheet/rules/listedSpells';
+import type { TableSpellProps } from '@sheet/table/bridge';
+import { actionsOf } from '../src/table/actions.ts';
+import type { CastRequest } from '../src/table/casting.ts';
+import type { View } from '../src/table/protocol.ts';
+import { ru } from '../web/table/ru.ts';
+import { operationId } from './operation.ts';
+import { useSession } from './Session.tsx';
+import { SpellMap, type SpellSelection } from './TableMap.tsx';
+import './Spell.css';
+
+function cost({ access, result, source, sheet }: TableSpellProps) {
+  const level = result.slot + ' ур.';
+  if (access.resourceId) {
+    const counter = sheet.resources.find(row => row.id === access.resourceId);
+    return (counter?.unlimited ? 'Без ограничений' : 'Особое использование') + ' · ' + level;
+  }
+  if (!result.spell.level) return 'Заговор · без ячейки';
+  switch (source?.kind) {
+    case 'spellcasting': return 'Ячейка ' + level;
+    case 'pact': return 'Ячейка договора ' + level;
+    case 'mastery': return 'Мастерство · без ячейки';
+    case 'signature': return 'Фирменное · одно использование без ячейки';
+    default: return 'Выберите источник';
+  }
+}
+
+export function Spell(props: TableSpellProps) {
+  const { view, send, error, disabled, images } = useSession();
+  const { c, access, result, source } = props;
+  const [sent, setSent] = useState<string>();
+  const profile = view?.sheet;
+  const me = view?.tokens.find(token => token.id === view.self && token.kind === 'hero');
+  const slotRevision = me?.slots?.revision;
+  if (!view?.locationId || view.paused || !me || !profile || profile.characterId !== c.id || slotRevision === undefined) {
+    return <div className="warn-box table-spell" role="status">
+      {error || (view?.paused ? ru.paused : 'Дождитесь подтверждения героя и его ресурсов за столом.')}
+    </div>;
+  }
+  // If the socket closed after the server committed but before the ack, the
+  // next snapshot is proof of the cast. Never offer to resend this draft.
+  if (sent && profile.operation === sent) {
+    return <div className="info-box table-spell" role="status">Стол подтвердил применение заклинания.</div>;
+  }
+
+  // Remount the private draft when the meaning of a target, source or slot changes.
+  const key = JSON.stringify([view.locationId, view.art?.id, view.map, view.grid, me.id, c.id,
+    profile.revision, slotRevision, spellListKey(access), source?.id, result.slot]);
+  const submit = (value: SpellSelection, ritual: boolean, onAck: () => void) => {
+    const request: CastRequest = {
+      spellId: result.spell.id, classId: access.classId, resourceId: access.resourceId ?? null,
+      source: ritual ? null : source?.id ?? null, ritual,
+    };
+    const operation = operationId();
+    setSent(operation);
+    send({
+      type: 'cast', id: me.id, operation, revision: profile.revision,
+      initiativeRevision: view.initiative?.revision ?? null, actionRevision: actionsOf(me).revision,
+      slotRevision, request, targets: value.targets, area: value.area, label: result.spell.name,
+    }, onAck);
+  };
+  const unavailable = me.defeated ? 'Герой повержен.' : view.pendingMove?.id === me.id ? ru.pending : null;
+  return <Draft key={key} {...props} view={view} images={images} disabled={disabled}
+    error={error} unavailable={unavailable} submit={submit} />;
+}
+
+type DraftProps = TableSpellProps & {
+  view: View; images: Map<string, string>; disabled: boolean; error: string; unavailable: string | null;
+  submit: (selection: SpellSelection, ritual: boolean, onAck: () => void) => void;
+};
+
+function Draft(props: DraftProps) {
+  const { view, images, disabled, error, unavailable, result, access, ritual, c, onClose, submit } = props;
+  const [value, setValue] = useState<SpellSelection>({ targets: [] });
+  // An ack for a dismissed card must not close a newer one.
+  const close = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    close.current = onClose;
+    return () => { close.current = undefined; };
+  }, [onClose]);
+
+  const { spell } = result;
+  const { economy } = spellEconomy(spell.cast);
+  const combat = view.turn !== null;
+  const blocked = combat && economy === 'passive' ? 'Долгое наложение доступно вне боя.' : props.blocked;
+  const ritualBlocked = combat ? 'Завершить ритуал можно вне боя.' : ritual?.blocked;
+  const replacing = spell.conc && c.concentration && catalog.spells[c.concentration];
+  const targets = view.tokens.filter(token => !token.hidden && value.targets.includes(token.id));
+  const locked = disabled || !!unavailable || targets.length !== value.targets.length;
+  const cast = (asRitual: boolean) => {
+    if (locked || (asRitual ? !ritual || ritualBlocked : access.ritualOnly || blocked)) return;
+    submit(value, asRitual, () => close.current?.());
+  };
+
+  return <section className="table-spell" aria-label="Применение за столом">
+    <SpellMap view={view} images={images} disabled={disabled}
+      value={value} onChange={setValue} aoe={spell.aoe} />
+    {!value.area && <div className="tip" role="status">
+      {targets.length ? 'Цели · ' + targets.map(token => token.name).join(', ') : 'Без целей на карте'}
+    </div>}
+    {replacing && <div className="warn-box">Концентрация на «{replacing.name}» закончится.</div>}
+    {error && <div className="bad-box" role="alert">{error}</div>}
+    {unavailable && <div className="warn-box" role="status">{unavailable}</div>}
+    {disabled && !error && <div className="tip" role="status">Ждём ответа стола…</div>}
+    {!access.ritualOnly && <>
+      <div className="info-box" aria-live="polite">
+        {combat && economy !== 'passive' && <>{ECONOMY_RU[economy]} · </>}{cost(props)}
+      </div>
+      <button type="button" className="primary" data-testid="sheet-cast"
+        disabled={locked || !!blocked} onClick={() => cast(false)}>Применить за столом</button>
+      {blocked && <div className="tip" role="status">{blocked}</div>}
+    </>}
+    {ritual && <>
+      {/* PHB 2014 pp. 201–202. The sheet supplies the base-level ritual result. */}
+      <div className="tip">{ritualBlocked ||
+        `Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
+      <button type="button" data-testid="sheet-ritual" disabled={locked || !!ritualBlocked}
+        onClick={() => cast(true)}>Завершить ритуал · без ячейки</button>
+    </>}
+  </section>;
+}

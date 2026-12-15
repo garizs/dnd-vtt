@@ -24,6 +24,7 @@ import { Locations } from './Locations.tsx';
 import { Soundtrack } from './Soundtrack.tsx';
 import { HealthButton } from './Health.tsx';
 import { useHealthPanel } from './HealthPanel.tsx';
+import { Casts } from './Casts.tsx';
 import { Dice, DisplayRoll } from './Dice.tsx';
 import { Slots } from './Slots.tsx';
 import { useAreaTool } from './Areas.tsx';
@@ -37,6 +38,15 @@ function Invite({ url }: { url: string }) {
       <>{qr && <img src={qr} alt={ru.qr} />}<p>{ru.qr}</p></>}
     <strong>{url.slice(-4)}</strong><small>{new URL(url).host}/play</small>
   </div>;
+}
+
+function SheetLink() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    void fetch('/sheet/index.html', { method: 'HEAD' }).then(res => setAvailable(res.ok)).catch(() => {});
+  }, []);
+  if (!available) return null;
+  return <a className="button sheet-link" href={'/sheet/' + (room ? '?code=' + room : '')}>Играть из листа персонажа</a>;
 }
 
 type TableProps = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
@@ -208,6 +218,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         </footer>}
     </section>
     {area.panel ?? <aside className="panel" inert={view.paused}>
+      <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
         : <div className="turn"><Swords /><small>{ru.free}</small>
@@ -355,6 +366,7 @@ function App() {
     </div> : <main className="entry">
       <div className="brand"><Dices /><h1>{ru.title}</h1></div>
       {mode === 'play' ? <>
+        <SheetLink />
         <RecoverPhone send={send} disabled={props.disabled} pin={pin} />
         <h2>{ru.look}</h2>{!room && <p>{ru.joinHint}</p>}
         <Editor code={room} {...props} done={() => {}} />

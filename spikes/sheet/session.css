@@ -1,0 +1,27 @@
+.session-card, .session-banner {
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin: 10px 0;
+  padding: 12px;
+  min-width: 0;
+}
+.session-card summary { cursor: pointer; font-weight: 700; color: var(--accent-text); padding: 6px 0; }
+.session-card p { color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.session-card p[role=alert] { color: var(--text); border-left: 3px solid var(--accent); padding-left: 10px; }
+.session-profile { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; }
+.session-profile strong { width: 100%; font-size: 18px; overflow-wrap: anywhere; }
+.session-colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-block: 12px; }
+.session-colors button { min-width: 0; padding: 0; color: #101e20; font-size: 20px; border-radius: 10px; min-height: 44px; }
+.session-colors button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 1px; }
+.session-card > label { font-size: 13px; color: var(--text-2); }
+.session-card > label input { width: 100%; text-align: center; font-size: 24px; letter-spacing: .35em; margin: 5px 0 10px; }
+.session-card > button { width: 100%; min-height: 48px; }
+.session-heading, .session-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.session-banner { background: var(--accent-bg); border-color: var(--accent); }
+.session-banner small { display: block; color: var(--text-2); margin-top: 4px; }
+.session-banner button { min-height: 48px; }
+.session-heading b, .session-banner span { min-width: 0; overflow-wrap: anywhere; }
+.session-turn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 10px 0; }
+.session-turn button { font-size: 14px; padding: 6px 2px; min-height: 48px; }

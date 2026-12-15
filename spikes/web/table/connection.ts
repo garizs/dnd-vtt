@@ -5,7 +5,8 @@ import { ru } from './ru.ts';
 
 export const mode = location.pathname === '/gm' ? 'gm' : location.pathname === '/display' ? 'display' : 'play';
 export const room = /^\/j\/(\d{4})/.exec(location.pathname)?.[1] ?? '';
-const storageKey = 'rehearsal.' + mode;
+const sheet = location.pathname.startsWith('/sheet/');
+let storageKey = sheet ? 'sheet.seat.v1' : 'rehearsal.' + mode;
 let key = mode === 'play' ? '' : location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', location.pathname);
 function remember(value: string) {
@@ -46,7 +47,7 @@ export async function getTile(view: View, level: number, col: number, row: numbe
   if (response.status >= 500) throw Error('Не удалось загрузить фрагмент карты.');
 }
 
-export function useTable() {
+export function useTable(enabled = true, character = '') {
   const [view, setView] = useState<View>();
   const [pin, setPin] = useState<string>();
   const [status, setStatus] = useState<'connecting' | 'offline' | 'ready' | 'guest'>('connecting');
@@ -56,6 +57,18 @@ export function useTable() {
   const socket = useRef<WebSocket | null>(null);
   const after = useRef<Parameters<Send>[1]>(undefined);
   useEffect(() => {
+    if (!enabled) {
+      setView(undefined);
+      setStatus('offline');
+      setBusy(false);
+      setError('');
+      images.current.clear();
+      return;
+    }
+    if (sheet) {
+      storageKey = 'sheet.seat.v1.' + character;
+      try { key = localStorage.getItem(storageKey) ?? ''; } catch { key = ''; }
+    }
     let stopped = false;
     let attempts = 0;
     let timer: number;
@@ -140,8 +153,9 @@ export function useTable() {
       window.removeEventListener('online', resume);
       document.removeEventListener('visibilitychange', resume);
       socket.current?.close();
+      socket.current = null;
     };
-  }, []);
+  }, [enabled, character]);
   const send: Send = (cmd, onSuccess) => {
     if (busy || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
     setError('');

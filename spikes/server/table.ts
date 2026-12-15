@@ -262,6 +262,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (cmd.type === 'roll') {
         const reason = addRoll(draft, seat, cmd);
         if (reason) return reject(reason);
+        id = draft.rolls![0]!.id;
       } else if (cmd.type === 'resolveCast') {
         if (!cmd.context) return reject('sceneChanged');
         const notice = next.casts?.find(c => c.operation === cmd.operation);

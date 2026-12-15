@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Maximize, Minimize, Swords } from 'lucide-react';
+import { areaCells } from '../src/table/areas.ts';
+import { feetPerCell, planMove } from '../src/table/movement.ts';
+import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '../src/table/protocol.ts';
+import { Board } from '../web/table/Board.tsx';
+import type { AreaPlacement } from '../web/table/Areas.tsx';
+import type { Send } from '../web/table/connection.ts';
+import { PhoneInitiative } from '../web/table/Initiative.tsx';
+import { Meter, MovePreview } from '../web/table/Movement.tsx';
+import { PendingMove } from '../web/table/Opportunities.tsx';
+import { ru } from '../web/table/ru.ts';
+import styles from './TableMap.css?inline';
+
+type MapProps = { view: View; images: Map<string, string>; disabled: boolean };
+type TableProps = MapProps & { send: Send; error: string };
+export type SpellSelection = { targets: string[]; area?: Area };
+type SpellProps = MapProps & {
+  value: SpellSelection;
+  onChange: (value: SpellSelection) => void;
+  aoe?: { type: string; size: number } | null;
+};
+
+// The two apps use global rules for buttons, avatars, etc. Keep React context
+// and the document viewport, but give the board its own stylesheet.
+function MapContainer({ spell, children }: { spell?: boolean; children: ReactNode }) {
+  const [root, setRoot] = useState<ShadowRoot>();
+  const attach = useCallback((host: HTMLDivElement | null) => {
+    if (host) setRoot(host.shadowRoot ?? host.attachShadow({ mode: 'open' }));
+  }, []);
+  return <div ref={attach} data-testid={spell ? 'spell-map' : 'table-map'}>
+    {root && createPortal(<>
+      <style>{styles}</style>
+      <section className="phone" aria-label={spell ? 'Цели заклинания' : 'Карта и очередь'}>{children}</section>
+    </>, root)}
+  </div>;
+}
+
+type MapBoardProps = ComponentProps<typeof Board> & {
+  me: Token; hint: string; onArrow?: (dx: number, dy: number) => Cell;
+};
+
+function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
+  const { view, placement } = board;
+  const [zoom, setZoom] = useState(true);
+  const [pan, setPan] = useState(false);
+  const title = view.locationName ?? (view.map || view.art ? ru.custom : ru.scene);
+  useEffect(() => { setPan(false); }, [placement?.preview?.kind]);
+  function navigate(event: KeyboardEvent) {
+    if (!onArrow || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+    const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+    if (!dx && !dy) return;
+    event.preventDefault();
+    const cell = onArrow(dx, dy);
+    if (!zoom) return;
+    // Arrow keys move the cursor, so keep its square in the scroll viewport.
+    const scroller = event.currentTarget;
+    const map = scroller.querySelector('.board')!.getBoundingClientRect();
+    const frame = scroller.getBoundingClientRect();
+    const { cols, rows } = view.grid ?? defaultGrid;
+    const delta = placement ? 0 : 0.5;
+    function reveal(p: number, span: number, size: number) {
+      return Math.min(0, p - span / 2) + Math.max(0, p + span / 2 - size);
+    }
+    scroller.scrollBy(
+      reveal(map.left - frame.left + (cell.x + delta) * map.width / cols, map.width / cols, scroller.clientWidth),
+      reveal(map.top - frame.top + (cell.y + delta) * map.height / rows, map.height / rows, scroller.clientHeight),
+    );
+  }
+  return <>
+    <div className={'scroller' + (pan && zoom && placement ? ' pan' : '')}
+      role="group" tabIndex={0} aria-label={title + ' · ' + coord(me) + '. ' + hint} onKeyDown={navigate}>
+      <Board {...board} zoom={zoom} />
+    </div>
+    <footer>
+      <span><span className="phone-location">{board.selected === me.id ? 'Ваша клетка' : title}</span> · {coord(me)}</span>
+      {placement && zoom && <button type="button" title="Сдвигать карту, сохраняя область" aria-pressed={pan}
+        onClick={() => setPan(!pan)}>Сдвиг</button>}
+      <button type="button" className="plain" onClick={() => { setZoom(!zoom); setPan(false); }}>
+        {zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}
+      </button>
+    </footer>
+  </>;
+}
+
+function offset(from: Cell, dx: number, dy: number, view: View, crossing = false): Cell {
+  const { cols, rows } = view.grid ?? defaultGrid;
+  const edge = crossing ? 0 : 1;
+  return { x: Math.max(0, Math.min(cols - edge, from.x + dx)), y: Math.max(0, Math.min(rows - edge, from.y + dy)) };
+}
+
+function Movement({ view, images, disabled, send, me }: TableProps & { me: Token }) {
+  const [at, place] = useState<Cell>();
+  const pending = view.pendingMove;
+  const allowed = !me.defeated && (!view.turn || view.turn === me.id);
+  const canChoose = allowed && !disabled && !pending;
+  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
+  const destination = pending?.at ?? at;
+  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid) : undefined,
+    [allowed, view.tokens, me, view.turn, destination, view.grid]);
+  function select(cell: Cell) {
+    place(sameCell(cell, me) ? undefined : cell);
+    return cell;
+  }
+  return <>
+    {view.turn && view.initiative
+      ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
+      : <div className="turn"><Swords />{ru.free}</div>}
+    <MapBoard {...{ view, images, me, plan }} selected={me.id} at={allowed ? destination : undefined}
+      target={canChoose ? select : undefined} hint={canChoose ? 'Выберите клетку касанием или стрелками.' : ''}
+      onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
+    {plan?.mine && <Meter actor={me} plan={plan} />}
+    {pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
+      : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
+      : !plan ? <p>{ru.waiting}</p>
+      : at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send}
+        disabled={disabled} cancel={() => place(undefined)} />
+      : <p>{ru.phoneHint} {plan.mine ? ru.reach : ru.freeHint}</p>}
+  </>;
+}
+
+export function TableMap(props: TableProps) {
+  const { view, error } = props;
+  const me = view.tokens.find(token => token.id === view.self);
+  return <MapContainer>
+    {view.paused || !me?.movement ? <p role="status">{ru.paused}</p>
+      : <Movement key={view.locationId + ':' + me.id} {...props} me={me} />}
+    {error && <p role="alert">{error}</p>}
+  </MapContainer>;
+}
+
+const shapeNames = { sphere: 'Сфера', cylinder: 'Цилиндр', cube: 'Куб', line: 'Линия', cone: 'Конус' };
+
+/** The spell card owns this draft. No network commands, even while dragging. */
+export function SpellMap({ view, images, disabled, aoe, value, onChange }: SpellProps) {
+  const me = view.tokens.find(token => token.id === view.self);
+  const { area: template, targets } = value;
+  const tokens = useMemo(() => view.tokens.filter(token => !token.hidden), [view.tokens]);
+  const visible = targets.filter(id => tokens.some(token => token.id === id));
+  const grid = view.grid ?? defaultGrid;
+  const cells = useMemo(() => template ? areaCells(template, grid) : [], [template, grid]);
+  if (view.paused || !me) return <p role="status">{ru.paused}</p>;
+
+  // Template metadata comes from the chosen spell. The sheet has no width
+  // field, so start a line one grid square wide and let the player adjust.
+  const preset = aoe && area.safeParse({
+    kind: aoe.type, size: aoe.size, width: feetPerCell, angle: 0, origin: { x: me.x, y: me.y },
+  }).data;
+  const directed = template && template.kind !== 'sphere' && template.kind !== 'cylinder';
+  function aim(fields: Partial<Area>) {
+    if (template && !disabled) onChange({ targets: [], area: { ...template, ...fields } });
+  }
+  const placement: AreaPlacement | undefined = template && {
+    grid, preview: template, cells, directed: !!directed,
+    change: ({ x, y, angle }) => {
+      if (x != null && y != null) aim({ origin: { x: Number(x), y: Number(y) } });
+      else if (angle != null) aim({ angle: Number(angle) });
+    },
+  };
+  const covered = new Set(cells.map(coord));
+  const hits = tokens.filter(token => covered.has(coord(token)));
+  function toggle(id: string) {
+    // Keep a missing target in the draft until the player acknowledges it.
+    // The spell card blocks submission, even if the last target disappears.
+    if (!disabled) onChange({ targets: targets.includes(id) ? targets.filter(other => other !== id) : [...targets, id] });
+  }
+  function select(cell: Cell) {
+    const token = tokens.find(t => sameCell(t, cell));
+    if (token) toggle(token.id);
+  }
+  const hint = !template ? 'Выберите цели на карте или в списке.'
+    : 'Укажите пересечение линий сетки касанием или стрелками.' + (directed ? ' Потяните, чтобы задать направление.' : '');
+  return <MapContainer spell>
+    {preset && <div className="modes" role="group" aria-label="Выбор целей">
+      <button type="button" disabled={disabled} aria-pressed={!template}
+        onClick={() => template && onChange({ targets: [] })}>Цели</button>
+      <button type="button" disabled={disabled} aria-pressed={!!template}
+        onClick={() => !template && onChange({ targets: [], area: preset })}>
+        {shapeNames[preset.kind]} · {preset.size} фт
+      </button>
+    </div>}
+    <p>{aoe && !preset ? 'Для этой области нет шаблона. Укажите цели вручную.' : hint}</p>
+    {!!visible.length && <style>{visible.map(id => '.piece[data-id="' + CSS.escape(id) + '"]').join(',') +
+      '{box-shadow:inset 0 0 0 3px #ffe7a0;background:#fdd06855}'}</style>}
+    <MapBoard view={{ ...view, tokens, area: undefined }} images={images} me={me} placement={placement}
+      hint={hint} target={!disabled && !template ? select : undefined}
+      onArrow={!disabled && template ? (dx, dy) => {
+        const origin = offset(template.origin, dx, dy, view, true);
+        aim({ origin });
+        return origin;
+      } : undefined} />
+    {template ? <>
+      <div className="aim-controls">
+        <span aria-live="polite">X {template.origin.x} · Y {template.origin.y}</span>
+        {directed && <label>Угол {template.angle}°
+          <input type="range" min="0" max="359" value={template.angle} disabled={disabled}
+            onChange={e => aim({ angle: e.target.valueAsNumber })} />
+        </label>}
+        {template.kind === 'line' && <label>Ширина, фт
+          <input type="number" min="1" max="999" required defaultValue={template.width} disabled={disabled}
+            onChange={e => { if (e.target.validity.valid) aim({ width: e.target.valueAsNumber }); }}
+            onBlur={e => { e.target.value = String(template.width); }} />
+        </label>}
+      </div>
+      <p role="status">{hits.length ? 'В области · ' + hits.map(t => t.name).join(', ') : 'В области никого нет'}</p>
+    </> : <>
+      {visible.length !== targets.length && <>
+        <p role="alert">Часть выбранных целей больше не видна. Проверьте выбор перед применением.</p>
+        <button type="button" disabled={disabled} onClick={() => onChange({ targets: visible })}>Убрать недоступные цели</button>
+      </>}
+      <div className="targets" role="group" aria-label="Видимые участники">
+        {tokens.map(token => <button type="button" key={token.id} aria-pressed={visible.includes(token.id)}
+          disabled={disabled} onClick={() => toggle(token.id)}>{token.name} · {coord(token)}</button>)}
+      </div>
+    </>}
+  </MapContainer>;
+}
