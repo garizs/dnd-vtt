@@ -89,7 +89,10 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(cols * rows) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
   z.object({ type: z.literal('remove'), id }),
-  z.object({ type: z.literal('turn'), id: id.nullable(), revision: revision.nullable().optional() }),
+  z.object({
+    type: z.literal('turn'), id: id.nullable(), revision: revision.nullable().optional(),
+    remove: z.array(id).max(cols * rows * 2).optional(),
+  }),
   z.object({ type: z.literal('advance'), id, revision }),
   z.object({
     type: z.literal('initiative'), revision, order: z.array(id).min(1).max(cols * rows),

@@ -285,6 +285,16 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         // A delayed handoff to someone who's already started must not restart their turn.
         const revision = next.initiative ? next.revision : null;
         if (cmd.revision !== undefined && cmd.revision !== revision) return reject('stale');
+        if (cmd.remove) {
+          if (!cmd.context) return reject('sceneChanged');
+          if (cmd.id || !next.initiative) return reject('access');
+          if (cmd.revision === undefined) return reject('stale');
+          const remove = new Set(cmd.remove);
+          if (remove.size !== cmd.remove.length) return reject('invalid');
+          const mobs = next.tokens.filter(t => t.kind === 'mob' && remove.has(t.id));
+          if (mobs.length !== remove.size) return reject('access');
+          next.tokens = next.tokens.filter(t => !remove.has(t.id));
+        }
         const active = next.tokens.find(t => t.id === cmd.id && !t.hidden && !t.defeated);
         if (cmd.id && !active) return reject('access');
         next.turn = cmd.id;
