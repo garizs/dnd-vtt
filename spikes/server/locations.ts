@@ -9,6 +9,8 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  fog?: string;
+  fogRevision?: number;
   casts?: View['casts'];
   asset?: string;
   mapRevision?: number;

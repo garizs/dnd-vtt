@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { defaultGrid, inBounds, type Grid } from '../src/table/protocol.ts';
 import { fitGrid } from '../src/table/calibration.ts';
+import { fillFog, revealedCells, visibleCell } from '../src/table/fog.ts';
 import { MapTiles, maxMapBytes } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 
@@ -16,9 +17,10 @@ function source(id: string, info: Info, preview: string) {
 
 // Never use the private source hash as a public URL. A request is bound to a
 // particular scene and rendering, and still requires a valid seat on every fetch.
-export function artFor(scene: Scene) {
-  if (!scene.asset || !scene.grid) return;
-  const id = createHash('sha256').update(JSON.stringify([scene.id, scene.asset, scene.grid])).digest('hex');
+export function artFor(scene: Scene, gm = false) {
+  const mask = gm ? undefined : scene.fog;
+  if (!scene.asset && !(scene.map && mask)) return;
+  const id = createHash('sha256').update(JSON.stringify([scene.id, scene.asset ?? scene.map, scene.grid, mask])).digest('hex');
   return { id };
 }
 
@@ -28,6 +30,15 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
   const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
   if (scene.tokens.some(t => !inBounds(t, board))
       || templates.some(a => a && (a.origin.x > board.cols || a.origin.y > board.rows))) return 'fit';
+  // A mask belongs to one raster alignment. Keep replacement artwork closed
+  // until deliberately revealed, even when the new dimensions happen to match.
+  const previous = scene.grid ?? defaultGrid;
+  if (scene.fog && (scene.map !== map || scene.asset !== asset || previous.cellPx !== board.cellPx
+      || previous.cols !== board.cols || previous.rows !== board.rows
+      || previous.offsetX !== board.offsetX || previous.offsetY !== board.offsetY)) {
+    scene.fog = fillFog(board, false);
+    scene.fogRevision = (scene.fogRevision ?? 0) + 1;
+  }
   scene.map = map;
   scene.grid = grid;
   scene.asset = asset;
@@ -44,6 +55,7 @@ export function validGrid(maps: MapTiles, asset: string, grid: Grid) {
 
 export function registerMaps(
   app: FastifyInstance, maps: MapTiles, state: () => Campaign, gmKey: string, displayKey: string,
+  legacy: (hash: string) => string,
 ) {
   const master = (req: FastifyRequest) => req.headers.authorization === 'Bearer ' + gmKey;
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: maxMapBytes },
@@ -84,11 +96,22 @@ export function registerMaps(
       if (!key || (key !== gmKey && key !== displayKey && !current.owners[key])) return;
       if (key !== gmKey && (current.curtain || current.presentation)) return;
       const scene = currentScene(current, key === gmKey);
-      if (artFor(scene)?.id === id) return scene;
+      if (key === gmKey && artFor(scene, true)?.id === id) return { scene, full: true };
+      if (key !== gmKey && key !== displayKey) {
+        const token = scene.tokens.find(t => t.id === current.owners[key]);
+        if (!token || !visibleCell(scene.fog, scene.grid ?? defaultGrid, token)) return;
+      }
+      if (artFor(scene)?.id === id) return { scene, full: false };
     }
-    const scene = permitted();
-    if (!scene?.asset || !scene.grid || ![level, col, row].every(n => /^\d{1,4}$/.test(n))) return reply.code(404).send();
-    const tile = await maps.tile(scene.asset, scene.grid, Number(level), Number(col), Number(row));
+    const grant = permitted();
+    if (!grant || ![level, col, row].every(n => /^\d{1,4}$/.test(n))) return reply.code(404).send();
+    const { scene, full } = grant;
+    const grid = scene.grid ?? defaultGrid;
+    const open = full ? undefined : revealedCells(scene.fog, grid);
+    if (open?.size === 0) return reply.code(404).send();
+    const args = [Number(level), Number(col), Number(row)] as const;
+    const tile = scene.asset ? await maps.tile(scene.asset, grid, ...args, open)
+      : scene.map && open ? await maps.legacyTile(scene.map, legacy(scene.map), ...args, open) : undefined;
     // Revocation or a curtain may have happened while libvips was running.
     if (!tile || !permitted()) return reply.code(404).send();
     return reply.type('image/webp').send(tile);

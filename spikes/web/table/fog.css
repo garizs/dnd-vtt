@@ -1,0 +1,33 @@
+.scene .fog-open { padding-inline: 10px; min-width: 42px; gap: 7px; }
+.scene .fog-open[aria-pressed=true], .fog-editor button[aria-pressed=true] {
+  background: #393327; color: var(--gold); border-color: var(--gold);
+}
+.fog-layer, .fog-aim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fog-layer { pointer-events: none; overflow: hidden; }
+/* Shade the GM's tokens too. Public views contain only visible tokens and keep their labels legible. */
+.fog-layer.master { z-index: 5; }
+.fog-aim { z-index: 6; cursor: crosshair; touch-action: none; }
+.fog-editor p, .fog-editor small { font-size: 13px; line-height: 1.45; }
+.fog-editor .fog-note { display: flex; align-items: center; color: var(--gold); gap: 7px; margin-top: -7px; }
+.fog-note svg { width: 16px; height: 16px; }
+.fog-options { display: grid; gap: 12px; }
+.fog-options[inert] { opacity: .6; }
+.fog-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.fog-row button { padding-inline: 5px; gap: 7px; }
+.fog-tools { grid-template-columns: 1fr 1.45fr 1fr; }
+.fog-tools button { flex-direction: column; padding-inline: 2px; gap: 5px; font-size: 12px; }
+.fog-tools svg { width: 22px; height: 22px; }
+.fog-width { display: flex; align-items: center; gap: 6px; }
+.fog-width small { flex: 1; }
+.fog-width button { width: 42px; min-height: 36px; padding: 5px; }
+.fog-editor .fog-count { padding-top: 14px; border-top: 1px solid var(--edge); }
+.fog-editor .fog-warning { color: #ffcc9f; overflow-wrap: anywhere; }
+.fog-editor .actions { margin-top: auto; }
+.fog-editor .primary { flex: 1; }
+@media (max-width: 1440px) {
+  .fog-open span { display: none; }
+}
+@media (max-height: 800px) {
+  .panel.fog-editor { gap: 11px; padding-block: 15px; }
+  .fog-options { gap: 9px; }
+}

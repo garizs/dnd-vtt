@@ -1,13 +1,21 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers/promises';
 import sharp from 'sharp';
-import { maxAxis, type Grid } from '../src/table/protocol.ts';
+import { defaultGrid, maxAxis, type Grid } from '../src/table/protocol.ts';
 import { maxUvttBytes, parseUvtt, type UvttMap } from '../src/table/uvtt.ts';
 import { buildLevels } from '../src/tiles/pyramid.ts';
 
 export const maxMapBytes = maxUvttBytes;
 const maxSide = 16_384;
 const tileSize = 1024;
+const legacyWidth = defaultGrid.cols * defaultGrid.cellPx;
+const legacyHeight = defaultGrid.rows * defaultGrid.cellPx;
+const legacyFrame = {
+  width: legacyWidth, height: legacyHeight,
+  crop: { left: 0, top: 0, width: legacyWidth, height: legacyHeight },
+};
+const jpegPrefix = 'data:image/jpeg;base64,';
 const cacheBytes = 64 * 1024 * 1024;
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const url = (bytes: Uint8Array) => 'data:image/webp;base64,' + Buffer.from(bytes).toString('base64');
@@ -103,26 +111,60 @@ function visibility(tile: Tile, grid: Grid, revealed?: ReadonlySet<number>) {
   return { key: hash(mask), mask, xs, ys };
 }
 
-async function render(source: Uint8Array, tile: Tile, fog: NonNullable<ReturnType<typeof visibility>>) {
-  let image = decode(source).autoOrient().extract(tile.crop);
-  if (fog.mask) {
-    // Erase RGB as well as alpha *before* any resampling or lossy encoding.
-    // A sharp composite on a resize pipeline would run after the resize.
-    const raw = await image.ensureAlpha().raw().toBuffer();
-    const { width, height } = tile.crop;
-    const { xs, ys, mask } = fog;
-    for (let y = 0; y < ys.length - 1; y++) {
-      for (let x = 0; x < xs.length - 1; x++) {
-        if (!mask[y * (xs.length - 1) + x]) continue;
-        // A source pixel straddling a fog edge belongs to the hidden side.
-        for (let line = Math.floor(ys[y]!); line < ys[y + 1]!; line++) {
-          raw.fill(0, (line * width + Math.floor(xs[x]!)) * 4, (line * width + Math.ceil(xs[x + 1]!)) * 4);
+type Fog = NonNullable<ReturnType<typeof visibility>>;
+
+async function masked(image: ReturnType<typeof decode>, size: Pick<Tile, 'width' | 'height'>, fog: Fog, scale = 1) {
+  if (!fog.mask) return image;
+  // Erase RGB as well as alpha *before* any resampling or lossy encoding.
+  // A sharp composite on a resize pipeline would run after the resize.
+  const raw = await image.ensureAlpha().raw().toBuffer();
+  const { width, height } = size;
+  const { xs, ys, mask } = fog;
+  let cleared = 0;
+  for (let y = 0; y < ys.length - 1; y++) {
+    for (let x = 0; x < xs.length - 1; x++) {
+      if (!mask[y * (xs.length - 1) + x]) continue;
+      // A source pixel straddling a fog edge belongs to the hidden side.
+      const left = Math.floor(xs[x]! * scale), right = Math.ceil(xs[x + 1]! * scale);
+      for (let line = Math.floor(ys[y]! * scale); line < ys[y + 1]! * scale; line++) {
+        raw.fill(0, (line * width + left) * 4, (line * width + right) * 4);
+        // Give WebSocket commands a turn every 16 MiB on large overview tiles.
+        cleared += right - left;
+        if (cleared >= 4 * 1024 * 1024) {
+          cleared = 0;
+          await setImmediate();
         }
       }
     }
-    image = sharp(raw, { raw: { width, height, channels: 4 }, limitInputPixels: maxSide ** 2 });
   }
+  return sharp(raw, { raw: { width, height, channels: 4 }, limitInputPixels: maxSide ** 2 });
+}
+
+async function render(source: Uint8Array, tile: Tile, fog: Fog) {
+  const image = await masked(decode(source).autoOrient().extract(tile.crop), tile.crop, fog);
   return image.resize(tile.width, tile.height, { fit: 'fill' }).webp({ quality: 85, effort: 3 }).toBuffer();
+}
+
+async function renderLegacy(source: string, tile: Tile, scale: number, frame: Fog, fog: Fog) {
+  const image = decode(Buffer.from(source.slice(jpegPrefix.length), 'base64'));
+  const meta = await image.metadata();
+  const { width, height } = meta.autoOrient;
+  if (meta.format !== 'jpeg' || width > maxSide || height > maxSide) return;
+  // Legacy boards center the JPEG with object-fit: contain. Project cell edges
+  // back onto the oriented original, including the empty margins on either side.
+  const step = Math.max(width / defaultGrid.cols, height / defaultGrid.rows);
+  const edges = (length: number, count: number) => Array.from({ length: count + 1 }, (_, i) =>
+    Math.min(length, Math.max(0, length / 2 + step * (i - count / 2))));
+  const projected = frame.mask ? {
+    ...frame, xs: edges(width, defaultGrid.cols), ys: edges(height, defaultGrid.rows),
+  } : frame;
+  const original = await masked(image.autoOrient(), meta.autoOrient, projected);
+  const fitted = original.resize(legacyWidth * scale, legacyHeight * scale, {
+    fit: 'contain', background: '#00000000',
+  }).extract({ left: tile.crop.left * scale, top: tile.crop.top * scale, width: tile.width, height: tile.height });
+  // Upscaling a small JPEG can spread alpha several pixels past a cell edge.
+  const clipped = await masked(fitted, tile, fog, scale);
+  return clipped.webp({ quality: 85, effort: 3 }).toBuffer();
 }
 
 /** Original images and GM metadata survive restarts. Rendered tiles are disposable. */
@@ -130,7 +172,7 @@ export class MapTiles {
   #db: DatabaseSync;
   #cache = new Map<string, Buffer>();
   #bytes = 0;
-  #pending = new Map<string, Promise<Buffer>>();
+  #pending = new Map<string, Promise<Buffer | undefined>>();
   #queue = Promise.resolve();
   #importBytes = 0;
 
@@ -194,6 +236,27 @@ export class MapTiles {
     const fog = visibility(tile, grid, revealed);
     if (!fog) return;
     const key = [id, grid.cols, grid.rows, grid.cellPx, grid.offsetX, grid.offsetY, level, col, row, fog.key].join('/');
+    return this.#cached(key, () => {
+      const source = this.#db.prepare('SELECT source FROM map_sources WHERE id=?').get(id)!.source as Uint8Array;
+      return render(source, tile, fog);
+    });
+  }
+
+  async legacyTile(hash: string, source: string, level: number, col: number, row: number, revealed: ReadonlySet<number>) {
+    if (!revealed?.size || !source || source.length > 3_500_000 || !source.startsWith(jpegPrefix + '/9j/')) return;
+    const tile = region(defaultGrid, legacyWidth, legacyHeight, level, col, row);
+    if (!tile) return;
+    const fog = visibility(tile, defaultGrid, revealed);
+    if (!fog) return;
+    // The resize samples the entire frame, including neighbours across a tile seam.
+    const frame = visibility(legacyFrame, defaultGrid, revealed)!;
+    const key = ['legacy', hash, level, col, row, frame.key].join('/');
+    // Old saves were accepted without a pixel decode. Corrupt JPEGs stay hidden.
+    return this.#cached(key, () =>
+      renderLegacy(source, tile, 1 / 2 ** level, frame, fog).catch(() => undefined));
+  }
+
+  async #cached(key: string, run: () => Promise<Buffer | undefined>) {
     const hit = this.#cache.get(key);
     if (hit) {
       this.#cache.delete(key);
@@ -205,8 +268,8 @@ export class MapTiles {
     // Defer even the SQLite blob read until this request gets its turn.
     if (this.#pending.size >= 128) return;
     const job = this.#enqueue(async () => {
-      const source = this.#db.prepare('SELECT source FROM map_sources WHERE id=?').get(id)!.source as Uint8Array;
-      const bytes = await render(source, tile, fog);
+      const bytes = await run();
+      if (!bytes) return;
       this.#cache.set(key, bytes);
       this.#bytes += bytes.length;
       while (this.#bytes > cacheBytes || this.#cache.size > 512) {

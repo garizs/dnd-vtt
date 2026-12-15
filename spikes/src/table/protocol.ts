@@ -112,6 +112,10 @@ export const command = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('opportunities'), enabled: z.boolean() }),
   z.object({ type: z.literal('area'), area: area.nullable(), revision }),
+  z.object({
+    type: z.literal('fog'), mask: z.string().min(1).max(Math.ceil(maxAxis ** 2 / 4)).nullable(),
+    revision, mapRevision: revision,
+  }),
   z.object({ type: z.literal('cancelMove'), id, request: id }),
   z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(maxAxis ** 2) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
@@ -149,6 +153,9 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  fog?: string;
+  fogged?: boolean;
+  fogRevision?: number;
   casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration'> & {
     revision: number;

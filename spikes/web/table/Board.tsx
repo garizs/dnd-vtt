@@ -6,6 +6,7 @@ import { paint } from './landscape.ts';
 import { mode } from './connection.ts';
 import { areaCells } from '../../src/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
+import { FogLayer, type FogPlacement } from './Fog.tsx';
 import { TileLayer } from './TileLayer.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
@@ -46,6 +47,7 @@ type Props = {
   plan?: MovePlan;
   drop?: (file: File, dest: Cell) => void;
   placement?: AreaPlacement;
+  fogPlacement?: FogPlacement;
 };
 // SVG keeps fractional cell boundaries aligned with tokens even on a dense grid.
 function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
@@ -56,13 +58,14 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
+  const aiming = !!(placement || fogPlacement);
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
-  const inCombat = !!view.turn;
+  const inCombat = !!view.initiative;
   const myTurn = view.turn === view.self;
   useLayoutEffect(() => {
     const board = ref.current;
@@ -115,17 +118,17 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       e.preventDefault();
       const file = e.dataTransfer.files[0];
       const dest = cell(e);
-      if (!placement && file && dest) drop?.(file, dest);
+      if (!aiming && file && dest) drop?.(file, dest);
     }}
     onPointerDown={e => {
-      if (!placement && target && e.isPrimary && e.button === 0) start.current = { x: e.clientX, y: e.clientY };
+      if (!aiming && target && e.isPrimary && e.button === 0) start.current = { x: e.clientX, y: e.clientY };
     }}
     onPointerCancel={() => { start.current = null; }}
     onPointerUp={e => {
       if (!e.isPrimary || e.button !== 0) return;
       const from = start.current;
       start.current = null;
-      if (placement || !from || !target) return;
+      if (aiming || !from || !target) return;
       const dest = cell(e);
       if (!dest) return;
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
@@ -142,6 +145,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
       {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}
     </svg>}
+    {(view.fog || fogPlacement) && <FogLayer grid={grid} mask={view.fog} master={view.fogRevision != null} placement={fogPlacement} />}
     {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
     {plan?.path && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
@@ -160,7 +164,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
       onPointerDown={e => {
-        if (mode === 'gm' && !placement && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+        if (mode === 'gm' && !aiming && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={e => {
         const el = e.currentTarget;

@@ -177,3 +177,66 @@ describe('calibrated map tiles', () => {
     }
   });
 });
+
+describe('legacy JPEG tiles under fog', () => {
+  const jpeg = (bytes: Buffer) => 'data:image/jpeg;base64,' + bytes.toString('base64');
+  const id = (source: string) => createHash('sha256').update(source).digest('hex');
+
+  it('keeps a seam-crossing cell visible at both levels, with no bytes influenced by the hidden JPEG blocks', async () => {
+    // Align the visible rectangle to JPEG blocks so both decoded interiors are identical.
+    const legacy = async (secret: string) => jpeg(await raster(256, 144, secret).composite([{ input: {
+      create: { width: 16, height: 16, channels: 3, background: '#00ff00' },
+    }, left: 160, top: 16 }]).jpeg({ quality: 100, chromaSubsampling: '4:4:4' }).toBuffer());
+    const a = await legacy('#ff0000'), b = await legacy('#0000ff');
+    const open = new Set([1 * 16 + 10]);
+    for (const [level, col, width, height, x, y] of [
+      [0, 0, 1024, 900, 1017, 150], [0, 1, 576, 900, 26, 150], [1, 0, 800, 450, 525, 75],
+    ] as const) {
+      const tile = await maps.legacyTile(id(a), a, level, col, 0, open);
+      const other = await maps.legacyTile(id(b), b, level, col, 0, open);
+      expect(tile!.equals(other!)).toBe(true);
+      expect(await sharp(tile!).metadata()).toMatchObject({ format: 'webp', width, height });
+      expect((await pixel(tile!, x, y))[1]).toBeGreaterThan(230);
+      expect((await pixel(tile!, x, level ? 49 : 99))[3]).toBe(0);
+    }
+  });
+
+  it('centers an old square map within the board like the GM image, leaving its margins transparent', async () => {
+    const source = jpeg(await raster(180, 180).jpeg().toBuffer());
+    const tile = await maps.legacyTile(id(source), source, 0, 0, 0, new Set([3]));
+    expect((await pixel(tile!, 325, 50))[3]).toBe(0);
+    expect((await pixel(tile!, 375, 50))[3]).toBe(255);
+    expect((await pixel(tile!, 425, 50))[3]).toBe(0);
+  });
+
+  it('orients, strips metadata and caches different projections independently of later allowlist edits', async () => {
+    const source = jpeg(await raster(90, 160).composite([{ input: {
+      create: { width: 45, height: 160, channels: 3, background: '#ff0000' },
+    }, left: 0, top: 0 }]).withMetadata({ orientation: 6 }).jpeg().toBuffer());
+    const open = new Set([0]);
+    const load = () => maps.legacyTile(id(source), source, 1, 0, 0, open);
+    const first = load(), duplicate = load();
+    open.clear();
+    expect(await load()).toBeUndefined();
+    open.add(143);
+    const last = await load();
+    expect(await first).toBe(await duplicate);
+    expect(await load()).toBe(last);
+    expect((await sharp((await first)!).metadata()).exif).toBeUndefined();
+    expect((await pixel((await first)!, 25, 25))[0]).toBeGreaterThan(230);
+    expect((await pixel((await first)!, 775, 425))[3]).toBe(0);
+    expect((await pixel(last!, 25, 25))[3]).toBe(0);
+    expect((await pixel(last!, 775, 425))[1]).toBeGreaterThan(230);
+    expect(db.prepare('SELECT id FROM map_sources').all()).toEqual([]);
+  });
+
+  it('returns no bytes for fully covered tiles, invalid indices or malformed data from an old save', async () => {
+    const source = jpeg(await raster(160, 90).jpeg().toBuffer());
+    for (const [level, col, row] of [[0, 1, 0], [0, 0, 1], [0, -1, 0], [2, 0, 0], [0.5, 0, 0]] as const) {
+      expect(await maps.legacyTile(id(source), source, level, col, row, new Set([0]))).toBeUndefined();
+    }
+    for (const bad of ['', 'data:image/jpeg;base64,/9j/bWFw', jpeg(await raster().png().toBuffer())]) {
+      expect(await maps.legacyTile(id(bad), bad, 0, 0, 0, new Set([0]))).toBeUndefined();
+    }
+  });
+});

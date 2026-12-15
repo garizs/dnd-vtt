@@ -84,7 +84,7 @@ function Draft(props: DraftProps) {
 
   const { spell } = result;
   const { economy } = spellEconomy(spell.cast);
-  const combat = view.turn !== null;
+  const combat = !!view.initiative;
   const blocked = combat && economy === 'passive' ? 'Долгое наложение доступно вне боя.' : props.blocked;
   const ritualBlocked = combat ? 'Завершить ритуал можно вне боя.' : ritual?.blocked;
   const replacing = spell.conc && c.concentration && catalog.spells[c.concentration];

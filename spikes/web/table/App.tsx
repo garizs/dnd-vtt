@@ -28,6 +28,7 @@ import { Casts } from './Casts.tsx';
 import { Dice, DisplayRoll } from './Dice.tsx';
 import { Slots } from './Slots.tsx';
 import { useAreaTool } from './Areas.tsx';
+import { useFogTool } from './Fog.tsx';
 
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
@@ -76,8 +77,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const active = view.tokens.find(t => t.id === view.turn);
   const { pendingMove: pending, awaitingLocation } = view;
   const area = useAreaTool(view, send, disabled);
-  const actor = area.placement ? undefined : pending ? active : current;
-  const destination = area.placement ? undefined : pending?.at ?? at;
+  const fog = useFogTool(view, send, disabled || !!area.placement);
+  const drawing = !!(area.placement || fog.placement);
+  const actor = drawing ? undefined : pending ? active : current;
+  const destination = drawing ? undefined : pending?.at ?? at;
   const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid) : undefined;
   const preview = !pending && current && plan && at && !sameCell(current, at);
   const first = current && !current.hidden && !current.defeated ? current
@@ -150,10 +153,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
-          && !area.placement && !modal && !disabled && !view.paused && view.undo && !document.querySelector('dialog[open]')
+          && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement) && !document.querySelector('dialog[open]')
           && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
         e.preventDefault();
-        undoLast();
+        if (fog.placement) fog.undo();
+        else undoLast();
         return;
       }
       if (modal || pending || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
@@ -162,7 +166,16 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         if (e.key === 'Escape') area.close();
         return;
       }
+      if (fog.placement) {
+        if (e.key === 'Escape') fog.close();
+        return;
+      }
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.code === 'KeyF') {
+        e.preventDefault();
+        fog.open();
+        return;
+      }
       const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
       if (current && !lockedHero && digit && (e.shiftKey || /^\d$/.test(e.key))) {
         e.preventDefault();
@@ -182,7 +195,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <div className="brand"><Dices /><h1>{ru.title}</h1><small>{ru.gm}</small></div>
       <span className="spacer" />
       <button type="button" className="icon" data-testid="undo" onClick={undoLast}
-        disabled={disabled || !view.undo || !!area.placement || view.paused}
+        disabled={disabled || !view.undo || drawing || view.paused}
         title={view.undo ? 'Отменить ' + view.undo.label + ' · Ctrl+Z' : 'Нет действий для отмены · Ctrl+Z'}>
         <Undo2 />
       </button>
@@ -200,24 +213,26 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
-        {area.controls}
-        <MapTools {...{ view, disabled, send, error }} />
+        {fog.controls}
+        {!fog.placement && area.controls}
+        <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
         <div className="stage" inert={view.paused || !!pending}><Board key={view.locationId} {...{ view, images, plan }}
-          at={destination} selected={actor?.id} select={choose} target={move} drop={drop} placement={area.placement} /></div>
+          at={destination} selected={actor?.id} select={choose} target={move} drop={drop}
+          placement={area.placement} fogPlacement={fog.placement} /></div>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
       {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} cancel={() => place(undefined)} /> :
-        <footer>{area.placement ? <span>Примерка · Esc — отменить</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
+        <footer>{drawing ? <span>{fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
           : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
           : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
-    {area.panel ?? <aside className="panel" inert={view.paused}>
+    {fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
@@ -318,10 +333,10 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   const [at, place] = useState<Cell>();
   const hp = useHealthPanel(view, false, send, disabled, error);
   const pending = view.pendingMove;
-  const allowed = !me.defeated && (!active || active === me);
+  const allowed = !me.defeated && (!view.initiative || active === me);
   useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request]);
   const destination = pending?.at ?? at;
-  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid);
+  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog);
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
@@ -331,7 +346,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       <HealthButton token={me} disabled={disabled} open={() => hp.open(me)} />
     </header>
     {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
-      : <div className="turn"><Swords />{ru.free}</div>}
+      : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
     <div className="scroller"><Board view={view} images={images} selected={me.id} at={destination} zoom={zoom}
       plan={allowed ? plan : undefined} target={allowed && !pending ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>
     <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
@@ -346,7 +361,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     {hp.undoButton}
     {hp.dialog}
     {editing && <Modal title={ru.look} close={() => edit(false)}>
-      <Editor lockSpeed={!!active} token={me} src={images.get(me.portrait ?? '')} send={send} disabled={disabled} done={() => edit(false)} />
+      <Editor lockSpeed={!!view.initiative} token={me} src={images.get(me.portrait ?? '')} send={send} disabled={disabled} done={() => edit(false)} />
       {error && <small role="alert">{error}</small>}
     </Modal>}
   </main>;
@@ -361,6 +376,7 @@ function App() {
   return <>
     {view ? <div inert={offline}>
       {mode === 'gm' ? <Master view={view} {...props} />
+        : view.fogged ? <main className="entry"><h2>Миниатюра в тумане</h2><p>Мастер откроет вашу позицию на карте. Подключение сохранено.</p></main>
         : view.paused ? <Intermission phone={mode === 'play'} handout={!view.curtain} /> : mode === 'display'
         ? <Display key={view.locationId} view={view} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}
     </div> : <main className="entry">

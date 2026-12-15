@@ -6,19 +6,25 @@ import {
 } from '../src/table/protocol.ts';
 import type { Scene } from './locations.ts';
 
-export type PendingRoute = PendingMove & { exits: ReachExit[]; path: Cell[]; overrun: boolean };
+export type PendingRoute = PendingMove & {
+  exits: ReachExit[]; path: Cell[]; overrun: boolean;
+  // Pre-fog saves have no author flag. Only an explicit GM move bypasses fog.
+  wasPlayer?: boolean;
+};
 
 // Warn about geometry only. A spent reaction must not change the warning,
 // the wait for the GM or any other field sent to the moving player.
 export function playerMovement(scene: Scene, id: string): Pick<View, 'pendingMove' | 'riskyCells'> {
   if (scene.turn !== id) return {};
-  if (scene.pendingMove) {
+  // A GM's route may cross fog or trigger a reaction from an unseen creature.
+  if (scene.pendingMove && (scene.fog === undefined || scene.pendingMove.wasPlayer)) {
     const { request, at, cost } = scene.pendingMove;
     return { pendingMove: { request, id, at, cost } };
   }
   const actor = scene.tokens.find(t => t.id === id)!;
   if (actor.actions?.action === 'disengage') return {};
-  const plan = planMove(scene.tokens, actor, scene.turn, undefined, false, scene.grid);
+  const plan = planMove(scene.tokens, actor, scene.turn, undefined, false, scene.grid, scene.fog);
+  if (!plan.isRevealed(actor)) return {};
   return { riskyCells: riskyDestinations(scene.tokens, actor, plan) };
 }
 
@@ -29,8 +35,9 @@ function commitMove(token: Token, at: Cell, cost: number) {
 }
 
 function matchesPath(plan: MovePlan, preview: { cost: number; path: Cell[] }) {
-  return plan.path?.cost === preview.cost && plan.path.cells.length === preview.path.length
-    && plan.path.cells.every((cell, i) => sameCell(cell, preview.path[i]!));
+  if (plan.path?.cost !== preview.cost) return false;
+  const cells = plan.path.cells;
+  return cells.length === preview.path.length && cells.every((cell, i) => sameCell(cell, preview.path[i]!));
 }
 
 export function moveToken(
@@ -42,7 +49,7 @@ export function moveToken(
       || (cmd.initiativeRevision != null && cmd.initiativeRevision !== scene.revision)
       || (cmd.revision != null && cmd.revision !== actionsOf(token).revision)) return 'stale';
   if (sameCell(cmd.at, token)) return 'invalid';
-  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, scene.grid);
+  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, scene.grid, gm ? undefined : scene.fog);
   if (plan.reason === 'occupied') return 'occupied';
   // SRD 5.1 p. 95. Teleportation and involuntary movement have no walking path.
   if (cmd.relocate) {
@@ -65,7 +72,7 @@ export function moveToken(
     reviseActions(token);
     scene.pendingMove = {
       request: randomUUID(), id: token.id, at: cmd.at, cost: plan.path!.cost,
-      path: plan.path!.cells, exits: plan.exits, overrun: plan.reason === 'range',
+      path: plan.path!.cells, exits: plan.exits, overrun: plan.reason === 'range', wasPlayer: !gm,
     };
     return;
   }
@@ -82,7 +89,8 @@ export function checkPendingMove(scene: Scene) {
     delete scene.pendingMove;
     return;
   }
-  const plan = planMove(scene.tokens, actor, scene.turn, pending.at, pending.overrun, scene.grid);
+  const fog = pending.wasPlayer === false ? undefined : scene.fog;
+  const plan = planMove(scene.tokens, actor, scene.turn, pending.at, pending.overrun, scene.grid, fog);
   if (!matchesPath(plan, pending)
       || plan.exits.length !== pending.exits.length
       || plan.exits.some(({ id, from }, i) => id !== pending.exits[i]!.id || !sameCell(from, pending.exits[i]!.from))) {
@@ -98,6 +106,8 @@ export function resolveMove(scene: Scene, cmd: Extract<Command, { type: 'resolve
     delete scene.pendingMove;
     return;
   }
+  checkPendingMove(scene);
+  if (!scene.pendingMove) return 'stale';
   if (new Set(cmd.reactions).size !== cmd.reactions.length) return 'invalid';
   // These are draft tokens. Any rejected choice discards the entire transaction.
   for (const id of cmd.reactions) {

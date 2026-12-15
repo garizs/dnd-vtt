@@ -1,9 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import type { Page, Response } from 'playwright';
+import type { Page, Response, WebSocket } from 'playwright';
 import sharp from 'sharp';
 
 type Capture = (page: Page, name: string) => Promise<void>;
+export type MapClient = { page: Page; socket: WebSocket; frames: string[]; tiles: Response[] };
+type RestoredMapCheck = (gm: MapClient, tv: MapClient, phone: MapClient, other: MapClient, capture: Capture) => Promise<void>;
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 // Use the lab's own generated landscape. The original is larger than the preview.
@@ -16,13 +18,13 @@ async function fixture(gm: Page) {
     .flop().modulate({ hue: -38 }).jpeg({ quality: 92 }).toBuffer();
 }
 
-export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page, capture: Capture) {
+export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page, capture: Capture, checkRestored: RestoredMapCheck) {
   const pages = [gm, tv, phone, other];
   const name = 'Осенняя переправа 32x18.jpg';
   const buffer = await fixture(gm);
   const source = hash(buffer);
   const original = buffer.toString('base64');
-  const clients = await Promise.all(pages.map(async page => {
+  async function observe(page: Page): Promise<MapClient> {
     const opening = page.waitForEvent('websocket');
     await page.reload();
     await page.locator('.board > canvas').waitFor();
@@ -35,8 +37,9 @@ export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page,
     page.on('response', response => {
       if (response.url().includes('/api/table/tiles/')) tiles.push(response);
     });
-    return { page, frames, tiles };
-  }));
+    return { page, socket, frames, tiles };
+  }
+  const clients = await Promise.all([observe(gm), observe(tv), observe(phone), observe(other)]);
 
   async function tiled(opacity: string) {
     return Promise.all(clients.map(async ({ page, tiles }) => {
@@ -102,6 +105,7 @@ export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page,
   assert.deepEqual(await tiled('0'), before, 'Undo should restore every tile at its original coordinates');
   await capture(gm, 'gm-map-undo');
   await capture(tv, 'tv-map-undo');
+  await checkRestored(...clients, capture);
   await reset();
   for (const { frames } of clients) {
     assert(frames.some(frame => frame.includes('"art"')));

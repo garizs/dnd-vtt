@@ -14,6 +14,7 @@ import { checkPendingMove, moveToken, playerMovement, resolveMove } from './oppo
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
+import { fillFog, revealedCells, validateFog, visibleCell } from '../src/table/fog.ts';
 import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
@@ -36,13 +37,20 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     const show = seat.role === 'display' ? { presentation: campaign.presentation } : { paused: true };
     return { ...show, tokens: [], map: null, turn: null };
   }
-  const tokens = seat.role === 'gm' ? scene.tokens : scene.tokens.filter(t => !t.hidden).map(t => ({
+  const grid = scene.grid ?? defaultGrid;
+  const gm = seat.role === 'gm';
+  const open = gm ? undefined : revealedCells(scene.fog, grid);
+  const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && (!open || open.has(t.y * grid.cols + t.x))).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots }
       : {}),
     defeated: t.defeated,
     id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
   }));
+  const visible = new Set(tokens.map(t => t.id));
+  if (seat.role === 'play' && !visible.has(seat.id)) {
+    return { fogged: true, paused: true, tokens: [], map: null, turn: null };
+  }
   const queue = scene.initiative;
   const binding = seat.role === 'play' && campaign.sheets?.[seat.id];
   return {
@@ -52,10 +60,12 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
       turnSpells: scene.tokens.find(t => seat.role === 'play' && t.id === seat.id)?.turnSpells,
     } : undefined,
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
-    tokens, map: scene.map, grid: scene.grid, locationId: scene.id, locationName: scene.name, blank: scene.blank,
-    art: artFor(scene),
+    tokens, map: open ? null : scene.map, grid: open && scene.map ? grid : scene.grid,
+    locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    art: artFor(scene, gm),
+    fog: scene.fog, fogRevision: gm ? scene.fogRevision ?? 0 : undefined,
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
-    rolls: visibleRolls(campaign.rolls, seat),
+    rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
     areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
@@ -64,7 +74,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     presentation: seat.role === 'gm' ? campaign.presentation : undefined,
     paused: !!campaign.presentation,
     initiative: queue ? {
-      order: queue.order, round: queue.round, revision: scene.revision,
+      order: open ? queue.order.filter(id => visible.has(id)) : queue.order, round: queue.round, revision: scene.revision,
       scores: seat.role === 'gm' ? queue.scores : undefined,
     } : undefined,
     turn: tokens.some(t => t.id === scene.turn) ? scene.turn : null,
@@ -98,7 +108,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   const gmKey = secret();
   const displayKey = secret();
   const maps = new MapTiles(db);
-  registerMaps(app, maps, () => campaign, gmKey, displayKey);
+  registerMaps(app, maps, () => campaign, gmKey, displayKey, hash => String(read.get(hash)!.data));
   const code = String(randomInt(10000)).padStart(4, '0');
   const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
   const attempts = new Map<string, { since: number; count: number }>();
@@ -245,6 +255,9 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (!seat || seat.role === 'display') return reject('access');
       if (seat.role === 'play') {
         if (campaign.curtain) return reject('paused');
+        const heroId = seat.id;
+        const hero = scene.tokens.find(t => t.id === heroId);
+        if (!hero || !visibleCell(scene.fog, board, hero)) return reject('paused');
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
               && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast') return reject('access');
@@ -273,6 +286,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           next.areaRevision = cmd.revision + 1;
         }
         next.casts = next.casts!.filter(c => c !== notice);
+      } else if (cmd.type === 'fog') {
+        if (!cmd.context) return reject('sceneChanged');
+        if (next.pendingMove) return reject('pending');
+        if (cmd.revision !== (next.fogRevision ?? 0) || cmd.mapRevision !== (next.mapRevision ?? 0)) return reject('stale');
+        if (cmd.mask !== null && !validateFog(cmd.mask, board)) return reject('invalid');
+        const mask = cmd.mask?.toLowerCase();
+        next.fog = mask === fillFog(board, true) ? undefined : mask;
+        next.fogRevision = cmd.revision + 1;
       } else if (cmd.type === 'area') {
         if (!cmd.context) return reject('sceneChanged');
         if (cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
@@ -420,7 +441,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
                 || cmd.initiativeRevision !== (next.initiative ? next.revision : null)) return reject('stale');
             if (next.pendingMove?.id === token.id || (next.casts?.length ?? 0) >= 32) return reject('pending');
             if ((cmd.area && cmd.targets.length) || new Set(cmd.targets).size !== cmd.targets.length) return reject('invalid');
-            if (cmd.targets.some(id => !next.tokens.some(t => t.id === id && !t.hidden))) return reject('access');
+            if (cmd.targets.some(id => !next.tokens.some(t =>
+              t.id === id && !t.hidden && visibleCell(next.fog, board, t)))) return reject('access');
             if (next.casts?.some(c => c.operation === cmd.operation)) return reject('stale');
             const source = cmd.request.source;
             const spell = binding.profile.spells.find(s => s.id === cmd.request.spellId

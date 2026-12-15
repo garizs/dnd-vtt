@@ -94,12 +94,12 @@ function offset(from: Cell, dx: number, dy: number, view: View, crossing = false
 function Movement({ view, images, disabled, send, me }: TableProps & { me: Token }) {
   const [at, place] = useState<Cell>();
   const pending = view.pendingMove;
-  const allowed = !me.defeated && (!view.turn || view.turn === me.id);
+  const allowed = !me.defeated && (!view.initiative || view.turn === me.id);
   const canChoose = allowed && !disabled && !pending;
   useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
   const destination = pending?.at ?? at;
-  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid) : undefined,
-    [allowed, view.tokens, me, view.turn, destination, view.grid]);
+  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog) : undefined,
+    [allowed, view.tokens, me, view.turn, destination, view.grid, view.fog]);
   function select(cell: Cell) {
     place(sameCell(cell, me) ? undefined : cell);
     return cell;
@@ -107,7 +107,7 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
   return <>
     {view.turn && view.initiative
       ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
-      : <div className="turn"><Swords />{ru.free}</div>}
+      : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
     <MapBoard {...{ view, images, me, plan }} selected={me.id} at={allowed ? destination : undefined}
       target={canChoose ? select : undefined} hint={canChoose ? 'Выберите клетку касанием или стрелками.' : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />

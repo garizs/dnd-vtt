@@ -35,8 +35,8 @@ export const useSession = () => useContext(Context)!;
 function Invitation({ enter, inCombat }: TableInvitationProps) {
   const { bound, view, disabled } = useSession();
   const [entered, setEntered] = useState(false);
-  useEffect(() => { setEntered(false); }, [view?.locationId, !!view?.turn, bound]);
-  if (inCombat || !bound || !view?.turn || entered || disabled) return null;
+  useEffect(() => { setEntered(false); }, [view?.locationId, !!view?.initiative, bound]);
+  if (inCombat || !bound || !view?.initiative || entered || disabled) return null;
   return <div className="session-banner">
     <span><b>Начался бой</b><small>{view.locationName} · раунд {view.initiative?.round}</small></span>
     <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>Вступить в бой</button>
@@ -65,6 +65,11 @@ function Join({ c, sheet }: TableCombatProps) {
         ? c.portrait : null,
     });
   }, [submit, ready, profile, view, busy, send, color, code, c.portrait]);
+  if (view?.paused) return <div className="session-card" role="status">
+    <b>Вы за столом</b>
+    <p>{error} Подключение сохранено.</p>
+    <button onClick={() => leave(false)}>Отключиться</button>
+  </div>;
   if (view) return <div className="session-card">
     <b>Это место связано с другим героем</b>
     <p>Выберите в списке героя, с которым подключались к этому столу.</p>
@@ -165,7 +170,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return {};
   }, [local, confirmed, me]);
   const disabled = !ready || busy || !view?.sheet || !!projection.conflict;
-  const warning = projection.conflict ?? (view?.paused ? 'Мастер приостановил показ стола.' :
+  const warning = projection.conflict ?? (view?.fogged ? 'Миниатюра в тумане. Мастер откроет вашу позицию на карте.' :
+    view?.paused ? 'Мастер приостановил показ стола.' :
     active && status === 'offline' ? 'Нет связи. Подтверждённые данные доступны для чтения.' : error);
   const { current } = projection;
   useLayoutEffect(() => {

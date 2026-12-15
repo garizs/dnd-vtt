@@ -3,6 +3,7 @@ import {
 } from './protocol.ts';
 import { priorityQueue } from './priority-queue.ts';
 import { movementBudget } from './actions.ts';
+import { revealedCells } from './fog.ts';
 
 // PHB 2014 p. 192, Playing on a Grid. Each step including a diagonal costs one square.
 export const feetPerCell = 5;
@@ -12,6 +13,7 @@ export type MovePlan = {
   // completes the search across the entire board, including over-budget cells.
   readonly paths: Map<string, Path>;
   readonly reachable: Map<string, Path>;
+  readonly isRevealed: (at: Cell) => boolean;
   exits: ReachExit[];
   budget: number;
   remaining: number;
@@ -59,7 +61,7 @@ export function reachExits(tokens: Token[], actor: Token, cells: Cell[]): ReachE
 // through allies) need one check, without tracing every path into an array.
 export function riskyDestinations(tokens: Token[], actor: Token, plan: MovePlan): string[] {
   if (!plan.mine) return [];
-  const enemies = opponents(tokens, actor);
+  const enemies = opponents(tokens.filter(plan.isRevealed), actor);
   if (!enemies.length) return [];
   const risk = new Map<Path, boolean>();
   function risky(path: Path): boolean {
@@ -110,18 +112,22 @@ function compare(a: Route, b: Route) {
 
 export function planMove(
   tokens: Token[], actor: Token, turn: string | null, dest?: Cell, includeOverrun = false,
-  grid: Pick<Grid, 'cols' | 'rows'> = defaultGrid,
+  grid: Pick<Grid, 'cols' | 'rows'> = defaultGrid, fog?: string,
 ): MovePlan {
   const { cols, rows } = grid;
   const { kind } = actor;
   const crawling = turn && actor.actions?.prone;
   const index = ({ x, y }: Cell) => y * cols + x;
-  const occupied = new Map(tokens.filter(t => t.id !== actor.id && !!t.hidden === !!actor.hidden && inBounds(t, grid))
+  const revealed = revealedCells(fog, grid);
+  const isRevealed = (at: Cell) => inBounds(at, grid) && (!revealed || revealed.has(index(at)));
+  // Geometry, occupancy errors and reactions must all use the same player projection.
+  const visible = tokens.filter(isRevealed);
+  const occupied = new Map(visible.filter(t => t.id !== actor.id && !!t.hidden === !!actor.hidden)
     .map(t => [index(t), t.kind]));
   const best = new Map<number, Route>();
   const queue = priorityQueue(compare);
   let order = 0;
-  if (inBounds(actor, grid)) {
+  if (isRevealed(actor)) {
     const start = new Route({ x: actor.x, y: actor.y }, 0, 0, order++);
     best.set(index(actor), start);
     queue.push(start);
@@ -140,6 +146,7 @@ export function planMove(
         const x = current.at.x + dx, y = current.at.y + dy;
         if ((!dx && !dy) || x < 0 || x >= cols || y < 0 || y >= rows) continue;
         const key = y * cols + x;
+        if (revealed && !revealed.has(key)) continue;
         const other = occupied.get(key);
         // PHB 2014 pp. 190–191. Heroes and mobs are the two sides on the rehearsal board.
         if (turn && other && other !== kind) continue;
@@ -174,10 +181,11 @@ export function planMove(
   const plan: MovePlan = {
     get paths() { return all ??= pathsWithin(Infinity); },
     get reachable() { return reachable ??= pathsWithin(remaining); },
-    exits: [], budget, remaining, mine, free: !turn,
+    isRevealed, exits: [], budget, remaining, mine, free: !turn,
   };
-  if (!dest || sameCell(actor, dest)) return plan;
-  if (!inBounds(dest, grid)) plan.reason = 'blocked';
+  if (!dest) return plan;
+  if (!isRevealed(actor) || !isRevealed(dest)) plan.reason = 'blocked';
+  else if (sameCell(actor, dest)) return plan;
   else if (occupied.has(index(dest))) plan.reason = 'occupied';
   else {
     expand(Infinity, dest);
@@ -186,7 +194,7 @@ export function planMove(
     else if (turn && !mine) plan.reason = 'access';
     else if (mine) {
       if (plan.path.cost > remaining) plan.reason = 'range';
-      if (!plan.reason || includeOverrun) plan.exits = reachExits(tokens, actor, plan.path.cells);
+      if (!plan.reason || includeOverrun) plan.exits = reachExits(visible, actor, plan.path.cells);
     }
   }
   return plan;
