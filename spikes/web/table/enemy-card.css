@@ -1,0 +1,78 @@
+.enemy-identity {
+  display: flex; align-items: center; gap: .6em;
+  overflow-wrap: anywhere; min-width: 0;
+}
+.enemy-face {
+  width: 2.7em; aspect-ratio: 1; border: .1em solid; border-radius: 50%;
+  display: grid; place-items: center; overflow: hidden;
+  background: #2b2420; font-weight: 700; flex-shrink: 0;
+}
+.enemy-face img { width: 100%; height: 100%; object-fit: cover; }
+.enemy-name { min-width: 0; flex: 1; display: grid; gap: .08em; }
+.enemy-name > span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.enemy-life { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.enemy-bar {
+  display: block; width: 4.3em; height: .65em; overflow: hidden;
+  border-radius: 1em; background: #0b1213; box-shadow: 0 0 0 1px #758583;
+}
+.enemy-bar span { display: block; background: #8be6c5; height: 100%; }
+.enemy-facts { overflow-wrap: anywhere; }
+.enemy-facts strong { color: var(--accent-text, var(--gold)); }
+
+/* The sheet mounts this dialog in the map's shadow root. Keep native modal
+   focus and inertness, and let the body scroll independently of the board. */
+dialog.enemy-modal {
+  width: min(calc(100% - 24px), 460px); padding: 0;
+  max-height: 86dvh; overflow: hidden; color: var(--text, #f4efdf);
+  font: 16px/1.45 system-ui, sans-serif; text-align: left;
+  user-select: text; -webkit-user-select: text; cursor: auto;
+}
+.enemy-modal[open] { display: flex; flex-direction: column; }
+.enemy-heading { display: flex; align-items: flex-start; gap: 4px; padding: 12px; border-bottom: 1px solid var(--edge); }
+.enemy-heading .enemy-identity { flex: 1; flex-wrap: wrap; }
+.enemy-heading .enemy-name { flex-basis: calc(100% - 4em); }
+.enemy-heading .enemy-name strong { font: 600 22px/1.2 Georgia, serif; }
+.enemy-heading .icon { width: 48px; height: 48px; flex-shrink: 0; }
+.enemy-heading .enemy-life { padding-left: 3.3em; }
+.enemy-heading .enemy-bar { width: 8em; }
+.enemy-modal .enemy-facts, .enemy-empty {
+  padding: 14px 16px 18px; overflow: auto; overscroll-behavior: contain;
+}
+.enemy-empty { color: var(--muted); }
+.enemy-modal .enemy-facts { display: grid; gap: 12px; }
+.enemy-modal .enemy-facts strong { display: block; font-size: 14px; margin-bottom: 2px; }
+
+/* A reserved row directly below initiative. QR and map always retain their
+   own space. Stable row height avoids camera jumps as the roster pages. */
+.display:has(> .enemy-strip) { --enemy-height: 4.4vw; }
+.display:has(> .enemy-strip[data-expanded=true]) { --enemy-height: 7.65vw; }
+.display:has(> .enemy-strip) > .stage.camera-stage { margin-top: calc(6.9vw + var(--enemy-height)); }
+.enemy-strip {
+  position: absolute; left: 2%; top: 6.45vw; width: 96%; height: var(--enemy-height);
+  display: flex; gap: .45vw; font-size: 1.3vw; line-height: 1.15;
+}
+.display:has(> aside) .enemy-strip { width: 70%; }
+.enemy-tv {
+  flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--panel); border-radius: .55vw; padding: .4vw .65vw;
+}
+.enemy-tv[aria-current] { box-shadow: inset 0 0 0 .15vw var(--gold); background: #333329; }
+.enemy-tv[aria-current] .enemy-name strong { color: var(--gold); }
+.enemy-tv[aria-current] .enemy-name strong::before { content: '▸ '; }
+.enemy-tv .enemy-identity {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: .45vw; row-gap: 0; height: 3.55vw;
+}
+.enemy-tv .enemy-face { grid-row: 1 / 3; width: 3.2vw; }
+.enemy-tv .enemy-name { display: contents; }
+.enemy-tv .enemy-name strong, .enemy-tv .enemy-name > span {
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.enemy-tv .enemy-name strong { grid-column: 2 / 4; font-size: 1.5vw; }
+.enemy-tv .enemy-facts { margin-top: .18vw; font-size: 1.2vw; line-height: 1.5vw; height: 3vw; overflow: hidden; }
+.enemy-tv .enemy-facts > span + span::before { content: ' · '; color: var(--muted); }
+.enemy-strip button.enemy-next {
+  display: flex; flex-direction: column; font-size: 1.1vw; min-height: 0;
+  color: var(--gold); padding: .35vw; gap: 0; border-radius: .55vw;
+}
+.enemy-next svg { width: 1.8vw; height: 1.8vw; }

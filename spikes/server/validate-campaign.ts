@@ -8,6 +8,7 @@ import { editInitiative } from '../src/table/initiative.ts';
 import { initiativeResult } from '../src/table/collection.ts';
 import { maxWalls, onGrid, strictness, wall } from '../src/table/terrain.ts';
 import { creature } from '../src/table/bestiary.ts';
+import { dossier, reveal } from '../src/table/reveal.ts';
 import { markChange } from '../src/table/marks.ts';
 import { heroProfile, profileId } from '../src/table/profile.ts';
 import { area, camera, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '../src/table/protocol.ts';
@@ -62,6 +63,7 @@ const token = z.strictObject({
   ...cell.shape, id, kind: z.enum(['hero', 'mob']), name: name(32), color: z.enum(colors), portrait: hash.nullable(),
   movement: z.strictObject({ speed: count.max(999), spent: count, odd: flag }), reach: count.max(999).optional(),
   health: health.optional(), healthRevision: revision.optional(), defeated: flag, hidden: flag,
+  reveal: reveal.optional(), revealRevision: revision.optional(), dossier: dossier.optional(),
   stats: z.strictObject({ ac: count.max(999).nullable(), note: z.string().max(400), creature: creature.optional() }).optional(),
   group: groupCommand.shape.name.unwrap().optional(), slots: slots.optional(), actions: actions.optional(),
   raging: flag, turnActs: turnActs.optional(),
@@ -192,7 +194,7 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
     } else {
       party++;
       const original = heroes.get(t.id);
-      check(!t.hidden && !t.stats && !t.group, 'У героя указаны поля моба.');
+      check(!t.hidden && !t.stats && !t.group && !t.reveal && !t.dossier && t.revealRevision == null, 'У героя указаны поля моба.');
       check(original && isDeepStrictEqual(sharedHero(original), sharedHero(t)), 'Данные героя различаются в локациях.');
     }
     if (t.raging !== undefined || t.turnActs || t.turnSpells) {

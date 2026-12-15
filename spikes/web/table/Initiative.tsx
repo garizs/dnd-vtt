@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swo
 import { coord, type Token, type View } from '../../src/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '../../src/table/initiative.ts';
 import { Avatar } from './Board.tsx';
+import { EnemyStrip } from './EnemyCard.tsx';
 import { Modal } from './Modal.tsx';
 import type { Send } from './connection.ts';
 import './initiative.css';
@@ -283,9 +284,12 @@ export function DisplayInitiative({ view, images }: PublicProps) {
   const { active, next } = participants(view);
   const initiative = view.initiative;
   if (!view.turn || !initiative || !active) return null;
-  return <div className="banner initiative-display" data-initiative="display" aria-label={text.initiative}>
-    <span className="initiative-round" data-initiative-role="round">{text.round}<strong>{initiative.round}</strong></span>
-    <Person token={active} images={images} label={text.current} role="current" />
-    {next && <Person token={next} images={images} label={text.next} role="next" />}
-  </div>;
+  return <>
+    <div className="banner initiative-display" data-initiative="display" aria-label={text.initiative}>
+      <span className="initiative-round" data-initiative-role="round">{text.round}<strong>{initiative.round}</strong></span>
+      <Person token={active} images={images} label={text.current} role="current" />
+      {next && <Person token={next} images={images} label={text.next} role="next" />}
+    </div>
+    <EnemyStrip key={active.id} view={view} images={images} />
+  </>;
 }

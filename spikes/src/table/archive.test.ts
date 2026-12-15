@@ -77,6 +77,9 @@ function game(db: DatabaseSync) {
     turnSpells: [{ level: 1, economy: 'action' }],
   });
   scene.tokens[0]!.group = scene.tokens[1]!.group = 'Дозор';
+  scene.tokens[0]!.reveal = { name: false, health: 'bar', features: true };
+  scene.tokens[0]!.revealRevision = 3;
+  scene.tokens[0]!.dossier = { features: 'Чуткий слух', defenses: 'Тайная защита' };
   scene.turn = id;
   scene.initiative = startInitiative(visibleIds(scene), id);
   scene.initiative.round = 4;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { creature } from './bestiary.ts';
+import { reveal, dossier, type Reveal, type Dossier, type Enemy } from './reveal.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
 import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
@@ -120,6 +121,7 @@ export const command = z.discriminatedUnion('type', [
   look.extend({
     type: z.literal('add'), ...stats.shape, reach, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
     hidden: z.boolean(), count: z.int().min(1).max(maxGroup).optional(), start: z.boolean().optional(),
+    reveal: reveal.optional(), dossier: dossier.optional(),
   }),
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional() }),
@@ -160,6 +162,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancelMove'), id, request: id }),
   z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(maxAxis ** 2) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
+  z.object({ type: z.literal('reveal'), id, revision, reveal, dossier: dossier.optional() }),
   z.object({ type: z.literal('remove'), id }),
   z.object({
     type: z.literal('turn'), id: id.nullable(), revision: revision.nullable().optional(),
@@ -195,6 +198,11 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   portrait: string | null;
   hidden?: boolean;
   stats?: Stats;
+  reveal?: Reveal;
+  revealRevision?: number;
+  dossier?: Dossier;
+  /** Filtered by the server for players and the table display only. */
+  enemy?: Enemy;
 };
 export interface View {
   campaign?: { id: string; name: string; rules: string; version: number };

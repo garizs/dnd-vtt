@@ -18,6 +18,8 @@ import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createSignals } from './signals.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
+import { enemyFor } from '../src/table/reveal.ts';
+import { srdDossier } from './srd/dossier.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
 import { applyAct } from '../src/table/abilities.ts';
@@ -54,7 +56,10 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots }
       : {}),
     defeated: t.defeated,
-    id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
+    id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color,
+    name: t.reveal?.name === false ? '???' : t.name,
+    portrait: t.reveal?.portrait === false ? null : t.portrait,
+    enemy: enemyFor(t),
   }));
   const visible = new Set(tokens.map(t => t.id));
   if (seat.role === 'play' && !visible.has(seat.id)) {
@@ -536,6 +541,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             id: newId, kind: 'mob', ...(i ? nearby[i - 1]! : cmd.at), name: label, color,
             movement: { speed, spent: 0 }, reach: cmd.reach, hidden, health: startingHealth(hp),
             stats: { ac, note, creature: cmd.creature }, portrait,
+            reveal: cmd.reveal, dossier: cmd.dossier ?? (cmd.creature?.srd ? srdDossier(cmd.creature.srd) : undefined),
           });
         }
         if (cmd.start) {
@@ -674,6 +680,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (reason) return reject(reason);
             break;
           }
+          case 'reveal':
+            if (seat.role !== 'gm' || token.kind !== 'mob') return reject('access');
+            if ((token.revealRevision ?? 0) !== cmd.revision) return reject('stale');
+            token.reveal = cmd.reveal;
+            token.revealRevision = cmd.revision + 1;
+            if (cmd.dossier) token.dossier = cmd.dossier;
+            break;
           case 'hide':
             if (token.kind !== 'mob') return reject('access');
             if (next.tokens.some(t => t !== token && !!t.hidden === cmd.hidden && sameCell(t, token))) return reject('occupied');
@@ -691,7 +704,17 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             token.name = cmd.name;
             token.color = cmd.color;
             if (cmd.portrait !== undefined) token.portrait = image(cmd.portrait);
-            if (token.kind === 'mob' && cmd.stats) token.stats = cmd.stats;
+            if (token.kind === 'mob' && cmd.stats) {
+              const source = cmd.stats.creature?.srd;
+              if (source !== token.stats?.creature?.srd) {
+                // A new template must not inherit auto-disclosure or reveal its
+                // replacement text, even if an older editor is still open.
+                token.reveal = { name: token.reveal?.name, portrait: token.reveal?.portrait };
+                token.dossier = source ? srdDossier(source) : undefined;
+                token.revealRevision = (token.revealRevision ?? 0) + 1;
+              }
+              token.stats = cmd.stats;
+            }
             break;
           case 'remove':
             if (draft.sheets) delete draft.sheets[token.id];

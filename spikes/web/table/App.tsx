@@ -38,6 +38,7 @@ import { useMarkTool } from './Marks.tsx';
 import { Groups } from './Groups.tsx';
 import { Bestiary } from './Bestiary.tsx';
 import { CreatureCard } from './CreatureCard.tsx';
+import { RevealControls } from './RevealControls.tsx';
 import { catalog } from './catalog.ts';
 import { monsterId, type MobTemplate } from '../../src/table/bestiary.ts';
 import { About } from './About.tsx';
@@ -411,6 +412,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
+          {current.kind === 'mob' && <RevealControls key={'reveal-' + current.id} token={current} send={send} disabled={disabled || !!view.paused} />}
           {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">

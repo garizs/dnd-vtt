@@ -1,0 +1,246 @@
+/** Four Chromium clients. All creature fields and the portrait are synthetic. */
+import { strict as assert } from 'node:assert';
+import { setTimeout as pause } from 'node:timers/promises';
+import sharp from 'sharp';
+import { cols, rows, type Token } from '../src/table/protocol.ts';
+import type { Enemy } from '../src/table/reveal.ts';
+import { tapCell } from './actions-e2e.ts';
+import { rehearseTable } from './party-fixture.ts';
+
+const name = 'Кварцевый шептун';
+const note = 'Тайник под пятой плитой';
+const kind = 'Облачное отражение';
+const texts = {
+  defenses: 'Лунный свет снимает защиту',
+  features: 'Запоминает голоса',
+  conditions: 'Окутан инеем',
+};
+const attack = { name: 'Янтарный звон', hit: 7, damage: '2d4+3', reach: 15 };
+
+await rehearseTable('reveal-e2e', async ({
+  gm, tv, phone, sheet, master, display, guest, owner, capture,
+}) => {
+  const pages = [phone, sheet, tv];
+  const audience = [guest, owner, display];
+  for (const page of pages) {
+    await page.getByTitle('Ивар · C6').waitFor();
+    if (page !== tv) await page.getByRole('button', { name: 'Вся карта' }).tap();
+  }
+  const counts = () => audience.map(client => client.received.length);
+  const before = counts();
+  const board = gm.locator('.board');
+  const box = await board.boundingBox();
+  assert(box);
+  await board.click({ position: { x: box.width * 7.5 / cols, y: box.height * 3.5 / rows } });
+  await gm.getByRole('button', { name: 'Добавить моба · H4' }).click();
+  const editor = gm.locator('form.editor');
+  const image = await sharp({ create: { width: 128, height: 128, channels: 3, background: '#62568c' } }).png().toBuffer();
+  await editor.locator('.portraitRow input[type=file]').setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: image });
+  await editor.locator('canvas').waitFor();
+  await editor.getByLabel('Имя', { exact: true }).fill(name);
+  await editor.getByLabel('Скорость').fill('35');
+  await editor.locator('summary').click();
+  await editor.getByLabel('Максимум HP').fill('40');
+  await editor.getByLabel('КД', { exact: true }).fill('18');
+  await editor.getByLabel('Заметка мастера').fill(note);
+  await editor.getByTestId('creature-toggle').click();
+  await editor.getByTestId('creature-type').fill(kind);
+  await editor.getByTestId('creature-fly').fill('55');
+  await editor.getByTestId('creature-add-attack').click();
+  for (const [field, value] of Object.entries(attack)) {
+    await editor.getByTestId('creature-attack-' + field).fill(String(value));
+  }
+  assert(await editor.getByLabel('Скрыть от игроков').isChecked());
+  await editor.getByText('Поставить на карту · H4').click();
+  await gm.getByTitle(name + ' · H4').waitFor();
+  const mob = master.latest().tokens.find(t => t.name === name);
+  assert(mob?.hidden && mob.portrait && mob.stats?.note === note);
+  const { id, color, portrait } = mob;
+  const row = gm.locator('.list .row').filter({ hasText: name });
+  const field = (key: string) => gm.getByTestId('reveal-' + key);
+  async function press(key: string, on = true) {
+    const control = field(key);
+    assert.equal(await control.getAttribute('aria-pressed'), String(!on), key);
+    await control.click();
+    await control.and(gm.locator('[aria-pressed="' + on + '"]')).waitFor();
+  }
+  await field('toggle').click();
+  await press('name', false);
+  await press('portrait', false);
+  assert.equal(await field('health-hidden').getAttribute('aria-pressed'), 'true');
+  await field('texts').click();
+  for (const [key, value] of Object.entries(texts)) await field('input-' + key).fill(value);
+  await capture(gm, 'gm-texts-1366');
+  await field('save').click();
+  await field('save').waitFor({ state: 'hidden' });
+  assert.deepEqual(master.latest().tokens.find(t => t.id === id)?.dossier, texts);
+  assert.deepEqual(counts(), before, 'Editing a hidden creature notified a public client');
+
+  const cursors = [...before];
+  // Inspect every frame since the last transition, including image frames that
+  // precede a view. An eventual correct re-render cannot mask an earlier leak.
+  async function check(expected: Token | undefined, clients = audience) {
+    await Promise.all(clients.map(async client => {
+      const index = audience.indexOf(client);
+      const cursor = cursors[index]!;
+      const deadline = Date.now() + 5000;
+      while (!client.received.slice(cursor).some(f => f.type === 'view') && Date.now() < deadline) await pause(15);
+      const frames = client.received.slice(cursor);
+      assert(frames.some(f => f.type === 'view'), 'Missing public update on ' + ['phone', 'sheet', 'TV'][index]);
+      for (const frame of frames) {
+        if (frame.type === 'image') assert(expected?.portrait && frame.hash === expected.portrait);
+        else if (frame.type === 'view') assert.deepEqual(frame.view.tokens.find(t => t.id === id), expected);
+      }
+      const privateValues = [note, kind, '"reveal"', '"dossier"', '"stats"', '"creature"', '"revealRevision"'];
+      if (!expected) privateValues.push(id);
+      if (expected?.name !== name) privateValues.push(name);
+      if (!expected?.portrait) privateValues.push(portrait);
+      if (!expected?.enemy?.attacks) privateValues.push(attack.name, attack.damage);
+      for (const key of ['defenses', 'features', 'conditions'] as const) {
+        if (!expected?.enemy?.[key]) privateValues.push(texts[key]);
+      }
+      const wire = JSON.stringify(frames);
+      assert(privateValues.every(secret => !wire.includes(secret)), 'Restricted field in public traffic');
+      cursors[index] = client.received.length;
+    }));
+  }
+  const shown: Token = { id, color, x: 7, y: 3, name: '???', kind: 'mob', portrait: null };
+  const enemy: Enemy = {};
+  const card = (page: typeof gm) => page.getByTestId(page === tv ? 'enemy-tv' : 'enemy-card')
+    .and(page.locator('[data-enemy-id="' + id + '"]'));
+  const token = (page: typeof gm) => page.locator('.board [data-id="' + id + '"]');
+  async function reveal(key: string, on = true) {
+    await press(key, on);
+    if (Object.keys(enemy).length) shown.enemy = enemy;
+    else delete shown.enemy;
+    await check(shown);
+  }
+  async function damage(amount: number, current: number) {
+    const hp = row.getByTestId('health-button');
+    await hp.click();
+    await gm.getByTestId('health-amount').fill(String(amount));
+    await gm.getByTestId('health-apply').click();
+    await hp.filter({ hasText: current + '/40' }).waitFor();
+  }
+  await row.getByTitle('Показать', { exact: true }).click();
+  await check(shown);
+  for (const page of pages) {
+    await page.getByTitle('??? · H4').waitFor();
+    assert.equal(await token(page).locator('img').count(), 0);
+    assert.equal(await page.getByTestId('reveal-toggle').count(), 0);
+    if (page === tv) continue;
+    await page.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
+    await tapCell(page, 7, 3);
+    await card(page).waitFor();
+    assert.equal(await card(page).getByTestId('enemy-hp').count(), 0);
+  }
+  enemy.hp = { mode: 'status', value: 'whole' };
+  await reveal('health-status');
+  await damage(9, 31);
+  enemy.hp.value = 'wounded';
+  await check(shown);
+  await gm.getByTestId('defeat').click();
+  shown.defeated = true;
+  enemy.hp.value = 'defeated';
+  await check(shown);
+  await gm.getByTestId('defeat').click();
+  delete shown.defeated;
+  enemy.hp.value = 'wounded';
+  await check(shown);
+  await gm.getByText('Передать ход', { exact: true }).click();
+  await check(shown);
+  await tv.getByTestId('enemy-strip').waitFor();
+  for (const page of pages) await card(page).getByTestId('enemy-hp').filter({ hasText: /ранен/i }).waitFor();
+  await capture(tv, 'tv-wounded-1920');
+  enemy.hp = { mode: 'bar', percent: 80 };
+  await reveal('health-bar');
+  for (const page of pages) {
+    const bar = card(page).getByRole('meter');
+    await bar.waitFor();
+    assert.equal(await bar.getAttribute('aria-valuenow'), '80');
+  }
+  const bar = counts();
+  // 31/40 and 30/40 have the same coarse bar. No private damage notification.
+  await damage(1, 30);
+  assert.deepEqual(counts(), bar);
+  enemy.hp = { mode: 'exact', current: 30, max: 40 };
+  await reveal('health-exact');
+  for (const page of pages) await card(page).getByTestId('enemy-hp').filter({ hasText: /30\s*\/\s*40/ }).waitFor();
+
+  shown.portrait = portrait;
+  await reveal('portrait');
+  for (const client of audience) {
+    assert.equal(client.received.filter(f => f.type === 'image' && f.hash === portrait).length, 1);
+  }
+  for (const page of pages) await token(page).locator('img[src^="data:image/"]').waitFor();
+  shown.name = name;
+  await reveal('name');
+  enemy.ac = 18;
+  await reveal('ac');
+  enemy.defenses = texts.defenses;
+  await reveal('defenses');
+  enemy.conditions = texts.conditions;
+  await reveal('conditions');
+  enemy.speeds = { walk: 35, fly: 55 };
+  await reveal('speeds');
+  enemy.features = texts.features;
+  await reveal('features');
+  enemy.attacks = [attack];
+  await reveal('attacks');
+  for (const page of pages) {
+    await page.getByTitle(name + ' · H4').waitFor();
+    const detail = card(page);
+    await detail.getByTestId('enemy-ac').filter({ hasText: '18' }).waitFor();
+    await detail.getByTestId('enemy-speeds').filter({ hasText: '55' }).waitFor();
+    await detail.getByTestId('enemy-attacks').filter({ hasText: attack.name }).waitFor();
+    for (const [key, value] of Object.entries(texts)) await detail.getByTestId('enemy-' + key).filter({ hasText: value }).waitFor();
+    await capture(page, page === tv ? 'tv-all-1920' : page === sheet ? 'sheet-all-360' : 'phone-all-360');
+  }
+  await capture(gm, 'gm-reveal-1366');
+  for (const key of ['attacks', 'conditions', 'features', 'speeds', 'ac', 'defenses'] as const) {
+    delete enemy[key];
+    await reveal(key, false);
+    for (const page of pages) await card(page).getByTestId('enemy-' + key).waitFor({ state: 'detached' });
+  }
+  delete enemy.hp;
+  await reveal('health-hidden');
+  shown.name = '???';
+  await reveal('name', false);
+  shown.portrait = null;
+  await reveal('portrait', false);
+  for (const page of pages) {
+    await page.getByTitle('??? · H4').waitFor();
+    await token(page).locator('img').waitFor({ state: 'detached' });
+    await card(page).getByText('???', { exact: true }).waitFor();
+    assert.equal(await card(page).locator('img').count(), 0);
+    assert.equal(await card(page).getByTestId('enemy-hp').count(), 0);
+    assert(!(await page.locator('body').innerText()).includes(name));
+  }
+  // Neither a changed secret dossier nor a hidden HP change should prompt
+  // the audience to infer that the GM just edited the figure.
+  const privateEdit = counts();
+  await field('texts').click();
+  await field('input-defenses').fill('Туманный барьер');
+  await field('save').click();
+  await field('save').waitFor({ state: 'hidden' });
+  await damage(2, 28);
+  assert.deepEqual(counts(), privateEdit);
+  // A fresh TV connection must not receive the previously released image.
+  await tv.reload();
+  await tv.getByTitle('??? · H4').waitFor();
+  await check(shown, [display]);
+  await row.getByTitle('Скрыть', { exact: true }).click();
+  await check(undefined);
+  for (const page of pages) {
+    await token(page).waitFor({ state: 'detached' });
+    await card(page).waitFor({ state: 'detached' });
+  }
+  await row.getByTitle('Показать', { exact: true }).waitFor();
+  const privateMob = master.latest().tokens.find(t => t.id === id);
+  assert(privateMob?.hidden, 'Hidden creature missing in the GM view');
+  assert.equal(privateMob.stats?.note, note);
+  assert.equal(privateMob.portrait, portrait);
+  assert.deepEqual(privateMob.dossier, { ...texts, defenses: 'Туманный барьер' });
+  for (const client of audience) assert(!JSON.stringify(client.received).includes('Туманный барьер'));
+});
+console.log('Выборочное раскрытие, закрытие и скрытие проверены у ГМ, на телефоне, в листе и на ТВ.');

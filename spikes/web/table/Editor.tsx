@@ -167,6 +167,8 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     } : undefined;
     if (token && !at) send({ type: 'edit', id: token.id, ...look, stats }, done);
     else if (at && stats) send({ type: 'add', ...look, ...stats, hp: hp === '' ? null : Number(hp),
+      reveal: data.has('unidentified') ? { name: false, portrait: false } : token?.reveal,
+      dossier: token?.stats?.creature?.srd === stats.creature?.srd ? token?.dossier : undefined,
       at, count: Number(count), start, hidden: !start && data.has('secret') }, done);
     else if (heroAt) send({ type: 'addHero', ...look, at: heroAt }, done);
     else send({ type: 'join', ...look, code: String(data.get('code')) }, done);
@@ -242,6 +244,8 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
         onChange={e => setStart(e.target.checked)} />{ru.ambushStart}</label>}
       {at && (start ? <small>{ru.firstTurn}</small> :
         <label className="check"><input type="checkbox" name="secret" defaultChecked />{ru.ambush}</label>)}
+      {at && <label className="check"><input type="checkbox" name="unidentified" />
+        До опознания скрыть имя, портрет и характеристики</label>}
     </>}
     <button className="primary wide" disabled={!name.trim() || disabled || loading || invalid}>
       {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}

@@ -1,4 +1,5 @@
-import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
+import { EnemyCard } from './EnemyCard.tsx';
 import { CircleSlash2, EyeOff } from 'lucide-react';
 import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '../../src/table/protocol.ts';
 import type { MovePlan } from '../../src/table/movement.ts';
@@ -74,6 +75,11 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
   const ref = useRef<HTMLDivElement>(null);
   const measuring = !!signals?.points;
+  // The separate targeting board for spells must keep its normal tap gesture.
+  const inspect = mode === 'play' && !!signals && !measuring && !aiming;
+  const [details, setDetails] = useState<string>();
+  const enemy = inspect && details ? view.tokens.find(t => t.id === details && t.kind === 'mob') : undefined;
+  useLayoutEffect(() => { if (!enemy && details) setDetails(undefined); }, [enemy, details]);
   const start = useRef<Press | null>(null);
   const ping = useRef(signals?.ping);
   function cancel() {
@@ -129,7 +135,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     const y = Math.floor((e.clientY - rect.top) * rows / rect.height);
     if (x >= 0 && y >= 0 && x < cols && y < rows) return { x, y };
   }
-  return <div className={'board' + (zoom ? ' enlarged' : '') + (measuring ? ' measuring' : '')} ref={ref}
+  return <><div className={'board' + (zoom ? ' enlarged' : '') + (measuring ? ' measuring' : '')} ref={ref}
     style={{ '--cols': cols, '--rows': rows } as CSSProperties}
     // Mark the board as a touch target. Otherwise Chromium redirects taps on
     // the last row of a dense overview to the nearby zoom button.
@@ -195,6 +201,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         if (from.id && !measuring && mode === 'gm') target?.(dest, from.id);
       } else if (measuring) signals?.add(dest);
       else if (from.id && mode === 'gm') select?.(from.id);
+      else if (inspect && from.id && view.tokens.some(t => t.kind === 'mob' && t.id === from.id)) setDetails(from.id);
       else target?.(dest);
     }}>
     {view.art && view.grid ? <TileLayer view={view} />
@@ -226,6 +233,15 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <span>{plan?.reason ? '×' : coord(at)}</span>
     </div>}
     {view.tokens.map(t => <div key={t.id} data-id={t.id} title={t.name + ' · ' + coord(t)}
+      {...(inspect && t.kind === 'mob' ? {
+        role: 'button', tabIndex: 0, 'aria-label': 'Карточка · ' + t.name + ' · ' + coord(t),
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDetails(t.id);
+        },
+      } : {})}
       className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
         covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
@@ -245,5 +261,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     {view.signal && <SignalLayer key={view.signal.id} view={view} />}
     {signals?.points && <SignalLayer view={view} draft={signals.points} />}
     {placement && <AimArea {...placement} />}
-  </div>;
+  </div>
+    {enemy && <EnemyCard token={enemy} images={images} close={() => setDetails(undefined)} />}
+  </>;
 }
