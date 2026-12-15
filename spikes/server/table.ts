@@ -11,7 +11,8 @@ import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
-  createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, spawnCell, startTurnOrEndCombat, syncParty, syncRoster, visibleIds,
+  copyScene, createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, reorderScene, spawnCell,
+  startTurnOrEndCombat, syncParty, syncRoster, visibleIds,
   type Campaign, type Scene,
 } from './locations.ts';
 
@@ -217,6 +218,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       } else if (cmd.type === 'resolveMove' || cmd.type === 'cancelMove') {
         const reason = resolveMove(next, cmd);
         if (reason) return reject(reason);
+      } else if (cmd.type === 'copyScene') {
+        id = copyScene(draft, cmd.id);
+        if (!id) return reject('sceneChanged');
+      } else if (cmd.type === 'reorderScene') {
+        if (!reorderScene(draft, cmd.before, cmd.after)) return reject('stale');
       } else if (cmd.type === 'createScene' || cmd.type === 'updateScene') {
         const target = cmd.type === 'updateScene' ? draft.scenes.find(s => s.id === cmd.id) : undefined;
         if (cmd.type === 'updateScene' && !target) return reject('sceneChanged');

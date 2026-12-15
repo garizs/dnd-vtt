@@ -57,6 +57,8 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('selectScene'), id }),
   z.object({ type: z.literal('showScene'), id }),
   z.object({ type: z.literal('deleteScene'), id }),
+  z.object({ type: z.literal('copyScene'), id }),
+  z.object({ type: z.literal('reorderScene'), before: id, after: id }),
   z.object({ type: z.literal('login'), key: z.string().length(48) }),
   z.object({ type: z.literal('recover') }),
   z.object({ type: z.literal('cancelRecovery') }),

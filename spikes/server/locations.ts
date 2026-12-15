@@ -166,3 +166,46 @@ export function syncRoster(scene: Scene, availabilityChanged = false) {
     startTurnOrEndCombat(scene);
   }
 }
+
+function copyName(scenes: Scene[], original: string) {
+  const taken = new Set(scenes.map(scene => scene.name.toLowerCase()));
+  const base = original.replace(/ \(копия(?: \d+)?\)$/i, '');
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? ' (копия)' : ' (копия ' + i + ')';
+    // Leave room within the form's 48 UTF-16 units without splitting a surrogate pair.
+    const name = base.slice(0, 48 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + suffix;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+/** Stage a fresh encounter beside the original without interrupting the active table. */
+export function copyScene(campaign: Campaign, id: string) {
+  const index = campaign.scenes.findIndex(scene => scene.id === id);
+  if (id !== campaign.selectedId || index < 0) return;
+  const copy = structuredClone(campaign.scenes[index]!);
+  copy.id = randomUUID();
+  copy.name = copyName(campaign.scenes, copy.name);
+  copy.turn = null;
+  copy.initiative = null;
+  copy.revision = 0;
+  delete copy.pendingMove;
+  delete copy.areaRevision;
+  startTurnOrEndCombat(copy);
+  for (const token of copy.tokens) {
+    if (token.kind === 'hero') continue;
+    token.id = randomUUID();
+    delete token.healthRevision;
+  }
+  campaign.scenes.splice(index + 1, 0, copy);
+  campaign.selectedId = copy.id;
+  return copy.id;
+}
+
+/** Compare both neighbours in their original order so a delayed click can't undo a swap. */
+export function reorderScene(campaign: Campaign, before: string, after: string) {
+  const { scenes } = campaign;
+  const index = scenes.findIndex(scene => scene.id === before);
+  if (index < 0 || scenes[index + 1]?.id !== after) return false;
+  [scenes[index], scenes[index + 1]] = [scenes[index + 1]!, scenes[index]!];
+  return true;
+}
