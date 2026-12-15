@@ -209,7 +209,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .initial-health { display: grid; gap: 6px; min-width: 0; }
 .counter input { text-align: center; padding-inline: 3px; }
 .mapPreview { width: 100%; }
-.phone { padding: 16px; display: grid; gap: 10px; }
+.phone { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .phone header { justify-content: flex-start; }
 .phone h2 { min-width: 0; }
 .phone .turn { font-weight: 600; padding: 6px 0 10px; }
@@ -313,3 +313,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .hp-undo span { display: block; max-width: 26ch; text-overflow: ellipsis; overflow: hidden; }
 .phone > header .portraitButton { min-width: 0; gap: 8px; }
 .phone > header .portraitButton h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 419px) {
+  .phone > header .portraitButton h2 { font-size: 20px; }
+  .phone > header .portraitButton > svg { display: none; }
+}
