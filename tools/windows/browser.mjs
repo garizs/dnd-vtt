@@ -62,6 +62,31 @@ async function checkPassage(gm, tv, player, map) {
   await tool('close').click();
 }
 
+// SRD 5.1 (2014) pp. 261–357, 366–403. Goblin, p. 315.
+async function checkBestiary(gm) {
+  const catalog = id => gm.getByTestId('bestiary-' + id);
+  await catalog('open').click();
+  await gm.getByTestId('bestiary').getByText('Найдено 317', { exact: true }).waitFor();
+  assert.equal(await catalog('row').count(), 317);
+  await catalog('search').fill('Гоблин');
+  await catalog('row').first().getByText('Гоблин', { exact: true }).click();
+  const source = catalog('card').locator('[lang=en]');
+  await source.getByText('Goblin', { exact: true }).waitFor();
+  assert.match(await source.innerText(), /Armor Class 15\b[\s\S]*Hit Points 7\b/);
+  const board = gm.locator('.board');
+  const box = await board.boundingBox();
+  assert(box);
+  await board.click({ position: { x: box.width * 10.5 / cols, y: box.height * 7.5 / rows } });
+  await catalog('choose').click();
+  const editor = gm.locator('form.editor');
+  assert(await editor.getByLabel('Скрыть от игроков').isChecked());
+  await editor.locator('summary').click();
+  assert.equal(await editor.getByLabel('Максимум HP').inputValue(), '7');
+  assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
+  await editor.getByText('Поставить на карту · K8').click();
+  await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
+}
+
 const dir = resolve(import.meta.dirname, '../../../work/windows');
 const cwd = mkdtempSync(join(dir, 'browser-'));
 process.env.TMP = process.env.TEMP = cwd;
@@ -76,12 +101,13 @@ const child = spawn(join(dir, 'DndVtt-win-x64.exe'), ['--test-browser'], {
 const exit = once(child, 'exit');
 let browser;
 try {
-  const [{ origin, gm: key }] = await Promise.race([
+  const [{ origin, gm: key, launch }] = await Promise.race([
     once(child, 'message'), exit.then(() => { throw Error('Приложение завершилось до старта проверки'); }),
   ]);
   assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const issues = [];
   const frames = [];
+  const audience = [];
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   async function open(options) {
     const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
@@ -98,14 +124,33 @@ try {
       page.on('websocket', ws => {
         assert.equal(ws.url(), origin.replace('http:', 'ws:') + '/api/table');
         ws.on('framesent', ({ payload }) => frames.push(payload.toString()));
-        ws.on('framereceived', ({ payload }) => frames.push(payload.toString()));
+        ws.on('framereceived', ({ payload }) => {
+          const frame = payload.toString();
+          frames.push(frame);
+          if (page !== gm) audience.push(frame);
+        });
       });
     });
     return context.newPage();
   }
   const gm = await open({ viewport: { width: 1366, height: 768 } });
   const player = await open({ ...devices['Pixel 7'], viewport: { width: 360, height: 800 } });
-  await gm.goto(origin + '/gm#' + key);
+  // Use the same ticket as the OS URL handler. A bare URL and a second
+  // redemption must never grant access, even on the local machine.
+  assert(launch.startsWith(origin + '/gm/open/') && !launch.includes(key));
+  const receipt = gm.waitForResponse(r => r.url() === origin + '/api/table/desktop-ready');
+  await gm.goto(launch);
+  assert.equal((await receipt).status(), 204);
+  assert.equal(gm.url(), origin + '/gm');
+  const guest = await open({ viewport: { width: 1100, height: 800 } });
+  for (const url of [origin, origin + '/gm', launch]) {
+    await guest.goto(url);
+    await guest.getByText(/Для входа откройте окно приложения/).waitFor();
+    assert.equal(await guest.getByTestId('broadcast-open').count(), 0);
+  }
+  await guest.close();
+  await gm.reload();
+  await gm.getByTestId('broadcast-open').waitFor();
   const opened = gm.context().waitForEvent('page');
   await gm.getByTestId('broadcast-open').click();
   const tv = await opened;
@@ -183,6 +228,7 @@ try {
   await missile.getByText('Мира · Уровень 2').waitFor();
   await missile.getByText('Волк · M6').waitFor();
   await missile.getByRole('button', { name: 'Принято' }).click();
+  await checkBestiary(gm);
   const panel = id => gm.getByTestId('campaign-' + id);
   await panel('open').click();
   const downloading = gm.waitForEvent('download');
@@ -191,14 +237,24 @@ try {
   assert(!bytes.includes(key) && !bytes.includes(hero.notes));
   await panel('import').setInputFiles({ name: 'test.zip', mimeType: 'application/zip', buffer: bytes });
   await panel('select').filter({ hasText: 'копия' }).click();
+  const resume = frames.length;
   await panel('confirm').click();
   await panel('open').filter({ hasText: 'копия' }).waitFor();
   await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
   await gm.getByTitle('Мира · F5').waitFor();
   await gm.locator('.terrain-layer[data-walls="3"] .open').waitFor({ state: 'attached' });
+  await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
+  const restored = frames.slice(resume).map(frame => JSON.parse(frame))
+    .findLast(msg => msg.view?.campaign?.name.includes('копия'))?.view;
+  assert(restored, 'No new GM view of the imported campaign');
+  const goblin = restored.tokens.find(t => t.name === 'Гоблин');
+  assert(goblin?.hidden && goblin.stats?.creature?.srd === 'goblin');
+  assert.equal(goblin.health?.current, 7);
+  assert.equal(goblin.stats.ac, 15);
+  assert(!audience.some(s => /Гоблин|Goblin|Nimble Escape/i.test(s) || s.includes(goblin.id)));
   assert(!frames.some(s => s.includes(hero.notes)));
   assert.deepEqual(issues, []);
-  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint');
+  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint, 317 SRD creatures, hidden token');
 } catch (error) {
   throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
 } finally {

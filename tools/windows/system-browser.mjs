@@ -1,0 +1,43 @@
+// Interactive acceptance check. Opens two real tabs via the default Windows
+// HTTP handler. No key, launch URL, IPC, --test-browser or browser automation.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { join, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = resolve(import.meta.dirname, '../../../work/windows');
+const home = mkdtempSync(join(root, 'local-launch-'));
+const exe = process.argv[2] ? resolve(process.argv[2]) : join(root, 'DndVtt-win-x64.exe');
+const child = spawn(exe, ['--local', '--port', '0'], {
+  env: { ...process.env, LOCALAPPDATA: home }, cwd: home, windowsHide: true,
+  timeout: 80_000, stdio: ['pipe', 'pipe', 'pipe'],
+});
+const exit = once(child, 'exit');
+const lines = createInterface({ input: child.stdout });
+let count = 0;
+let exposed = false;
+child.stderr.setEncoding('utf8').on('data', line => {
+  if (/\b[a-f0-9]{48}\b/i.test(line)) exposed = true;
+});
+try {
+  const limit = setTimeout(() => lines.close(), 60_000);
+  try {
+    for await (const line of lines) {
+      if (/\b[a-f0-9]{48}\b/i.test(line)) exposed = true;
+      if (line.includes('Вход ещё не подтверждён')) console.log('Waiting for the local browser');
+      if (!line.includes('Вход подтверждён.')) continue;
+      console.log('Authorized GM view mounted', ++count);
+      if (count === 2) break;
+      child.stdin.write('M\r\n');
+    }
+  } finally { clearTimeout(limit); }
+} finally {
+  child.stdin.end('\r\n');
+  const [code] = await exit;
+  assert.equal(code, 0, 'Сервер не завершился штатно.');
+}
+assert(!exposed, 'В терминал попали закрытые данные.');
+assert.equal(count, 2, 'Нет подтверждения авторизованного окна при запуске или повторе через M.');
+console.log('OK: real default browser, first launch and M, private GM view, clean shutdown');

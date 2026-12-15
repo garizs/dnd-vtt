@@ -34,7 +34,7 @@ dialog:has(> form.library-panel) { width: min(510px, calc(100vw - 32px)); }
 .library-row .library-use { color: var(--gold); }
 /* Keep placement, visibility and the submit button in view on a laptop,
    including when the GM has opened the optional stats and portrait crop. */
-@media (min-width: 760px) and (max-height: 850px) {
+@media (min-width: 760px) and (max-height: 1050px) {
   dialog:has(> .editor > .library-tools) { width: 710px; padding-block: 16px; }
   .editor:has(> .library-tools) { grid-template-columns: 1fr 1fr; gap: 8px 16px; }
   .editor:has(> .library-tools) > * { grid-column: 1 / -1; }

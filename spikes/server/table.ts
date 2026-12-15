@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { isSheetOrigin, registerPlayerOrigin } from './player-origin.ts';
 import type { WebSocket } from 'ws';
 import {
   advanceInitiative, editInitiative, startInitiative,
@@ -105,7 +106,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
 }
 
 /** One active campaign per host. The catalogue is private to the master. */
-export function registerTable(app: FastifyInstance, file: string, origin: string | (() => string)) {
+export function registerTable(app: FastifyInstance, file: string, origin: string | (() => string),
+  redeemDesktop?: (ticket: string, req: FastifyRequest) => boolean) {
+  registerPlayerOrigin(app);
   const gmKey = secret();
   const games = openGames(app, file, gmKey);
   let campaign = games.initial;
@@ -216,7 +219,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     }
   }
 
-  function handle(socket: WebSocket, ip: string, cmd: Command) {
+  function handle(socket: WebSocket, req: FastifyRequest, cmd: Command) {
+    const ip = req.ip;
     const reject = (reason: Extract<Response, { type: 'reject' }>['reason']) =>
       send(socket, { type: 'reject', reason });
     let seat = clients.get(socket)?.seat;
@@ -274,7 +278,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.type === 'login') {
       if (seat) return reject('access');
       const owner = campaign.owners[cmd.key];
+      if (isSheetOrigin(req) && !owner) return reject('login');
       if (cmd.key === gmKey) seat = { role: 'gm' };
+      else if (redeemDesktop?.(cmd.key, req)) {
+        seat = { role: 'gm' };
+        key = gmKey;
+      }
       else if (cmd.key === displayKey) seat = { role: 'display' };
       else if (owner) seat = { role: 'play', id: owner };
       else return reject('login');
@@ -525,7 +534,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           const label = count > 1 ? name.slice(0, 29) + ' ' + (i + 1) : name;
           next.tokens.push({
             id: newId, kind: 'mob', ...(i ? nearby[i - 1]! : cmd.at), name: label, color,
-            movement: { speed, spent: 0 }, reach: cmd.reach, hidden, health: startingHealth(hp), stats: { ac, note }, portrait,
+            movement: { speed, spent: 0 }, reach: cmd.reach, hidden, health: startingHealth(hp),
+            stats: { ac, note, creature: cmd.creature }, portrait,
           });
         }
         if (cmd.start) {
@@ -738,7 +748,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       try { data = JSON.parse(String(raw)); } catch { data = null; }
       const result = command.safeParse(data);
       if (!result.success) return send(socket, { type: 'reject', reason: 'invalid' });
-      try { handle(socket, req.ip, result.data); }
+      try { handle(socket, req, result.data); }
       catch (err) {
         app.log.error(err);
         send(socket, { type: 'reject', reason: 'save' });

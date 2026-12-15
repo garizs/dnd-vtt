@@ -18,6 +18,7 @@ export function callFor(campaign: Campaign, scene: Scene, seat: Seat): Collectio
     if (!eligible(token) || (seat.role === 'play' && token.id !== seat.id)) continue;
     const profile = campaign.sheets?.[token.id]?.profile;
     if (profile) bonuses[token.id] = profile.initiative;
+    else if (token.kind === 'mob' && token.stats?.creature) bonuses[token.id] = token.stats.creature.initiative;
     if (call.entries[token.id]) entries[token.id] = call.entries[token.id]!;
   }
   // Publishing a global revision here would reveal every private monster roll.
@@ -96,7 +97,8 @@ export function collect(campaign: Campaign, scene: Scene, seat: Seat, cmd: Reque
     scene.revision++;
     return;
   }
-  if (!scene.tokens.some(t => t.id === cmd.id && eligible(t))) return 'access';
+  const participant = scene.tokens.find(t => t.id === cmd.id && eligible(t));
+  if (!participant) return 'access';
   const previous = call.entries[cmd.id];
   if ((previous?.id ?? null) !== cmd.previous || (seat.role === 'play' && previous)) return 'stale';
   const { roll } = cmd;
@@ -105,7 +107,7 @@ export function collect(campaign: Campaign, scene: Scene, seat: Seat, cmd: Reque
   } else {
     // PHB 2014 pp. 173, 189. Initiative uses a Dexterity check. The bound
     // profile includes the sheet's proficiency, feats and special modifiers.
-    const fixed = campaign.sheets?.[cmd.id]?.profile.initiative;
+    const fixed = participant.kind === 'mob' ? participant.stats?.creature?.initiative : campaign.sheets?.[cmd.id]?.profile.initiative;
     if (fixed != null && roll.bonus != null && fixed !== roll.bonus) return 'access';
     const bonus = fixed ?? roll.bonus ?? 0;
     const faces = [randomInt(1, 21)];

@@ -1,15 +1,17 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Character } from '@sheet/rules/character';
 import { contextualRollMode } from '@sheet/rules/rollcontext';
-import { useStore, useCurrent, installTableSession } from '@sheet/state/store';
+import { useStore, useCurrent, installTableSession, commitTableResources, sameTableResources } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '../src/table/profile.ts';
-import { buildTag } from '../src/table/reconcile.ts';
+import { lastReceipt, localBuild, rememberReceipt } from './checkpoint.ts';
 import { actionsOf } from '../src/table/actions.ts';
 import { colors, type View } from '../src/table/protocol.ts';
-import { useTable, type Send } from '../web/table/connection.ts';
+import { installedSheet, useTable, type Send } from '../web/table/connection.ts';
+import { parseAddress } from '../src/table/address.ts';
+import { TableAddress } from './TableAddress.tsx';
 import { PlayerScore, playerCall } from '../web/table/PlayerScore.tsx';
 import { TableMap } from './TableMap.tsx';
 import { Spell } from './Spell.tsx';
@@ -18,7 +20,13 @@ import { Abilities } from './Abilities.tsx';
 import './session.css';
 
 const invite = new URLSearchParams(location.search).get('code')?.match(/^\d{4}$/)?.[0] ?? '';
-const resumeKey = 'sheet.connected.v1';
+const resumeKey = installedSheet ? 'sheet.remote.connected.v1' : 'sheet.connected.v1';
+const addressKey = 'sheet.remote.address.v1';
+function savedAddress() {
+  if (!installedSheet) return '';
+  try { return parseAddress(localStorage.getItem(addressKey) ?? '')?.origin ?? ''; }
+  catch { return ''; }
+}
 function remembered() {
   try { return localStorage.getItem(resumeKey) ?? ''; } catch { return ''; }
 }
@@ -31,11 +39,12 @@ function remember(id: string) {
 type Session = {
   view?: View; send: Send; images: Map<string, string>; disabled: boolean;
   error: string; ready: boolean; bound: boolean; active: boolean; busy: boolean;
-  pin?: string; proposed?: HeroProfile;
+  pin?: string; proposed?: HeroProfile; canSave: boolean;
+  conflict?: { table: Character; accept: () => void };
   scoreCard: RefObject<HTMLElement | null>;
   enterCombat: RefObject<(() => void) | null>;
   focusInitiative?: () => void;
-  connect: () => void; leave: (save: boolean) => void;
+  endpoint: string; unavailable: boolean; connect: (origin: string) => void; leave: (save: boolean) => void;
 };
 const Context = createContext<Session | null>(null);
 export const useSession = () => useContext(Context)!;
@@ -67,10 +76,19 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
 }
 
 function Join({ c, sheet }: TableCombatProps) {
-  const { active, connect, ready, busy, error, send, view, leave, pin } = useSession();
+  const { active, connect, ready, busy, error, send, view, leave, pin, endpoint, unavailable } = useSession();
+  const [address, setAddress] = useState(endpoint);
+  const target = installedSheet ? parseAddress(address)?.origin : '';
   const [code, setCode] = useState(invite);
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
   const [submit, setSubmit] = useState<'join' | 'recover'>();
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!error || !active) return;
+    if (unavailable) setSubmit(undefined);
+    const frame = requestAnimationFrame(() => notice.current?.scrollIntoView({ block: 'center' }));
+    return () => cancelAnimationFrame(frame);
+  }, [error, unavailable, active]);
   const derived = useMemo(() => {
     try {
       const profile = heroProfile.safeParse(deriveProfile(c, sheet));
@@ -118,38 +136,55 @@ function Join({ c, sheet }: TableCombatProps) {
         aria-pressed={color === value} style={{ background: value }} onClick={() => setColor(value)}>
         {color === value ? '✓' : ''}</button>)}
     </div>
+    {installedSheet && <TableAddress address={address} setAddress={setAddress} setCode={setCode}
+      disabled={(active && !unavailable) || busy || !!submit} />}
     <label>Код с экрана стола
       <input type="text" inputMode="numeric" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
-    <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || !!submit}
-      onClick={() => { setSubmit('join'); connect(); }}>{submit ? 'Подключаемся…' : 'Подключиться'}</button>
-    <button data-testid="sheet-recover" disabled={!profile || busy || !!submit}
-      onClick={() => { setSubmit('recover'); connect(); }}>Продолжить с другого телефона</button>
-    {active && !ready && <button onClick={() => { setSubmit(undefined); leave(false); }}>Отмена</button>}
-    {(derived.problem || error) && <p role="alert">{derived.problem || error}</p>}
+    {(derived.problem || error) && <p ref={notice} role="alert">{derived.problem || error}</p>}
+    <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || !!submit || target == null}
+      onClick={() => { setSubmit('join'); connect(target!); }}>{submit ? 'Подключаемся…' : unavailable ? 'Повторить подключение' : 'Подключиться'}</button>
+    <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
+      onClick={() => { setSubmit('recover'); connect(target!); }}>Продолжить с другого телефона</button>
+    {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
+      onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? 'Изменить адрес' : 'Отмена'}</button>}
   </details>;
+}
+
+function resourceSummary(c: Character) {
+  const used = c.slotsUsed.reduce((n, count) => n + count, c.pactUsed);
+  return `HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`;
 }
 
 function Combat(props: TableCombatProps) {
   const session = useSession();
-  const { view, bound, error, disabled, leave, proposed, send, busy, ready } = session;
+  const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict, canSave } = session;
   const [confirm, setConfirm] = useState(false);
   const selected = useStore(s => s.rollMode);
   const set = useStore(s => s.setRollMode);
-  if (!bound || !view) return <Join {...props} />;
+  const storageError = useStore(s => s.storageError);
+  if (!bound || !view) return <Join key={props.c.id} {...props} />;
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? 'За столом'}</b>
       <button className="small" data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>Отключиться</button>
     </div>
     {confirm && <div>
-      <p>Сохранить подтверждённые ресурсы в этом листе? Позиция и ход останутся на ПК мастера.</p>
-      <button className="primary" disabled={disabled} onClick={() => leave(true)}>Сохранить и выйти</button>
-      <button onClick={() => leave(false)}>Выйти, оставив прежний лист</button>
+      <p>{storageError ?? (!canSave ? 'При выходе останется последняя сохранённая версия героя.'
+        : 'Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.')}</p>
+      {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>Сохранить и выйти</button>}
+      {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>Выйти без новых изменений</button>}
       <button onClick={() => setConfirm(false)}>Отмена</button>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
+      <b>Лист изменился вне стола</b>
+      <p>За столом · {resourceSummary(conflict.table)}<br />В листе · {resourceSummary(props.c)}</p>
+      <p>На телефоне и у мастера разный остаток ресурсов. Можно принять все значения со стола или выйти с локальными данными.</p>
+      <button className="primary" disabled={!ready || busy} onClick={conflict.accept}>Принять ресурсы со стола</button>
+      <button onClick={() => leave(false)}>Оставить свои и выйти</button>
+    </div>}
     {proposed && view.sheet && me?.slots && <div className="session-conflict" data-testid="sheet-conflict">
       <b>На телефоне другая версия героя</b>
       <p>За столом · {view.sheet.level} ур. · HP {me.health?.current}/{me.health?.max}<br />
@@ -201,13 +236,19 @@ function Turn({ sheet, c }: TableCombatProps) {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const selected = useCurrent();
   const [resume, setResume] = useState(remembered);
-  const [active, enable] = useState(!!resume);
+  const [endpoint, setEndpoint] = useState(savedAddress);
+  const [active, enable] = useState(!!resume && (!installedSheet || !!endpoint));
   const [seat, setSeat] = useState(resume);
-  const { view, send, images, busy, error, status, pin } = useTable(active, seat);
+  const [attempt, retry] = useState(0);
+  const { view, send, images, busy, error, status, pin } = useTable(active, seat, endpoint, attempt);
+  const unavailable = installedSheet && active && status === 'offline' && !view;
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
-  const confirmed = view?.sheet ? view : last;
-  const hero = confirmed?.sheet?.characterId ?? resume;
+  // The phone chooses the hero. A stale or unrelated view must not bind
+  // another character, even if the server sends the ID of a real local hero.
+  const hero = seat;
+  const candidate = view?.sheet ? view : status === 'guest' ? undefined : last;
+  const confirmed = candidate?.sheet?.characterId === hero ? candidate : undefined;
   const local = useStore(s => s.chars[hero]);
   const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
   const scoreCard = useRef<HTMLElement>(null);
@@ -222,24 +263,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const me = confirmed?.tokens.find(t => t.id === confirmed.self);
   useEffect(() => {
     if (!active) return;
-    if (view?.sheet) {
+    if (view?.sheet && view.sheet.characterId === hero) {
       setLast(view);
       setResume(view.sheet.characterId);
+      if (installedSheet) {
+        try { localStorage.setItem(addressKey, endpoint); } catch { /* Current tab only. */ }
+      }
       remember(view.sheet.characterId);
     } else if (status === 'guest' && resume) {
       setLast(undefined);
       setResume('');
       remember('');
     }
-  }, [view, status, resume, active]);
-  const build = useMemo(() => {
-    if (!local || !active) return;
-    try {
-      const profile = heroProfile.parse(deriveProfile(local));
-      return { profile, tag: buildTag(profile) };
-    } catch { return; }
-  }, [local, active]);
-  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag ? build.profile : undefined;
+  }, [view, status, resume, active, hero, endpoint]);
+  const build = useMemo(() => local && active ? localBuild(local) : undefined, [local, active]);
+  const receipt = useMemo(() => confirmed?.self && confirmed.sheet
+    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build) : undefined,
+  [hero, confirmed?.self, confirmed?.sheet?.build, local]);
+  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag && receipt?.local !== build.tag
+    ? build.profile : undefined;
   const projection = useMemo(() => {
     if (local && confirmed?.sheet && confirmed.self && me) {
       try {
@@ -250,14 +292,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     return {};
   }, [local, confirmed, me]);
-  const disabled = !ready || busy || !view?.sheet || !!projection.conflict || !!proposed || !build;
+  const { current } = projection;
+  const diverged = !!(current && local && receipt && !proposed && local.updatedAt !== receipt.updatedAt
+    && !sameTableResources(local, current));
+  const canSave = bound && !!current && !proposed && !!build && !diverged;
+  const disabled = !canSave || !ready || busy || !view?.sheet;
   const warning = (proposed && error) || projection.conflict || (bound && !build ? 'Проверьте параметры героя в автономном листе.' :
     view?.fogged ? 'Миниатюра в тумане. Мастер откроет вашу позицию на карте.' :
     view?.paused ? 'Мастер приостановил показ стола.' :
-    active && status === 'offline' ? 'Нет связи. Подтверждённые данные доступны для чтения.' : error);
-  const { current } = projection;
+    active && status === 'offline' ? installedSheet && !confirmed
+      ? error || 'Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.'
+      : 'Нет связи. Подтверждённые данные доступны для чтения.' : error);
   useLayoutEffect(() => {
-    if (!active || !local) return;
+    if (!bound || !local) return;
     return installTableSession({
       id: local.id,
       read: () => {
@@ -269,12 +316,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         changeResource(before, after, view, send);
       },
     });
-  }, [active, local, me, current, disabled, view, send, warning]);
+  }, [bound, local, me, current, disabled, view, send, warning]);
+
+  function checkpoint() {
+    if (!bound || !local || !current || !build || proposed || !view?.self || !view.sheet || view !== confirmed) return;
+    const next = commitTableResources(local, current);
+    if (!next || (next === local && receipt?.updatedAt === next.updatedAt && receipt.local === build.tag)) return;
+    const tag = next === local ? build.tag : localBuild(next)?.tag;
+    if (tag) rememberReceipt(next, view.self, view.sheet.build, tag, !useStore.getState().storageError);
+  }
+  // Only a private view is authoritative. Neither optimistic clicks nor a
+  // stand-alone acknowledgement or a cached pre-disconnect view spend resources.
+  useLayoutEffect(() => {
+    if (!diverged) checkpoint();
+  }, [bound, local, current, build, proposed, view, confirmed, diverged]);
+
   function leave(save: boolean) {
-    if (save && current && local && !disabled) {
-      const next = { ...current, updatedAt: Date.now() };
-      delete next.turn;
-      useStore.setState(s => ({ chars: { ...s.chars, [local.id]: next } }));
+    if (save) {
+      if (busy || !canSave) return;
+      if (useStore.getState().storageError) useStore.getState().retrySave();
+      if (useStore.getState().storageError) return;
     }
     remember('');
     enable(false);
@@ -282,12 +343,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setResume('');
   }
   return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send, pin, proposed,
-    scoreCard, enterCombat, focusInitiative, connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
-    {active && hero && selected?.id === hero && <Rolls key={hero} />}
-    {active && hero && selected?.id === hero && <Abilities key={'acts-' + hero} />}
+    canSave, conflict: diverged && view?.sheet && current ? { table: current, accept: checkpoint } : undefined,
+    scoreCard, enterCombat, focusInitiative, endpoint, unavailable, connect: origin => {
+      if (installedSheet && parseAddress(origin)?.origin !== origin) return;
+      if (unavailable) retry(n => n + 1);
+      setEndpoint(origin);
+      setSeat(selected?.id ?? '');
+      enable(true);
+    }, leave }}>
+    {bound && <Rolls key={hero} />}
+    {bound && <Abilities key={'acts-' + hero} />}
     <TableProvider value={{
       Combat, Invitation, focusInitiative,
-      ...(bound ? { Turn, Spell, project: (c: Character) => current?.id === c.id ? current : c } : {}),
+      ...(bound ? { Turn, Spell, project: (c: Character) => !proposed && !diverged && current?.id === c.id ? current : c } : {}),
     }}>{children}</TableProvider>
   </Context.Provider>;
 }

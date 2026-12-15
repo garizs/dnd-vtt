@@ -6,6 +6,7 @@ import { fillFog, revealedCells, visibleCell } from '../src/table/fog.ts';
 import { MapTiles, maxMapBytes } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
+import { isSheetOrigin } from './player-origin.ts';
 
 type Info = NonNullable<ReturnType<MapTiles['info']>>;
 
@@ -120,6 +121,7 @@ export function registerMaps(
     const key = /^Bearer ([0-9a-f]{48})$/.exec(req.headers.authorization ?? '')?.[1];
     function permitted() {
       if (maps !== currentMaps() || displayKey !== screenKey()) return;
+      if (isSheetOrigin(req) && (key === gmKey || key === displayKey)) return;
       const current = state();
       if (!key || (key !== gmKey && key !== displayKey && !current.owners[key])) return;
       if (key !== gmKey && (current.curtain || current.presentation)) return;

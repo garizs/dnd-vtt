@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
+import { creature } from './bestiary.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
 import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
@@ -72,6 +73,7 @@ const look = z.object({
   portrait: jpeg.max(160_000).nullable().optional(),
 });
 const stats = z.object({
+  creature: creature.optional(),
   ac: z.int().min(0).max(999).nullable(),
   note: z.string().trim().max(400),
 });

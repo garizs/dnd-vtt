@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { libraryInput, type LibraryInput } from '../src/table/library.ts';
+import { monsterDetails, monsterQuery, searchMonsters } from './srd/catalog.ts';
 
 const base = '/api/table/library';
 const query = z.strictObject({
@@ -48,6 +49,14 @@ export function registerLibrary(app: FastifyInstance, db: DatabaseSync, gmKey: s
   const missing = (reply: FastifyReply) => reply.code(404).send({ message: 'Запись уже удалена.' });
   const stale = (reply: FastifyReply) => reply.code(409).send({ message: 'Запись изменилась. Откройте её заново.' });
   const options = { onRequest: guard };
+  // Read-only catalogue. Only the chosen template enters a campaign snapshot.
+  const srd = base + '/srd/monsters';
+  app.get(srd, options, async (req, reply) => {
+    const filter = monsterQuery.safeParse(req.query);
+    if (!filter.success) return reply.code(400).send({ message: 'Проверьте запрос к бестиарию.' });
+    return searchMonsters(filter.data.q);
+  });
+  app.get<Target>(srd + '/:id', options, async (req, reply) => monsterDetails(req.params.id) ?? missing(reply));
   app.get(base, options, async (req, reply) => {
     const filter = query.safeParse(req.query);
     if (!filter.success) return reply.code(400).send({ message: 'Проверьте параметры поиска.' });

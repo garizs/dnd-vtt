@@ -61,14 +61,14 @@ function dependency(name, parent, sub = '', browser = false) {
 }
 
 for (const pkg of ['fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, spikes);
-for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode']) dependency(pkg, spikes, '', true);
+for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode', 'jsqr']) dependency(pkg, spikes, '', true);
 for (const pkg of ['@tabler/icons-react', 'zustand', 'workbox-window', 'workbox-precaching', 'workbox-routing']) {
   dependency(pkg, sheet, '', true);
 }
 const attr = read(join(sheet, 'README.md')).split('## Лицензия контента')[1]?.trim();
 if (!attr?.includes('creativecommons.org/licenses/by/4.0')) throw Error('Проверьте атрибуцию SRD.');
 files.set('www/NOTICE.txt', Buffer.from([
-  attr, 'Материалы SRD переведены, сокращены и адаптированы для листа персонажа.',
+  attr, 'Материалы SRD переведены, сокращены и адаптированы для листа персонажа и бестиария. В статблоках нормализована типографика и выделены игровые характеристики.',
   read(join(sheet, 'sources/srd/LICENSE.md')), 'Node.js ' + process.version,
   read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
 ].join('\n\n')));
@@ -84,7 +84,8 @@ function server(file) {
   }
 }
 for (const name of ['table', 'lan']) server(join(spikes, 'server', name + '.ts'));
-for (const file of ['server.mjs', 'verify.mjs', 'backups.mjs']) add(file, join(tools, file));
+server(join(spikes, 'src/table/address.ts'));
+for (const file of ['server.mjs', 'verify.mjs', 'backups.mjs', 'https.mjs']) add(file, join(tools, file));
 files.set('package.json', Buffer.from('{"type":"module","private":true}'));
 
 const dist = join(spikes, 'dist-web');

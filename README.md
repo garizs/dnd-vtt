@@ -20,4 +20,6 @@ pnpm lab        # стенд этапа 0
 
 [Ядро продукта и план работ](docs/gm-core.md) · [ТЗ](docs/spec.md) · [Отчёт этапа 0](docs/stage0-report.md) · [Шорт-лист](docs/shortlist.md)
 
-Совместим с пятой редакцией. Данные правил — SRD 5.1 (CC-BY-4.0), атрибуция появится вместе с данными.
+Совместим с пятой редакцией. Бестиарий и лист используют SRD 5.1. Имена, типы и размеры существ переведены на русский. В английских карточках нормализована типографика и выделены характеристики для расчётов. Материалы листа переведены и адаптированы.
+
+This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.

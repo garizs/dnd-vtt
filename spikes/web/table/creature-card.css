@@ -1,0 +1,66 @@
+.creature-card {
+  margin-block: 6px;
+  padding: 4px 7px 6px;
+  background: #101a1b;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.creature-heading, .creature-result, .creature-facts dl > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.creature-heading button { gap: 6px; }
+.creature-heading [role=status] { flex: 1; min-width: 0; font-size: 13px; text-align: right; color: var(--muted); }
+.creature-result { justify-content: flex-end; color: #f4efdf; }
+.creature-result span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.creature-result small { white-space: nowrap; font-size: 12px; }
+.creature-result strong { color: var(--gold); font-size: 19px; }
+.creature-heading button, .creature-columns button {
+  min-height: 34px;
+  font-size: 13px;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.creature-rolls { max-height: 180px; overflow-y: auto; }
+.creature-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px 76px;
+  gap: 5px;
+  align-items: center;
+  text-align: center;
+  font-size: 13px;
+  padding: 2px 0;
+}
+.creature-columns span:first-child { text-align: left; overflow-wrap: anywhere; }
+.creature-columns:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--muted);
+  font-size: 12px;
+  background: #101a1b;
+}
+.creature-columns:first-child span:first-child { display: flex; gap: 5px; align-items: center; }
+.creature-columns:first-child svg { width: 14px; height: 14px; }
+.creature-columns button:focus-visible { outline-offset: -2px; }
+.creature-columns button { scroll-margin-block: 26px 3px; }
+dialog:has(> .creature-facts) { width: min(620px, calc(100vw - 32px)); padding: 20px; }
+.creature-facts { overflow-wrap: anywhere; }
+.creature-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; }
+.creature-facts dl > div { padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
+.creature-facts dt { color: var(--muted); }
+.creature-facts dd { margin: 0; }
+.creature-facts small { color: var(--gold); }
+.creature-facts p { font-size: 14px; margin: 8px 0; }
+.creature-source {
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 14px;
+  max-height: 45dvh;
+  white-space: pre-wrap;
+  overflow: auto;
+  line-height: 1.5;
+}

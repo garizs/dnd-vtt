@@ -3,12 +3,14 @@ import type { Command, Response, View } from '../../src/table/protocol.ts';
 import type { CalibrationSource } from './Calibration.tsx';
 import { ru } from './ru.ts';
 
-export const mode = location.pathname === '/gm' ? 'gm' : location.pathname === '/display' ? 'display' : 'play';
+export const installedSheet = import.meta.env.VITE_STANDALONE_SHEET === 'true';
+const launch = installedSheet ? undefined : /^\/gm\/open\/([a-f0-9]{48})$/.exec(location.pathname)?.[1];
+export const mode = installedSheet ? 'play' : launch || location.pathname === '/gm' ? 'gm' : location.pathname === '/display' ? 'display' : 'play';
 export const room = /^\/j\/(\d{4})/.exec(location.pathname)?.[1] ?? '';
-const sheet = location.pathname.startsWith('/sheet/');
+const sheet = installedSheet || location.pathname.startsWith('/sheet/');
 let storageKey = sheet ? 'sheet.seat.v1' : 'rehearsal.' + mode;
-let key = mode === 'play' ? '' : location.hash.slice(1);
-if (location.hash) history.replaceState(null, '', location.pathname);
+let key = mode === 'play' ? '' : launch ?? location.hash.slice(1);
+if (launch || (mode !== 'play' && location.hash)) history.replaceState(null, '', launch ? '/gm' : location.pathname);
 function remember(value: string) {
   key = value;
   try {
@@ -18,9 +20,21 @@ function remember(value: string) {
 }
 try {
   const storage = mode === 'play' ? localStorage : sessionStorage;
-  if (key) remember(key);
-  else key = storage.getItem(storageKey) ?? '';
+  if (!key) key = storage.getItem(storageKey) ?? '';
+  else if (!launch) remember(key);
 } catch { /* Storage disabled. */ }
+
+// A mounted Master means the server accepted the ticket and delivered its
+// private view. Never report a successful launch for the generic /gm shell.
+let reported = false;
+export function confirmDesktop() {
+  if (!launch || reported || !key || key === launch) return;
+  reported = true;
+  void fetch('/api/table/desktop-ready', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Table-Launch': launch },
+    credentials: 'omit', cache: 'no-store', redirect: 'error',
+  }).catch(() => { /* A missing receipt must not close a working table. */ });
+}
 
 export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
 
@@ -80,15 +94,27 @@ async function readMap(url: string, file?: File): Promise<Source> {
 export const uploadMap = (file: File) => readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file);
 export const currentMap = () => readMap('/api/table/maps/current');
 
+// Bind each remote view to the socket that delivered it. A late tile request
+// from a previous character must never carry the new table's credential.
+const remoteTiles = new WeakMap<View, { origin: string; key: string }>();
 export async function getTile(view: View, level: number, col: number, row: number, signal: AbortSignal) {
   if (!view.art) return;
-  const url = ['/api/table/tiles', view.art.id, level, col, row].join('/');
-  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store', signal });
+  const seat = remoteTiles.get(view);
+  if (installedSheet && !seat) return;
+  const url = (seat?.origin ?? '') + ['/api/table/tiles', view.art.id, level, col, row].join('/');
+  const request: RequestInit & { targetAddressSpace?: 'local' | 'loopback' } = {
+    headers: { Authorization: 'Bearer ' + (seat?.key ?? key) },
+    cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+  };
+  if (seat?.origin.startsWith('http:')) {
+    request.targetAddressSpace = ['127.0.0.1', 'localhost'].includes(new URL(seat.origin).hostname) ? 'loopback' : 'local';
+  }
+  const response = await fetch(url, request);
   if (response.ok) return response.blob();
   if (response.status >= 500) throw Error('Не удалось загрузить фрагмент карты.');
 }
 
-export function useTable(enabled = true, character = '') {
+export function useTable(enabled = true, character = '', endpoint = '', attempt = 0) {
   const [view, setView] = useState<View>();
   const [pin, setPin] = useState<string>();
   const [status, setStatus] = useState<'connecting' | 'offline' | 'ready' | 'guest'>('connecting');
@@ -100,31 +126,64 @@ export function useTable(enabled = true, character = '') {
   // React may batch two clicks before "busy" has rendered. Reserve the socket synchronously.
   const sending = useRef(false);
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || (installedSheet && !endpoint)) {
       setView(undefined);
-      setStatus('offline');
+      // Idle is not a failed attempt. The first click must retain its pending
+      // join while the socket effect is starting.
+      setStatus('connecting');
       setBusy(false);
       setError('');
       images.current.clear();
       return;
     }
+    const origin = installedSheet ? endpoint : location.origin;
     if (sheet) {
-      storageKey = 'sheet.seat.v1.' + character;
+      storageKey = installedSheet ? 'sheet.remote.v1.' + encodeURIComponent(origin) + '.' + character
+        : 'sheet.seat.v1.' + character;
       try { key = localStorage.getItem(storageKey) ?? ''; } catch { key = ''; }
+      setView(undefined);
+      setStatus('connecting');
+      setError('');
+      images.current.clear();
     }
     let stopped = false;
     let attempts = 0;
     let timer: number;
+    let timeout: number;
+    let connected = false;
+    function failure() {
+      clearTimeout(timeout);
+      setPin(undefined);
+      setStatus('offline');
+      setBusy(false);
+      after.current = undefined;
+      // Do not repeatedly prompt for LAN permission on a failed first join.
+      // An accepted seat can reconnect after a transient loss of Wi-Fi.
+      if (!installedSheet || connected || key) timer = window.setTimeout(connect, Math.min(300 * 2 ** attempts++, 2500));
+    }
     function connect() {
       clearTimeout(timer);
+      clearTimeout(timeout);
       sending.current = false;
       setPin(undefined);
       setBusy(false);
       after.current = undefined;
-      const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/table');
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(origin.replace(/^http/, 'ws') + '/api/table');
+      } catch {
+        setError('Браузер заблокировал подключение. Проверьте доступ к локальной сети или используйте защищённый адрес стола.');
+        failure();
+        return;
+      }
       socket.current = ws;
+      if (installedSheet) timeout = window.setTimeout(() => {
+        if (socket.current === ws && ws.readyState === WebSocket.CONNECTING) ws.close();
+      }, 12_000);
       ws.onopen = () => {
         if (socket.current !== ws) return;
+        clearTimeout(timeout);
+        setError('');
         attempts = 0;
         if (key) ws.send(JSON.stringify({ type: 'login', key }));
         else setStatus('guest');
@@ -137,6 +196,8 @@ export function useTable(enabled = true, character = '') {
             images.current.set(message.hash, message.data);
             break;
           case 'view':
+            connected = true;
+            if (installedSheet) remoteTiles.set(message.view, { origin, key });
             setView(message.view);
             setPin(undefined);
             setStatus('ready');
@@ -166,11 +227,7 @@ export function useTable(enabled = true, character = '') {
       };
       ws.onclose = () => {
         if (stopped || socket.current !== ws) return;
-        setPin(undefined);
-        setStatus('offline');
-        setBusy(false);
-        after.current = undefined;
-        timer = window.setTimeout(connect, Math.min(300 * 2 ** attempts++, 2500));
+        failure();
       };
     }
     function resume() {
@@ -196,13 +253,14 @@ export function useTable(enabled = true, character = '') {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(timeout);
       window.removeEventListener('offline', disconnect);
       window.removeEventListener('online', resume);
       document.removeEventListener('visibilitychange', resume);
       socket.current?.close();
       socket.current = null;
     };
-  }, [enabled, character]);
+  }, [enabled, character, endpoint, attempt]);
   const send: Send = (cmd, onSuccess) => {
     if (busy || sending.current || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
     sending.current = true;

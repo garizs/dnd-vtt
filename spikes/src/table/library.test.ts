@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { ack, database, setup } from '../../server/table-fixture.ts';
 import { libraryClient } from './library.ts';
+import type { MonsterDetails, MonsterSummary } from './bestiary.ts';
 import { colors, exampleSpeed } from './protocol.ts';
 
 const base = '/api/table/library';
@@ -60,6 +61,61 @@ it('keeps all library endpoints, previews and private notes out of player, displ
     expect(bytes.includes(secret)).toBe(false);
     expect(JSON.stringify([player.traffic, tv.traffic])).not.toContain(secret);
   }
+});
+
+it('restricts the SRD to the GM, keeps three independent copies and applies the private initiative modifier', async () => {
+  const file = database();
+  const { library, request, gm, tv, player, code, app } = await table(file);
+  const hero = ack(await player.send({ type: 'join', name: 'Мира', code, speed: exampleSpeed, color: colors[0] }));
+  const catalog = base + '/srd/monsters';
+  for (const key of ['', hero.key!, gm.view.displayKey!]) {
+    for (const path of [catalog, catalog + '/goblin']) {
+      const result = await request(path, {}, key);
+      expect(result.status).toBe(403);
+      expect(await result.text()).not.toMatch(/goblin|Гоблин|Scimitar/i);
+    }
+  }
+  expect((await request(catalog + '?unknown=yes')).status).toBe(400);
+  expect((await request(catalog + '/unknown')).status).toBe(404);
+  const list = await (await request(catalog + '?q=Goblin')).json() as MonsterSummary[];
+  expect(list[0]).toMatchObject({ name: 'Гоблин', id: 'goblin' });
+  expect(JSON.stringify(list)).not.toMatch(/attacks|actions|Scimitar/i);
+  const read = async () => (await request(catalog + '/goblin')).json() as Promise<MonsterDetails>;
+  const source = await read();
+  // SRD 5.1 p. 315. All edits below are synthetic homebrew for this test.
+  expect(source.mob).toMatchObject({ hp: 7, ac: 15, creature: { initiative: 2 } });
+  const custom = structuredClone(source.mob);
+  custom.name = 'Местный часовой';
+  custom.creature!.initiative = 9;
+  custom.creature!.attacks[0]!.name = 'Тайная искра';
+  const saved = await library.create(custom);
+  const { image, ...props } = custom;
+  const id = ack(await gm.send({ type: 'add', ...props, portrait: image, at: { x: 4, y: 4 }, hidden: false })).id!;
+  const copy = await library.get(saved.id);
+  if (copy.kind !== 'mob') throw Error();
+  copy.creature!.initiative = -1;
+  await library.update(copy);
+  expect(await library.get(saved.id)).toMatchObject({ creature: { initiative: -1 } });
+  expect(await read()).toEqual(source);
+  const context = gm.view.locationId!;
+  ack(await gm.send({ type: 'collectInitiative', context, revision: gm.view.initiativeRevision! }));
+  const call = gm.view.initiativeCall!;
+  expect(call.bonuses[id]).toBe(9);
+  const roll = {
+    type: 'initiativeRoll', context, call: call.id, id, previous: null,
+    roll: { kind: 'digital', mode: 'normal' },
+  } as const;
+  expect(await gm.send({ ...roll, roll: { ...roll.roll, bonus: -1 } })).toMatchObject({ reason: 'access' });
+  ack(await gm.send(roll));
+  expect(gm.view.initiativeCall?.entries[id]?.bonus).toBe(9);
+  expect(player.view.initiativeCall?.bonuses[id]).toBeUndefined();
+  for (const { traffic } of [player, tv]) {
+    expect(JSON.stringify(traffic)).not.toMatch(/"creature"|"srd"|"darkvision"|"attacks"|Тайная искра|Scimitar/);
+  }
+  await app.close();
+  const restored = await table(file);
+  expect(restored.gm.view.tokens.find(t => t.id === id)?.stats?.creature).toEqual(custom.creature);
+  expect(await restored.library.get(saved.id)).toMatchObject({ creature: { initiative: -1 } });
 });
 
 it('keeps a placed copy independent when the GM spends its HP and removes the original template', async () => {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { healthLimit } from './health.ts';
 import { colors } from './protocol.ts';
+import { creature } from './bestiary.ts';
 
 const title = z.string().trim().min(1).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
 const name = title.max(32);
@@ -14,6 +15,7 @@ const stat = z.int().min(0).max(999);
 export const libraryInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('mob'), name, note, image: portrait.nullable(), color: z.enum(colors),
+    creature: creature.optional(),
     speed: stat, reach: stat, hp: z.int().min(1).max(healthLimit).nullable(), ac: stat.nullable(),
   }),
   z.strictObject({ kind: z.literal('portrait'), name, note, image: portrait }),

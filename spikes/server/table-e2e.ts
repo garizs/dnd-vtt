@@ -65,6 +65,7 @@ try {
   assert.equal(await tv.evaluate(() => !!Reflect.get(globalThis, 'opener') || !!sessionStorage.getItem('rehearsal.gm')), false);
   const code = await tv.locator('.invitation strong').innerText();
   const invitation = origin + '/j/' + code;
+  assert.equal(await tv.getByTestId('invite-address').innerText(), origin);
   const qr = (await tv.locator('.invitation img').getAttribute('src'))!;
   const pixels = (png: Buffer) => sharp(png).greyscale().raw().toBuffer();
   const actual = await pixels(Buffer.from(qr.split(',')[1]!, 'base64'));

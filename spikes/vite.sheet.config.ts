@@ -1,24 +1,13 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { build, defineConfig, normalizePath, type Plugin } from 'vite';
+import { build, defineConfig, normalizePath } from 'vite';
+import { isolateBoardStyles } from './sheet-styles.ts';
 
 const root = resolve(import.meta.dirname, 'sheet');
 const sheet = resolve(import.meta.dirname, '../../dnd-sheet');
 const source = resolve(sheet, 'src');
 const base = '/sheet/';
-const table = normalizePath(resolve(import.meta.dirname, 'web/table')) + '/';
-
-// The embedded board adds these styles via ?inline to its shadow root.
-// Prevent the same rules from also styling the rest of the character sheet.
-const isolateBoardStyles: Plugin = {
-  name: 'isolate-board-styles',
-  enforce: 'pre',
-  transform(code, id) {
-    if (!id.startsWith(table) || !id.endsWith('.tsx')) return;
-    return code.replace(/^import\s+['"]\.\/(?:areas|fog|marks|tile-layer|initiative|opportunities)\.css['"];?$/gm, '');
-  },
-};
 
 // A plain VTT checkout has neither the sibling project nor its generated books.
 function missingInput() {

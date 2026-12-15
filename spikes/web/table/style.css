@@ -79,6 +79,15 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
   overflow: auto;
 }
 .panel header h2 { font-size: 23px; }
+.panel .roster-title { gap: 6px; }
+.panel .roster-title h2 { font-size: 18px; white-space: nowrap; }
+.panel .roster-title button { min-height: 36px; padding: 5px 7px; gap: 5px; }
+.panel .roster-title .catalog-open { margin-left: auto; }
+.panel .roster-title .groups-open { margin-left: 0; }
+.panel.catalog-panel { min-height: 0; }
+@media (max-width: 1490px) {
+  .panel .roster-title .groups-open svg { display: none; }
+}
 .roster-add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .roster-add button { padding-inline: 9px; gap: 6px; }
 .turn { color: var(--gold); border-bottom: 1px solid var(--edge); padding-bottom: 15px; overflow-wrap: anywhere; }
@@ -163,7 +172,8 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .display .invitation { font-size: 1.7vw; width: 100%; }
 .display .invitation img { width: 79%; max-width: 39vh; }
 .display .invitation h2 { font-size: 2.2vw; }
-.display .invitation small { font-size: 1em; }
+.display .invitation small { font-size: .86em; }
+.invitation small { max-width: 100%; overflow-wrap: anywhere; user-select: text; }
 .banner { position: absolute; z-index: 4; top: .3vw; left: 2%; max-width: 72vw; overflow: hidden; white-space: nowrap; background: #111d1feb; color: var(--gold); font-size: 2vw; padding: .3em .8em; border-radius: 10px; }
 .banner svg { width: 1em; height: 1em; }
 .invitation { display: grid; justify-items: center; gap: .7em; text-align: center; padding-block: 1em; }

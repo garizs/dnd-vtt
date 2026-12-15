@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
+  BookOpen, CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
   Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
@@ -16,7 +16,7 @@ import { useSignals } from './Signals.tsx';
 import { useTerrainTool } from './Terrain.tsx';
 import { Editor, loadImage, Modal } from './Editor.tsx';
 import { MapTools } from './MapTools.tsx';
-import { mode, room, useTable, type Send } from './connection.ts';
+import { confirmDesktop, mode, room, useTable, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './style.css';
 import { GMInitiative, PhoneInitiative, DisplayInitiative } from './Initiative.tsx';
@@ -36,6 +36,11 @@ import { useAreaTool } from './Areas.tsx';
 import { useFogTool } from './Fog.tsx';
 import { useMarkTool } from './Marks.tsx';
 import { Groups } from './Groups.tsx';
+import { Bestiary } from './Bestiary.tsx';
+import { CreatureCard } from './CreatureCard.tsx';
+import { catalog } from './catalog.ts';
+import { monsterId, type MobTemplate } from '../../src/table/bestiary.ts';
+import { About } from './About.tsx';
 import { Campaigns } from './Campaigns.tsx';
 import { Readiness } from './Readiness.tsx';
 
@@ -46,7 +51,7 @@ function Invite({ url }: { url: string }) {
     <h2>{ru.invitation}</h2>
     {url.includes('//localhost:') ? <p>{ru.noNetwork}</p> :
       <>{qr && <img src={qr} alt={ru.qr} />}<p>{ru.qr}</p></>}
-    <strong>{url.slice(-4)}</strong><small>{new URL(url).host}/play</small>
+    <strong>{url.slice(-4)}</strong><small data-testid="invite-address">{new URL(url).origin}</small>
   </div>;
 }
 
@@ -73,12 +78,18 @@ function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
 }
 
 function Master({ view, images, send, disabled, error }: TableProps) {
+  useEffect(confirmDesktop, []);
   const [id, select] = useState<string>();
   const [at, place] = useState<Cell>();
   const [waypoints, setWaypoints] = useState<Cell[]>([]);
   const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'check' | 'remove'>();
   const [dropped, setDropped] = useState<{ img: HTMLImageElement; name: string }>();
   const [copy, setCopy] = useState<Token>();
+  const [bestiary, setBestiary] = useState(false);
+  const [template, setTemplate] = useState<MobTemplate>();
+  const [catalogError, setCatalogError] = useState('');
+  const dropRequest = useRef(0);
+  const catalogButton = useRef<HTMLButtonElement>(null);
   const [fileError, setFileError] = useState(false);
   const current = view.tokens.find(t => t.id === id);
   const preparing = view.activeId !== view.locationId;
@@ -93,6 +104,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const placing = !!(area.placement || fog.placement || marks.placement || terrain.placement);
   const signals = useSignals(view, send, disabled || placing);
   const drawing = placing || signals.active;
+  const browsing = bestiary && !drawing && !view.paused && !pending;
+  useEffect(() => {
+    if (!browsing) setBestiary(false);
+    return () => { dropRequest.current++; };
+  }, [browsing, view.locationId, view.mapRevision]);
   const actor = drawing ? undefined : pending ? active : current;
   const destination = drawing ? undefined : pending?.at ?? at;
   const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid, undefined,
@@ -106,6 +122,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     : view.tokens.find(t => t.kind === 'hero' && !t.defeated) ?? view.tokens.find(t => !t.hidden && !t.defeated);
   useEffect(() => {
     close();
+    setBestiary(false);
     setFileError(false);
     choose(view.turn ?? undefined);
   }, [view.locationId]);
@@ -130,7 +147,39 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     place(dest);
     setModal(kind);
   }
-  const close = () => { setModal(undefined); setDropped(undefined); setCopy(undefined); };
+  const close = () => { setModal(undefined); setDropped(undefined); setCopy(undefined); setTemplate(undefined); };
+  function browse() {
+    if (current) choose();
+    setCatalogError('');
+    setBestiary(true);
+  }
+  function exitCatalog() {
+    setBestiary(false);
+    requestAnimationFrame(() => catalogButton.current?.focus());
+  }
+  function placeMonster(mob: MobTemplate, dest = at ?? available) {
+    if (!dest || disabled) return;
+    if (occupied.has(dest.y * cols + dest.x)) {
+      setCatalogError('Выберите свободную клетку для существа.');
+      return;
+    }
+    select(undefined);
+    place(dest);
+    setTemplate(mob);
+    setBestiary(false);
+    setModal('add');
+  }
+  async function dropMonster(id: string, dest: Cell) {
+    if (!browsing || disabled || !monsterId.safeParse(id).success) return;
+    const request = ++dropRequest.current;
+    setCatalogError('');
+    try {
+      const { mob } = await catalog.get(id);
+      if (request === dropRequest.current) placeMonster(mob, dest);
+    } catch {
+      if (request === dropRequest.current) setCatalogError('Не удалось загрузить существо. Повторите выбор.');
+    }
+  }
   function duplicate(original: Token) {
     const base = original.name.replace(/ \d+$/, '').slice(0, 28);
     let n = 2;
@@ -171,6 +220,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (browsing) {
+        if (!e.defaultPrevented && e.key === 'Escape' && !document.querySelector('dialog[open]')) exitCatalog();
+        return;
+      }
       if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
           && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || terrain.placement || fog.placement || signals.active) && !document.querySelector('dialog[open]')
           && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
@@ -203,6 +256,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       }
       if (signals.active) {
         if (e.key === 'Escape' || e.code === 'KeyR') signals.close();
+        return;
+      }
+      if (e.code === 'KeyB') {
+        e.preventDefault();
+        browse();
         return;
       }
       if (e.code === 'KeyW') {
@@ -270,10 +328,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
+      {browsing && catalogError && <small role="alert">{catalogError}</small>}
       <div className="table-area">
         <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
           <Board {...{ view, images, plan }} signals={signals.board}
-          at={destination} selected={actor?.id} select={choose} target={move} drop={drop}
+          at={destination} selected={actor?.id} select={browsing ? undefined : choose}
+          target={browsing ? dest => { place(dest); setCatalogError(''); } : move}
+          drop={browsing ? undefined : drop} dropMonster={browsing ? dropMonster : undefined}
           placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} terrainPlacement={terrain.placement} />
         </CameraStage>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
@@ -286,7 +347,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
-    {terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
+    {browsing ? <aside className="panel catalog-panel">
+      <Bestiary disabled={disabled || !available} close={exitCatalog} choose={placeMonster} />
+    </aside> : terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
@@ -300,7 +363,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         {!preparing && <TransferHero hero={active} send={send} disabled={disabled} playUrl={view.playUrl}
           online={!!view.online?.includes(active.id)} error={error} />}
       </MoveDecision> : <>
-        <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b>
+        <header className="roster-title"><h2>{ru.everyone}</h2><b>{view.tokens.length}</b>
+          <button className="catalog-open" data-testid="bestiary-open" type="button" ref={catalogButton}
+            disabled={disabled || drawing} title="Бестиарий · B" aria-keyshortcuts="B" onClick={browse}>
+            <BookOpen />Бестиарий</button>
           <Groups key={view.locationId} view={view} images={images} send={send} error={error} selected={current?.id}
             disabled={disabled || !!view.paused || !!pending} /></header>
         <div className="roster-add">
@@ -345,6 +411,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
+          {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">
             {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
@@ -365,6 +432,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
         {view.invite ? ru.stop : ru.start}</button>
       <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>Проверить связь и файлы</button>
+      <About />
     </Modal>}
     {modal === 'check' && <Modal title="Проверка перед игрой" close={close}>
       <Readiness playUrl={view.playUrl} />
@@ -376,7 +444,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       {alert}
     </Modal>}
     {(modal === 'add' || modal === 'edit') && <Modal title={modal === 'add' ? ru.newMob : ru.edit} close={close}>
-      <Editor inCombat={!!active || !!view.initiativeCall} token={copy ?? current} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
+      <Editor inCombat={!!active || !!view.initiativeCall} token={copy ?? current} template={template} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
         src={images.get((copy ?? current)?.portrait ?? '')} send={send} done={newId => { choose(newId ?? id); close(); }} />
       {alert}
     </Modal>}

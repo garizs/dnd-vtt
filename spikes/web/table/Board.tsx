@@ -49,6 +49,7 @@ type Props = {
   zoom?: boolean;
   plan?: MovePlan;
   drop?: (file: File, dest: Cell) => void;
+  dropMonster?: (id: string, dest: Cell) => void;
   placement?: AreaPlacement;
   fogPlacement?: FogPlacement;
   markPlacement?: MarkPlacement;
@@ -67,7 +68,7 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -135,12 +136,20 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     onClick={mode === 'play' ? () => {} : undefined}
     onContextMenu={e => { if (signals && !aiming) e.preventDefault(); }}
     onDragStart={cancel}
-    onDragOver={e => { if (drop) e.preventDefault(); }}
+    onDragOver={e => {
+      if (dropMonster && e.dataTransfer.types.includes('application/x-vtt-srd')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      } else if (drop) e.preventDefault();
+    }}
     onDrop={e => {
       e.preventDefault();
       const file = e.dataTransfer.files[0];
       const dest = cell(e);
-      if (!aiming && !measuring && file && dest) drop?.(file, dest);
+      if (aiming || measuring || !dest) return;
+      const monster = e.dataTransfer.getData('application/x-vtt-srd');
+      if (monster) dropMonster?.(monster, dest);
+      else if (file) drop?.(file, dest);
     }}
     onPointerDown={e => {
       if (aiming || !e.isPrimary || e.button !== 0 || (!target && !signals)) return;

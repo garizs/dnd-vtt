@@ -312,8 +312,47 @@ try {
   assert(await map.getByRole('button', { name: 'Завершить ход' }).isDisabled());
   await damage(3, '11/20');
   await hp.getByText('14', { exact: true }).waitFor();
+
+  // Cold start without tapping "Save and leave". Only changes that reached
+  // this phone are durable. The owner's credential and the turn stay outside
+  // the portable hero and a second hero on this device is untouched.
+  assert(await wizard.evaluate('navigator.serviceWorker.ready.then(() => true)'));
+  const cold = await wizard.goto(origin + '/sheet/');
+  assert(cold?.fromServiceWorker());
+  await wizard.locator('.bottomnav').getByText('Бой').tap();
+  await hp.getByText('14', { exact: true }).waitFor();
+  const localState = async () => JSON.parse(await wizard.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
+  const previous = await localState();
+  assert.equal(previous.currentId, profile.characterId);
+  const durable = previous.chars[profile.characterId];
+  assert.equal(durable.hp.current, 14);
+  assert.equal(durable.hp.temp, 0);
+  assert.deepEqual(durable.slotsUsed, [1, 1, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(durable.notes, mage.notes);
+  assert(!Object.hasOwn(durable, 'turn'));
+  const spare = Object.keys(previous.chars).find(id => id !== previous.currentId)!;
+  assert.equal(previous.chars[spare].name, reserve.name);
+  await wizard.getByRole('button', { name: 'К списку' }).tap();
+  await wizard.locator('button.card').filter({ hasText: reserve.name }).tap();
+  await wizard.locator('.topbar').getByText(reserve.name, { exact: true }).waitFor();
+  await wizard.getByRole('button', { name: 'К списку' }).tap();
+  await wizard.locator('button.card').filter({ hasText: mage.name }).tap();
+  await wizard.locator('.bottomnav').getByText('Бой').tap();
+  await hp.getByPlaceholder('Число').fill('1');
+  await hp.getByRole('button', { name: 'Лечение', exact: true }).tap();
+  await hp.getByText('15', { exact: true }).waitFor();
   await wizard.context().setOffline(false);
+  const conflict = wizard.getByTestId('sheet-resource-conflict');
+  await conflict.waitFor();
+  assert.match(await conflict.innerText(), /За столом · HP 11/);
+  assert.match(await conflict.innerText(), /В листе · HP 15/);
+  assert.equal((await localState()).chars[profile.characterId].hp.current, 15);
+  await conflict.getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
+  await conflict.waitFor({ state: 'hidden' });
   await hp.getByText('11', { exact: true }).waitFor();
+  const settled = await localState();
+  assert.equal(settled.chars[profile.characterId].hp.current, 11);
+  assert.deepEqual(settled.chars[spare], previous.chars[spare]);
   await wizard.reload();
   await wizard.getByRole('button', { name: 'Открыть стол' }).tap();
   await wizard.getByTestId('sheet-connected').waitFor();
@@ -386,7 +425,7 @@ try {
   }
   await capture(tv, 'tv-area');
 
-  // Only an explicit exit copies confirmed resources into the local character.
+  // Explicit exit keeps the same confirmed resources and stops automatic login.
   await wizard.getByTestId('sheet-disconnect').tap();
   await wizard.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await wizard.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
@@ -463,6 +502,28 @@ try {
   checkProjection(owner.received, hiddenId, profile.characterId);
   checkProjection(observer.received, hiddenId, allyId);
   checkProjection(display.received, hiddenId);
+
+  // Revoking this phone must remove the live controls without reverting to the
+  // older balances from the imported file, or keeping an invisible write lock.
+  if (!(await row.evaluate(el => el.classList.contains('chosen')))) await row.locator('.person').click();
+  await gm.getByTitle('Удалить', { exact: true }).click();
+  await gm.getByRole('dialog', { name: 'Удалить с карты?' }).getByRole('button', { name: 'Удалить' }).click();
+  await replacement.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+  const recovered = JSON.parse(await replacement.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
+  const owned = recovered.chars[imported.characterId];
+  assert.equal(recovered.currentId, imported.characterId);
+  assert.equal(owned.hp.current, 11);
+  assert.equal(owned.notes, mage.notes);
+  assert.equal(owned.slotsUsed.reduce((sum: number, n: number) => sum + n, 0), 4);
+  assert(!Object.hasOwn(owned, 'turn'));
+  const restoredHP = replacement.locator('.card').filter({ has: replacement.getByRole('heading', { name: 'Хиты', exact: true }) });
+  await restoredHP.getByPlaceholder('Число').fill('1');
+  await restoredHP.getByRole('button', { name: 'Лечение', exact: true }).tap();
+  await restoredHP.getByText('12', { exact: true }).waitFor();
+  await replacement.reload();
+  await replacement.locator('.bottomnav').getByText('Бой').tap();
+  await restoredHP.getByText('12', { exact: true }).waitFor();
+  assert.equal(await replacement.getByTestId('sheet-connected').count(), 0);
   assert.deepEqual(errors, []);
   console.log('Репетиция с двумя листами пройдена. Снимки экранов в', screenshots);
 } finally {

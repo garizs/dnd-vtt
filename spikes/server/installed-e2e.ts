@@ -1,0 +1,314 @@
+/** Real, separate sheet build. No HTTP interception, real profiles or requests to GitHub. */
+import { strict as assert } from 'node:assert';
+import { resolve } from 'node:path';
+import fastifyStatic from '@fastify/static';
+import fastifyWebsocket from '@fastify/websocket';
+import Fastify from 'fastify';
+import { chromium, type Page } from 'playwright';
+import sharp from 'sharp';
+import { cols, rows, type Command, type Response } from '../src/table/protocol.ts';
+import { tapCell } from './actions-e2e.ts';
+import { DATA, ensureDir, WEB_DIST } from './paths.ts';
+import { sheetConnectionControl, withOfflinePwa } from './pwa-fixture.ts';
+import { registerTable } from './table.ts';
+
+const dist = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../../../work/pwa-release-dist');
+const screenshots = ensureDir(resolve(DATA, 'installed-e2e'));
+const synthetic = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#344844' } });
+const portrait = 'data:image/jpeg;base64,' + (await synthetic(64, 64).jpeg().toBuffer()).toString('base64');
+// PHB 2014 pp. 29, 112–114. Human wizard 3, one first-level slot spent before play.
+const mage = {
+  v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human', portrait,
+  classes: [{ classId: 'wizard', level: 3, subclassId: 'evocation' }],
+  base: { str: 8, dex: 13, con: 14, int: 15, wis: 12, cha: 10 },
+  hp: { current: 17, temp: 2 }, slotsUsed: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+  spells: ['fire-bolt', 'burning-hands', 'magic-missile', 'shield', 'misty-step', 'shatter']
+    .map(id => ({ id, classId: 'wizard', prepared: true })),
+  notes: 'Mira-private-diary',
+};
+const reserve = { v: 1, id: 'other', name: 'Reserve-hero', created: true, raceId: 'human',
+  classes: [{ classId: 'fighter', level: 1 }], hp: { current: 9 }, notes: 'Reserve-private-diary' };
+
+async function capture(page: Page, name: string) {
+  assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
+  await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled', maskColor: '#e7dfd2',
+    mask: [page.getByTestId('sheet-address'), page.getByTestId('sheet-code')] });
+}
+
+async function prepare(page: Page) {
+  // Stand-in for an existing save on the player's device. The file chooser is
+  // used exactly once, before the HTTPS server is stopped for the entire game.
+  const picking = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /Загрузить героя/ }).tap();
+  const backup = { format: 'dnd-sheet-backup', version: 1, characters: [reserve, mage] };
+  await (await picking).setFiles({ name: 'party.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await page.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
+  await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
+  await page.locator('button.card').filter({ hasText: mage.name }).tap();
+  await page.locator('.topbar').getByText(mage.name, { exact: true }).waitFor();
+}
+
+async function board(gm: Page) {
+  const cell = 64;
+  const image = (await synthetic(cols * cell, rows * cell).png().toBuffer()).toString('base64');
+  const buffer = Buffer.from(JSON.stringify({
+    format: 0.3, image, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: cols, y: rows }, pixels_per_grid: cell },
+  }));
+  await gm.getByTestId('map-file').setInputFiles({ name: 'Карта.dd2vtt', mimeType: 'application/json', buffer });
+  await gm.getByText('Сетка из Universal VTT').waitFor();
+  await gm.getByText('Поле 16 × 9').waitFor();
+  await gm.getByTestId('calibration-save').click();
+  await gm.locator('.tile-layer img[src^="blob:"]').first().waitFor();
+}
+
+const saved = async (page: Page) => JSON.parse(await page.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
+const navigate = (page: Page, tab: string) => page.locator('.bottomnav').getByText(tab, { exact: true }).tap();
+const hp = (page: Page, value: number) => page.locator('.card').filter({ has: page.getByRole('heading',
+  { name: 'Хиты', exact: true }) }).getByText(String(value), { exact: true }).waitFor();
+const tile = (page: Page) => page.getByTestId('table-map').locator('.tile-layer img[src^="blob:"]').first();
+
+await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url }) => {
+  const app = Fastify();
+  await app.register(fastifyStatic, { root: WEB_DIST });
+  await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });
+  const control = sheetConnectionControl(app);
+  const errors: Error[] = [];
+  const sent: Command[] = [];
+  const received: Response[] = [];
+  const requests: { url: string; headers: Record<string, string>; body: string | null }[] = [];
+  const sockets: string[] = [];
+  function observe(page: Page) {
+    page.on('pageerror', e => errors.push(e));
+    page.on('request', req => requests.push({ url: req.url(), headers: req.headers(), body: req.postData() }));
+    page.on('websocket', socket => {
+      sockets.push(socket.url());
+      socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString())));
+      socket.on('framereceived', ({ payload }) => received.push(JSON.parse(payload.toString())));
+    });
+  }
+  const tiles: { path: string; method: string; status: number; auth?: string; requested?: string;
+    allowed: unknown; headers: unknown; cookie?: string; referrer?: string }[] = [];
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.headers.origin === origin && req.url.startsWith('/api/table/tiles/')) {
+      tiles.push({ path: req.url, method: req.method, status: reply.statusCode, auth: req.headers.authorization,
+        requested: req.headers['access-control-request-headers'], allowed: reply.getHeader('access-control-allow-origin'),
+        headers: reply.getHeader('access-control-allow-headers'), cookie: req.headers.cookie, referrer: req.headers.referer });
+    }
+  });
+  const master = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-proxy-server'] });
+  try {
+    const key = registerTable(app, ':memory:', () => table);
+    const table = await app.listen({ host: address, port: 0 });
+    const gm = await master.newPage({ viewport: { width: 1366, height: 768 } });
+    gm.setDefaultTimeout(10_000);
+    gm.on('pageerror', e => errors.push(e));
+    await gm.goto(table + '/gm#' + key);
+    const opened = gm.context().waitForEvent('page', { timeout: 10_000 });
+    await gm.getByTestId('broadcast-open').click();
+    const tv = await opened;
+    const code = await tv.locator('.invitation strong').innerText();
+    assert.match(code, /^\d{4}$/);
+    await board(gm);
+    observe(warm);
+    await prepare(warm);
+    const initial = await saved(warm);
+    const id: string = initial.currentId;
+    const spare = Object.keys(initial.chars).find(other => other !== id)!;
+    assert.equal(initial.chars[id].notes, mage.notes);
+    assert.equal(initial.chars[spare].name, reserve.name);
+    async function checkSave(page: Page, current: number) {
+      assert.equal(page.url(), url);
+      const state = await saved(page);
+      assert.equal(state.currentId, id);
+      assert.deepEqual(state.chars[spare], initial.chars[spare]);
+      const hero = state.chars[id];
+      assert.equal(hero.id, id);
+      assert.equal(hero.hp.current, current);
+      assert.equal(hero.hp.temp, 0);
+      assert.deepEqual(hero.slotsUsed, [1, 1, 0, 0, 0, 0, 0, 0, 0]);
+      assert.equal(hero.notes, mage.notes);
+      assert(!Object.hasOwn(hero, 'turn'));
+    }
+
+    const page = await cold('denied', observe);
+    await navigate(page, 'Бой');
+    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+    await page.getByTestId('sheet-address').fill(new URL(table).host);
+    await page.getByTestId('sheet-code').fill(code);
+    const denied = page.waitForEvent('websocket').then(socket => socket.waitForEvent('socketerror'));
+    const join = page.getByTestId('sheet-join');
+    await join.tap();
+    await denied;
+    const refused = page.locator('.session-card [role=alert]').filter({ hasText: /локальной сети/ });
+    await refused.waitFor();
+    await join.filter({ hasText: 'Повторить подключение' }).waitFor();
+    assert(await join.isEnabled());
+    assert(await page.getByTestId('sheet-address').isEditable());
+    // Wait for the app's own scroll. The reaction tray covers the bottom edge.
+    await page.waitForFunction(el => {
+      const { left, width, top, bottom } = el.getBoundingClientRect();
+      return [top + 2, bottom - 2].every(y => el.contains(el.ownerDocument.elementFromPoint(left + width / 2, y)));
+    }, await refused.elementHandle());
+    await capture(page, 'denied-360');
+    assert.equal(control.count(), 0);
+    assert.equal(sent.length, 0);
+    await permission('granted');
+    await join.tap();
+    await page.getByTestId('sheet-connected').waitFor();
+    await refused.waitFor({ state: 'hidden' });
+    const profile = sent.find(c => c.type === 'join')?.profile;
+    assert.equal(profile?.characterId, id);
+    assert.deepEqual(profile?.hp, { current: 17, temp: 2, max: 20 });
+    assert.equal(profile?.spells.find(s => s.id === 'burning-hands')?.save?.dc, 13);
+    assert.equal(control.count(), 1);
+    await tv.getByTitle('Мира · C5').waitFor();
+    await tile(page).waitFor();
+    assert(await tile(page).evaluate(async img => {
+      const tile = img as { decode(): Promise<void>; naturalWidth: number };
+      await tile.decode();
+      return tile.naturalWidth > 1;
+    }));
+    const seat = received.filter(f => f.type === 'ack').find(f => f.key)?.key;
+    assert(seat && seat !== key);
+    const match = tiles.find(t => t.method === 'GET' && t.status === 200);
+    assert(match && match.auth === 'Bearer ' + seat && match.allowed === origin);
+    assert(tiles.some(t => t.method === 'OPTIONS' && t.path === match.path && t.status === 204 && !t.auth &&
+      t.requested === 'authorization' && t.allowed === origin && t.headers === 'Authorization'));
+
+    const row = gm.locator('.list .row').filter({ hasText: mage.name });
+    const slots = row.getByTestId('slots-button');
+    await slots.filter({ hasText: '5/6' }).waitFor();
+    await navigate(page, 'Магия');
+    await row.locator('.person').click();
+    await gm.getByText('Передать ход', { exact: true }).click();
+    await page.getByTestId('sheet-enter').waitFor();
+    await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
+    await capture(page, 'invitation-360');
+    await page.getByTestId('sheet-enter').tap();
+    const map = page.getByTestId('table-map');
+    await map.getByText('Ваш ход').waitFor();
+    await map.getByRole('button', { name: 'Вся карта' }).tap();
+    await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
+    await tapCell(page, 3, 4);
+    await map.getByText('Останется 25 фт').waitFor();
+    await capture(page, 'move-360');
+    await map.getByText('Переместить · D5').tap();
+    await tv.getByTitle('Мира · D5').waitFor();
+    await map.getByText('25 / 30 фт').waitFor();
+    await page.locator('.session-turn').getByText('Бонус', { exact: true }).tap();
+    await gm.getByTestId('action-restoreBonus').waitFor();
+    await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+    await page.getByPlaceholder('2к6 + 3').fill('2к6+3');
+    await page.getByRole('button', { name: 'Бросить', exact: true }).tap();
+    await page.getByTestId('sheet-roll-public').tap();
+    const total = await page.locator('.roll .total:not(.counting)').innerText();
+    const latest = () => received.filter(f => f.type === 'view').at(-1)?.view;
+    const roll = latest()?.rolls?.[0];
+    assert(roll?.kind === 'digital' && roll.authorId === latest()?.self);
+    assert.equal(roll.total, Number(total));
+    assert.equal(roll.total, Number(await tv.getByTestId('dice-display').locator('.dice-value').innerText()));
+    await page.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+    await page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
+
+    // PHB 2014 p. 257. Upcast on a visible target using the sheet's own action panel.
+    await page.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+    await page.locator('[data-spell=magic-missile]').tap();
+    await page.getByRole('dialog').getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
+    await page.getByTestId('spell-map').getByRole('button', { name: /Волк/ }).tap();
+    await capture(page, 'spell-360');
+    await page.getByTestId('sheet-cast').tap();
+    await slots.filter({ hasText: '4/6' }).waitFor();
+    await gm.getByTestId('action-restoreAction').waitFor();
+    await gm.getByTestId('gm-casts').click();
+    const cast = gm.getByRole('dialog', { name: 'Волшебная стрела' });
+    await cast.getByText('Волк · M6').waitFor();
+    await cast.getByRole('button', { name: 'Принято' }).click();
+    async function damage(amount: number, expected: string) {
+      const health = row.getByTestId('health-button');
+      await health.click();
+      await gm.getByTestId('health-amount').fill(String(amount));
+      await gm.getByTestId('health-apply').click();
+      await health.filter({ hasText: expected }).waitFor();
+    }
+    await damage(5, '14/20');
+    await hp(page, 14);
+    await checkSave(page, 14);
+
+    // The table stays up, but cannot refresh the local checkpoint at startup.
+    control.disconnect();
+    await page.getByText('Нет связи. Подтверждённые данные доступны для чтения.').waitFor();
+    assert(await map.getByRole('button', { name: 'Завершить ход' }).isDisabled());
+    await damage(3, '11/20');
+    const reopened = await cold('granted', observe);
+    await navigate(reopened, 'Бой');
+    await hp(reopened, 14);
+    await checkSave(reopened, 14);
+    control.resume();
+    await reopened.getByTestId('sheet-connected').waitFor();
+    await tile(reopened).waitFor();
+    await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
+    await reopened.getByTestId('table-map').getByText('25 / 30 фт').waitFor();
+    await hp(reopened, 11);
+    await checkSave(reopened, 11);
+    for (const label of ['Действие ✓', 'Бонус ✓']) {
+      assert(await reopened.locator('.session-turn').getByText(label, { exact: true }).isDisabled());
+    }
+    await capture(reopened, 'resumed-360');
+    // A seat belongs to one local character. The other save must not inherit
+    // the invitation, map, online resources or ability to act on this turn.
+    async function select(name: string) {
+      await reopened.getByRole('button', { name: 'К списку' }).tap();
+      await reopened.locator('button.card').filter({ hasText: name }).tap();
+      await reopened.locator('.topbar').getByText(name, { exact: true }).waitFor();
+      await navigate(reopened, 'Бой');
+    }
+    await select(reserve.name);
+    await reopened.getByText('Это место связано с другим героем').waitFor();
+    await hp(reopened, 9);
+    assert.equal(await reopened.getByTestId('sheet-enter').count(), 0);
+    assert.equal(await reopened.getByTestId('table-map').count(), 0);
+    assert.equal(await reopened.locator('.session-turn').count(), 0);
+    await select(mage.name);
+    await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
+    await checkSave(reopened, 11);
+    await reopened.getByTestId('sheet-disconnect').tap();
+    await reopened.getByRole('button', { name: 'Сохранить и выйти' }).tap();
+    await reopened.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+    const attempts = sockets.length;
+    const left = await cold('granted', observe);
+    await navigate(left, 'Бой');
+    await hp(left, 11);
+    await checkSave(left, 11);
+    await navigate(left, 'Магия');
+    await left.locator('.slots .slot.used').nth(1).waitFor();
+    assert.equal(await left.locator('.slots .slot.used').count(), 2);
+    await capture(left, 'offline-360');
+    assert.equal(sockets.length, attempts, 'Automatic connection after explicit exit');
+    assert.equal(control.count(), 0);
+    assert(sockets.every(path => path === table.replace(/^http/, 'ws') + '/api/table'));
+    assert(tiles.every(t => !t.cookie && !t.referrer && !t.path.includes('?') && !t.path.includes(seat)));
+    for (const req of requests) {
+      if (!/^https?:/.test(req.url)) continue;
+      assert(!req.body && !req.url.includes(seat));
+      if (req.url.startsWith(url)) assert(!req.headers.authorization);
+      else assert(req.url.startsWith(table + '/api/table/tiles/'), 'Unexpected request outside the sheet');
+    }
+    const wire = JSON.stringify([requests, sent, received]);
+    for (const privateData of [mage.notes, reserve.name, spare, reserve.notes, key, 'Вожак']) {
+      assert(!wire.includes(privateData), 'Private data leaked');
+    }
+    assert(received.some(r => r.type === 'image' && r.data === portrait));
+    assert(!received.some(r => r.type === 'reject'));
+    assert(received.filter(r => r.type === 'view').every(r => r.view.sheet?.characterId === id &&
+      r.view.self && r.view.self === latest()?.self));
+    assert(!JSON.stringify((await saved(left)).chars).includes(seat));
+    assert(sent.some(c => c.type === 'login' && c.key === seat));
+    assert.deepEqual(sent.filter(c => c.type !== 'login').map(c => c.type), ['join', 'move', 'action', 'roll', 'cast']);
+    assert.deepEqual(errors, []);
+    console.log('OK installed sheet · HTTPS cold starts, LAN denial/grant, WS + CORS tiles, turn, roll, spell, reconnect, hero switch and offline saves.');
+  } finally {
+    await master.close();
+    await app.close();
+  }
+});

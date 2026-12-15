@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Camera, Check, Minus, Plus } from 'lucide-react';
 import { colors, coord, defaultReach, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '../../src/table/protocol.ts';
 import type { LibraryInput, LibraryItem } from '../../src/table/library.ts';
+import { creature, type Creature, type MobTemplate } from '../../src/table/bestiary.ts';
 import { healthLimit } from '../../src/table/health.ts';
 import { mode, type Send } from './connection.ts';
-import { Library } from './Library.tsx';
+import { CreatureFields } from './CreatureFields.tsx';
+import { Library, type LibraryOrigin } from './Library.tsx';
 import { Modal } from './Modal.tsx';
 import { ru } from './ru.ts';
 
@@ -54,8 +56,13 @@ export function MapEditor({ img, send, close, preparing }: { img: HTMLImageEleme
   </Modal>;
 }
 
+function personalTemplate(mob?: MobTemplate): mob is MobTemplate & LibraryOrigin {
+  return !!mob && 'id' in mob && 'updatedAt' in mob && 'usedAt' in mob;
+}
+
 type Props = {
   token?: Token;
+  template?: MobTemplate;
   inCombat?: boolean;
   lockSpeed?: boolean;
   dropped?: { img: HTMLImageElement; name: string };
@@ -67,19 +74,24 @@ type Props = {
   disabled: boolean;
   done: (id?: string) => void;
 };
-export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, src, send, disabled, done }: Props) {
+export function Editor({ token, template, inCombat, lockSpeed, dropped, at, heroAt, code, src, send, disabled, done }: Props) {
   const mob = !!at || token?.kind === 'mob';
   const placement = at ?? heroAt;
-  const [name, setName] = useState(dropped?.name ?? token?.name ?? '');
-  const [color, setColor] = useState<Look['color']>(token?.color ?? colors[mob ? 4 : 0]);
+  const initial = at ? template : undefined;
+  const [origin, setOrigin] = useState<LibraryOrigin | undefined>(personalTemplate(initial) ? initial : undefined);
+  const [name, setName] = useState(initial?.name ?? dropped?.name ?? token?.name ?? '');
+  const [color, setColor] = useState<Look['color']>(initial?.color ?? token?.color ?? colors[mob ? 4 : 0]);
   const [img, setImg] = useState<HTMLImageElement | undefined>(dropped?.img);
   // Undefined inherits the live portrait. Null explicitly removes it on edit.
-  const [portrait, setPortrait] = useState<string | null>();
+  const [portrait, setPortrait] = useState<string | null | undefined>(initial?.image);
   const current = portrait === undefined ? src : portrait;
-  const [speed, setSpeed] = useState(String(token?.movement?.speed ?? (mob ? exampleSpeed : '')));
-  const [reach, setReach] = useState(String(token?.reach ?? defaultReach));
-  const [ac, setAC] = useState(String(token?.stats?.ac ?? ''));
-  const [note, setNote] = useState(token?.stats?.note ?? '');
+  const [speed, setSpeed] = useState(String(initial?.speed ?? token?.movement?.speed ?? (mob ? exampleSpeed : '')));
+  const [reach, setReach] = useState(String(initial?.reach ?? token?.reach ?? defaultReach));
+  const [ac, setAC] = useState(String((initial ?? token?.stats)?.ac ?? ''));
+  const [note, setNote] = useState((initial ?? token?.stats)?.note ?? '');
+  const [traits, setTraits] = useState<Creature | undefined>((initial ?? token?.stats)?.creature);
+  const checked = traits && creature.safeParse(traits);
+  const invalid = checked?.success === false;
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -88,7 +100,7 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
   const [count, setCount] = useState('1');
   // A copied mob starts fresh. Editing appearance must never overwrite combat HP.
   const hpId = useId();
-  const [hp, setHP] = useState(String(token?.health?.max || ''));
+  const [hp, setHP] = useState(String((initial ? initial.hp : token?.health?.max) || ''));
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef({ x: 0, y: 0 });
   useEffect(() => {
@@ -115,6 +127,7 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     if (canSaveMob) entries.push({
       kind: 'mob', name, image, color, note, speed: Number(speed), reach: Number(reach),
       ac: ac === '' ? null : Number(ac), hp: hp === '' ? null : Number(hp),
+      creature: checked?.data,
     });
     if (image) entries.push({ kind: 'portrait', name, image, note: '' });
     return entries;
@@ -125,17 +138,22 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     setImg(undefined);
     setPortrait(item.image);
     if (item.kind === 'mob' && mob) {
+      setOrigin(item);
       setName(item.name);
       setColor(item.color);
       setSpeed(String(item.speed));
       setReach(String(item.reach));
       setAC(String(item.ac ?? ''));
       setNote(item.note);
-      if (at) setHP(String(item.hp ?? ''));
+      setTraits(item.creature);
+      // Also retain the template HP when editing a placed token. This draft
+      // value is only submitted on placement or library save, never on edit.
+      setHP(String(item.hp ?? ''));
     }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (invalid) return;
     const data = new FormData(event.currentTarget);
     const look = {
       name: name.trim(), color, speed: lockSpeed ? token!.movement!.speed : Number(data.get('speed')),
@@ -145,6 +163,7 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     const stats = mob ? {
       ac: data.get('ac') ? Number(data.get('ac')) : null,
       note: String(data.get('note') ?? ''),
+      creature: checked?.data,
     } : undefined;
     if (token && !at) send({ type: 'edit', id: token.id, ...look, stats }, done);
     else if (at && stats) send({ type: 'add', ...look, ...stats, hp: hp === '' ? null : Number(hp),
@@ -155,8 +174,8 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
   return <form className="editor" onSubmit={submit}>
     {code !== undefined && <label>{ru.code}<input defaultValue={code} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required name="code" placeholder="0000" /></label>}
     {mode === 'gm' && <Library kind={mob ? 'mob' : 'portrait'} editing={!!token && !at}
-      disabled={disabled || loading} choose={apply}
-      drafts={canSaveMob || img || current ? drafts : undefined} />}
+      disabled={disabled || loading} choose={apply} origin={origin} updated={setOrigin}
+      drafts={!invalid && (canSaveMob || img || current) ? drafts : undefined} />}
     <div className="portraitRow">
       <div className="avatar crop" style={{ borderColor: color, color }}>
         {img ? <canvas ref={canvas} width="256" height="256"
@@ -218,12 +237,13 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
       </div>
       <label>{ru.note}<textarea name="note" maxLength={400} rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>
       </details>
+      <CreatureFields value={traits} onChange={setTraits} issues={checked?.error?.issues} />
       {at && !inCombat && <label className="check"><input type="checkbox" checked={start}
         onChange={e => setStart(e.target.checked)} />{ru.ambushStart}</label>}
       {at && (start ? <small>{ru.firstTurn}</small> :
         <label className="check"><input type="checkbox" name="secret" defaultChecked />{ru.ambush}</label>)}
     </>}
-    <button className="primary wide" disabled={!name.trim() || disabled || loading}>
+    <button className="primary wide" disabled={!name.trim() || disabled || loading || invalid}>
       {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}
     </button>
   </form>;

@@ -11,12 +11,15 @@ import './library.css';
 const library = libraryClient(libraryFetch);
 const sections = { mob: 'Существа', portrait: 'Портреты', handout: 'Раздатки' };
 const labels = { mob: 'Существо', portrait: 'Портрет', handout: 'Раздатка' };
+export type LibraryOrigin = Pick<LibrarySummary, 'id' | 'name' | 'updatedAt' | 'usedAt'>;
 type Props = {
   kind: LibraryKind;
   editing?: boolean;
   disabled: boolean;
   drafts?: () => LibraryInput[];
   choose: (item: LibraryItem) => void;
+  origin?: LibraryOrigin;
+  updated?: (entry: LibraryOrigin) => void;
 };
 
 function message(error: unknown) {
@@ -24,7 +27,7 @@ function message(error: unknown) {
 }
 
 // Keep private titles and notes out of the outer form and its submit event.
-export function Library({ kind, editing, disabled, drafts, choose }: Props) {
+export function Library({ kind, editing, disabled, drafts, choose, origin, updated }: Props) {
   const [open, setOpen] = useState<'browse' | LibraryInput[]>();
   const [saved, setSaved] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -49,7 +52,8 @@ export function Library({ kind, editing, disabled, drafts, choose }: Props) {
     </button>
     {open && createPortal(open === 'browse'
       ? <Picker {...{ kind, editing, disabled, choose, close }} />
-      : <Save drafts={open} disabled={disabled} close={close} saved={() => { setSaved(true); close(); }} />,
+      : <Save drafts={open} disabled={disabled} origin={origin} updated={updated}
+          close={close} saved={() => { setSaved(true); close(); }} />,
     document.body)}
   </div>;
 }
@@ -70,25 +74,33 @@ function Preview({ entry }: { entry: LibraryInput | LibrarySummary }) {
   </>;
 }
 
-function Save({ drafts, disabled, close, saved }: {
+function Save({ drafts, disabled, close, saved, origin, updated }: Pick<Props, 'origin' | 'updated'> & {
   drafts: LibraryInput[]; disabled: boolean; close: () => void; saved: () => void;
 }) {
   const [draft, setDraft] = useState(drafts[0]!);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  async function add() {
+  async function save(replace = false) {
     if (!draft.name.trim() || busy || disabled) return;
     setError('');
     setBusy(true);
-    try { await library.create(draft); saved(); }
-    catch (err) { setError(message(err)); }
+    try {
+      // Only an explicit click replaces a previously selected personal
+      // template. Use its original revision so another GM tab wins a race.
+      if (replace && origin && draft.kind === 'mob') {
+        const { id, updatedAt, usedAt } = origin;
+        const result = await library.update({ ...draft, id, updatedAt, usedAt });
+        updated?.(result);
+      } else await library.create(draft);
+      saved();
+    } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
   return <Modal title="Сохранить в библиотеку" close={() => { if (!busy) close(); }}>
     <form className="library-panel" data-testid="library-form" onSubmit={event => {
       event.stopPropagation();
       event.preventDefault();
-      void add();
+      void save();
     }}>
       {drafts.length > 1 && <div className="library-switch">
         {drafts.map(item => <button key={item.kind} type="button" disabled={busy} aria-pressed={draft.kind === item.kind}
@@ -108,6 +120,10 @@ function Save({ drafts, disabled, close, saved }: {
       <button className="primary" type="submit" data-testid="library-create" disabled={disabled || busy || !draft.name.trim()}>
         <BookmarkPlus />{busy ? 'Сохраняем…' : 'Добавить в библиотеку'}
       </button>
+      {origin && draft.kind === 'mob' && <button type="button" data-testid="library-update"
+        disabled={disabled || busy || !draft.name.trim()} onClick={() => void save(true)}>
+        Обновить шаблон «{origin.name}»
+      </button>}
     </form>
   </Modal>;
 }
