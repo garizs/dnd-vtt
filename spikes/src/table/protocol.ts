@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
+import { rollCommand, type Roll } from './dice.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
@@ -52,6 +53,7 @@ const location = z.object({ name: z.string().trim().min(1).max(48), music: youtu
 export type LocationInfo = z.infer<typeof location> & { id: string };
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
 export const command = z.discriminatedUnion('type', [
+  rollCommand,
   sceneForm.extend({ type: z.literal('createScene') }),
   sceneForm.extend({ type: z.literal('updateScene'), id }),
   z.object({ type: z.literal('selectScene'), id }),
@@ -112,6 +114,7 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  rolls?: Roll[];
   area?: Area;
   areaRevision?: number;
   locationId?: string;

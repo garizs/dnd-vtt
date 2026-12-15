@@ -6,6 +6,7 @@ import {
   advanceInitiative, editInitiative, startInitiative,
 } from '../src/table/initiative.ts';
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
+import { addRoll, visibleRolls } from './dice.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
@@ -41,6 +42,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   return {
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: scene.map, locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    rolls: visibleRolls(campaign.rolls, seat),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
     areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
@@ -199,15 +201,20 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (!seat || seat.role === 'display') return reject('access');
       if (seat.role === 'play') {
         if (campaign.curtain) return reject('paused');
-        if ((cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
-            && cmd.type !== 'action' && cmd.type !== 'cancelMove')
-            || cmd.id !== seat.id) return reject('access');
+        if (cmd.type !== 'roll') {
+          if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
+              && cmd.type !== 'action' && cmd.type !== 'cancelMove') return reject('access');
+          if (cmd.id !== seat.id) return reject('access');
+        }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
       }
       if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
-      if (cmd.type === 'area') {
+      if (cmd.type === 'roll') {
+        const reason = addRoll(draft, seat, cmd);
+        if (reason) return reject(reason);
+      } else if (cmd.type === 'area') {
         if (!cmd.context) return reject('sceneChanged');
         if (cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
         next.area = cmd.area ?? undefined;

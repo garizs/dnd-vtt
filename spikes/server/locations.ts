@@ -18,6 +18,7 @@ type Board = {
   revision: number;
 };
 type Room = {
+  rolls?: View['rolls'];
   edition: '2014';
   owners: Record<string, string>;
   open: boolean;
