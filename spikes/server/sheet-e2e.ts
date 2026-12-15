@@ -1,4 +1,4 @@
-/** Run after building the table and /sheet/. Four isolated Chromium clients, no saved party. */
+/** Run after building the table and /sheet/. Isolated Chromium clients, no saved party. */
 import { strict as assert } from 'node:assert';
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -411,6 +411,35 @@ try {
   await wizard.getByRole('button', { name: 'К списку' }).tap();
   assert.equal(await wizard.locator('button.card').filter({ hasText: mage.name }).count(), 2);
 
+  // The file predates a reaction and another spell. Only the new local identity is adopted.
+  const replacement = await phone(360, 800);
+  const transfer = observe(replacement);
+  await replacement.goto(origin + '/sheet/?code=' + code);
+  await loadHero(replacement, saved, mage.name);
+  await replacement.getByTestId('sheet-recover').tap();
+  const pin = await replacement.getByTestId('sheet-pin').innerText();
+  assert.match(pin, /^\d{6}$/);
+  const imported = transfer.sent.find(c => c.type === 'recover')?.profile;
+  assert(imported && imported.characterId !== profile.characterId);
+  const prior = views(owner.received).at(-1)!;
+  if (!(await row.evaluate(el => el.classList.contains('chosen')))) await row.locator('.person').click();
+  await gm.getByTitle('Передать героя на другой телефон').click();
+  await gm.getByLabel('Код с нового телефона').fill(pin);
+  await gm.getByRole('button', { name: 'Передать героя', exact: true }).click();
+  await replacement.getByTestId('sheet-connected').waitFor();
+  await replacement.locator('.session-turn').getByText('Действие ✓').waitFor();
+  const received = views(transfer.received).at(-1)!;
+  assert.equal(received.self, prior.self);
+  assert.equal(received.turn, prior.turn);
+  assert.deepEqual(received.tokens.find(t => t.id === received.self), prior.tokens.find(t => t.id === prior.self));
+  assert(!JSON.stringify(transfer).includes(mage.notes));
+  checkProjection(transfer.received, hiddenId, imported.characterId);
+  await capture(replacement, 'transfer-360');
+  await replacement.reload();
+  await replacement.locator('.bottomnav').getByText('Бой').tap();
+  await replacement.getByTestId('sheet-connected').waitFor();
+  assert.equal(transfer.sent.filter(c => c.type === 'join').length, 0);
+
   const seat = owner.received.find(f => f.type === 'ack' && f.key);
   assert(seat?.type === 'ack' && seat.key);
   assert(!file.includes(seat.key));
@@ -421,7 +450,7 @@ try {
     assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative]);
   }
   for (const traffic of [master, observer]) assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative, secret]);
-  const privateFields = [seat.key, profile.characterId, 'Волшебная стрела', 'Дребезги',
+  const privateFields = [seat.key, profile.characterId, imported.characterId, 'Волшебная стрела', 'Дребезги',
     ...owner.sent.filter(f => f.type === 'cast').map(f => f.operation)];
   for (const traffic of [observer, display]) {
     const wire = JSON.stringify(traffic.received);

@@ -4,7 +4,8 @@ import { useStore, useCurrent, installTableSession } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
 import { projectResources } from '@sheet/table/resources';
-import { heroProfile } from '../src/table/profile.ts';
+import { heroProfile, type HeroProfile } from '../src/table/profile.ts';
+import { buildTag } from '../src/table/reconcile.ts';
 import { actionsOf } from '../src/table/actions.ts';
 import { colors, type View } from '../src/table/protocol.ts';
 import { useTable, type Send } from '../web/table/connection.ts';
@@ -28,6 +29,7 @@ function remember(id: string) {
 type Session = {
   view?: View; send: Send; images: Map<string, string>; disabled: boolean;
   error: string; ready: boolean; bound: boolean; active: boolean; busy: boolean;
+  pin?: string; proposed?: HeroProfile;
   connect: () => void; leave: (save: boolean) => void;
 };
 const Context = createContext<Session | null>(null);
@@ -45,10 +47,10 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
 }
 
 function Join({ c, sheet }: TableCombatProps) {
-  const { active, connect, ready, busy, error, send, view, leave } = useSession();
+  const { active, connect, ready, busy, error, send, view, leave, pin } = useSession();
   const [code, setCode] = useState(invite);
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
-  const [submit, setSubmit] = useState(false);
+  const [submit, setSubmit] = useState<'join' | 'recover'>();
   const derived = useMemo(() => {
     try {
       const profile = heroProfile.safeParse(deriveProfile(c, sheet));
@@ -59,7 +61,8 @@ function Join({ c, sheet }: TableCombatProps) {
   const { profile } = derived;
   useEffect(() => {
     if (!submit || !ready || !profile || view || busy) return;
-    setSubmit(false);
+    setSubmit(undefined);
+    if (submit === 'recover') return send({ type: 'recover', profile });
     send({
       type: 'join', code, name: profile.name, speed: profile.speed, profile, color,
       portrait: c.portrait && /^data:image\/jpeg;base64,\/9j\//.test(c.portrait) && c.portrait.length <= 160000
@@ -75,6 +78,13 @@ function Join({ c, sheet }: TableCombatProps) {
     <b>Это место связано с другим героем</b>
     <p>Выберите в списке героя, с которым подключались к этому столу.</p>
     <button onClick={() => leave(false)}>Отключиться</button>
+  </div>;
+  if (active && pin) return <div className="session-card" role="status">
+    <b>Покажите код мастеру</b>
+    <div className="session-pin" data-testid="sheet-pin">{pin}</div>
+    <p>Мастер выберет «{c.name}» и введёт код в течение двух минут. Вы продолжите с того же хода. На прежнем телефоне игра отключится.</p>
+    <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>Получить новый код</button>
+    <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>Отмена</button>
   </div>;
   return <details className="session-card" open={!!invite || active || undefined}>
     <summary>Подключиться к столу</summary>
@@ -92,18 +102,21 @@ function Join({ c, sheet }: TableCombatProps) {
       <input type="text" inputMode="numeric" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
-    <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || submit}
-      onClick={() => { setSubmit(true); connect(); }}>{submit ? 'Подключаемся…' : 'Подключиться'}</button>
-    {active && !ready && <button onClick={() => { setSubmit(false); leave(false); }}>Отмена</button>}
+    <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || !!submit}
+      onClick={() => { setSubmit('join'); connect(); }}>{submit ? 'Подключаемся…' : 'Подключиться'}</button>
+    <button data-testid="sheet-recover" disabled={!profile || busy || !!submit}
+      onClick={() => { setSubmit('recover'); connect(); }}>Продолжить с другого телефона</button>
+    {active && !ready && <button onClick={() => { setSubmit(undefined); leave(false); }}>Отмена</button>}
     {(derived.problem || error) && <p role="alert">{derived.problem || error}</p>}
   </details>;
 }
 
 function Combat(props: TableCombatProps) {
   const session = useSession();
-  const { view, bound, error, disabled, leave } = session;
+  const { view, bound, error, disabled, leave, proposed, send, busy, ready } = session;
   const [confirm, setConfirm] = useState(false);
   if (!bound || !view) return <Join {...props} />;
+  const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? 'За столом'}</b>
       <button className="small" data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>Отключиться</button>
@@ -115,6 +128,17 @@ function Combat(props: TableCombatProps) {
       <button onClick={() => setConfirm(false)}>Отмена</button>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {proposed && view.sheet && me?.slots && <div className="session-conflict" data-testid="sheet-conflict">
+      <b>На телефоне другая версия героя</b>
+      <p>За столом · {view.sheet.level} ур. · HP {me.health?.current}/{me.health?.max}<br />
+        В листе · {proposed.level} ур. · HP {proposed.hp.current}/{proposed.hp.max}</p>
+      <p>После боя можно обновить параметры и способности. Текущие HP и потраченные ресурсы останутся со стола.</p>
+      <button className="primary" disabled={!!view.initiative || !ready || busy}
+        onClick={() => send({ type: 'updateProfile', id: me.id, revision: view.sheet!.revision,
+          slotRevision: me.slots!.revision, healthRevision: me.healthRevision ?? 0, profile: proposed })}>
+        Обновить параметры за столом
+      </button>
+    </div>}
     {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
   </section>;
 }
@@ -153,7 +177,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [resume, setResume] = useState(remembered);
   const [active, enable] = useState(!!resume);
   const [seat, setSeat] = useState(resume);
-  const { view, send, images, busy, error, status } = useTable(active, seat);
+  const { view, send, images, busy, error, status, pin } = useTable(active, seat);
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
   const confirmed = view?.sheet ? view : last;
@@ -173,6 +197,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       remember('');
     }
   }, [view, status, resume, active]);
+  const build = useMemo(() => {
+    if (!local || !active) return;
+    try {
+      const profile = heroProfile.parse(deriveProfile(local));
+      return { profile, tag: buildTag(profile) };
+    } catch { return; }
+  }, [local, active]);
+  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag ? build.profile : undefined;
   const projection = useMemo(() => {
     if (local && confirmed?.sheet && confirmed.self && me) {
       try {
@@ -183,8 +215,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     return {};
   }, [local, confirmed, me]);
-  const disabled = !ready || busy || !view?.sheet || !!projection.conflict;
-  const warning = projection.conflict ?? (view?.fogged ? 'Миниатюра в тумане. Мастер откроет вашу позицию на карте.' :
+  const disabled = !ready || busy || !view?.sheet || !!projection.conflict || !!proposed || !build;
+  const warning = (proposed && error) || projection.conflict || (bound && !build ? 'Проверьте параметры героя в автономном листе.' :
+    view?.fogged ? 'Миниатюра в тумане. Мастер откроет вашу позицию на карте.' :
     view?.paused ? 'Мастер приостановил показ стола.' :
     active && status === 'offline' ? 'Нет связи. Подтверждённые данные доступны для чтения.' : error);
   const { current } = projection;
@@ -213,7 +246,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setLast(undefined);
     setResume('');
   }
-  return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send,
+  return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send, pin, proposed,
     connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
     {active && hero && selected?.id === hero && <Rolls key={hero} />}
     {active && hero && selected?.id === hero && <Abilities key={'acts-' + hero} />}

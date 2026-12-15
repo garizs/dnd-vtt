@@ -15,6 +15,8 @@ import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
 import { applyAct } from '../src/table/abilities.ts';
+import { buildTag, sameBuild, updateBuild } from '../src/table/reconcile.ts';
+import type { HeroProfile } from '../src/table/profile.ts';
 import { fillFog, revealedCells, validateFog, visibleCell } from '../src/table/fog.ts';
 import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
@@ -57,6 +59,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const own = seat.role === 'play' && binding ? scene.tokens.find(t => t.id === seat.id) : undefined;
   return {
     sheet: binding ? {
+      build: binding.build ?? buildTag(binding.profile), level: binding.profile.level,
       characterId: binding.profile.characterId, revision: binding.revision, operation: binding.operation,
       pact: binding.profile.pact, resources: binding.profile.resources, concentration: binding.profile.concentration,
       deathSaves: own?.health?.current === 0 ? binding.profile.deathSaves : undefined,
@@ -117,7 +120,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   const attempts = new Map<string, { since: number; count: number }>();
   // A guest can volunteer its own socket. Only the GM can assign a hero to it.
   // No room code, roster or personal data is disclosed to this guest.
-  const recoveries = new Map<WebSocket, { pin: string; expires: number }>();
+  const recoveries = new Map<WebSocket, { pin: string; expires: number; profile?: HeroProfile }>();
 
   function recoveryTarget(pin: string) {
     for (const [socket, ticket] of recoveries) {
@@ -190,7 +193,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       }
       let pin: string;
       do { pin = String(randomInt(1_000_000)).padStart(6, '0'); } while (recoveryTarget(pin));
-      recoveries.set(socket, { pin, expires: Date.now() + recoveryLifetime });
+      recoveries.set(socket, { pin, expires: Date.now() + recoveryLifetime, profile: cmd.profile });
       return send(socket, { type: 'ack', pin });
     }
     const scene = currentScene(campaign, seat?.role === 'gm');
@@ -250,7 +253,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           profile.deathSaves ??= { ok: 0, fail: 0 };
           profile.concentration = null;
         } else delete profile.deathSaves;
-        draft.sheets[id] = { profile, revision: 0 };
+        draft.sheets[id] = { profile, revision: 0, build: buildTag(profile) };
       }
       next.tokens.push({
         id, kind: 'hero', movement: { speed: cmd.speed, spent: 0 }, ...at, name: cmd.name, color: cmd.color,
@@ -268,7 +271,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
               && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast'
-              && cmd.type !== 'act' && cmd.type !== 'adjust') return reject('access');
+              && cmd.type !== 'act' && cmd.type !== 'adjust' && cmd.type !== 'updateProfile') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
@@ -347,6 +350,17 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!next.tokens.some(t => t.id === cmd.id && t.kind === 'hero')) return reject('access');
         const target = recoveryTarget(cmd.pin);
         if (!target) return reject('pin');
+        const profile = recoveries.get(target)?.profile;
+        if (profile) {
+          // The imported file has its own local ID. Rebind only after explicit GM approval.
+          // Never copy counts or turn state from the guest's potentially outdated file.
+          const existing = draft.sheets?.[cmd.id];
+          if (!existing || !sameBuild(existing.profile, profile)) return reject('differentBuild');
+          if (Object.entries(draft.sheets!).some(([id, s]) => id !== cmd.id &&
+              s.profile.characterId === profile.characterId)) return reject('duplicateHero');
+          existing.profile.characterId = profile.characterId;
+          existing.revision++;
+        }
         transfer = { target, id: cmd.id, key: secret() };
         for (const k of Object.keys(draft.owners)) if (draft.owners[k] === cmd.id) delete draft.owners[k];
         draft.owners[transfer.key] = cmd.id;
@@ -439,6 +453,20 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!token) return reject('access');
         if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
         switch (cmd.type) {
+          case 'updateProfile': {
+            const binding = draft.sheets?.[cmd.id];
+            if (!cmd.context || seat.role !== 'play' || !binding || cmd.profile.characterId !== binding.profile.characterId
+                || draft.scenes.some(s => !!s.initiative || !!s.pendingMove || s.casts?.some(c => c.id === cmd.id))) return reject('access');
+            if (binding.revision !== cmd.revision || (token.healthRevision ?? 0) !== cmd.healthRevision ||
+                token.slots?.revision !== cmd.slotRevision) return reject('stale');
+            const result = updateBuild(binding.profile, token, cmd.profile);
+            if (!result || cmd.profile.level < binding.profile.level) return reject('spendingConflict');
+            binding.profile = result.profile;
+            binding.build = buildTag(result.profile);
+            binding.revision++;
+            Object.assign(token, result.token);
+            break;
+          }
           case 'adjust': {
             const binding = draft.sheets?.[cmd.id];
             if (!cmd.context || seat.role !== 'play' || !binding) return reject('access');
@@ -583,7 +611,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
-            || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act')
+            || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) checkPendingMove(location);

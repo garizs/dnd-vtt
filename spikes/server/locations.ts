@@ -25,7 +25,7 @@ type Board = {
   revision: number;
 };
 type Room = {
-  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string }>;
+  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string; build?: string }>;
   rolls?: View['rolls'];
   edition: '2014';
   owners: Record<string, string>;

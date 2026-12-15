@@ -85,9 +85,10 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('copyScene'), id }),
   z.object({ type: z.literal('reorderScene'), before: id, after: id }),
   z.object({ type: z.literal('login'), key: z.string().length(48) }),
-  z.object({ type: z.literal('recover') }),
+  z.object({ type: z.literal('recover'), profile: heroProfile.optional() }),
   z.object({ type: z.literal('cancelRecovery') }),
   z.object({ type: z.literal('transfer'), id, pin: z.string().regex(/^\d{6}$/) }),
+  z.object({ type: z.literal('updateProfile'), id, revision, healthRevision: revision, slotRevision: revision, profile: heroProfile }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
   look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional() }),
   look.extend({ type: z.literal('addHero'), at: cell, reach }),
@@ -174,6 +175,8 @@ export interface View {
   fogRevision?: number;
   casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
+    build: string;
+    level: number;
     revision: number;
     operation?: string;
     turnSpells?: Token['turnSpells'];
@@ -215,6 +218,6 @@ export interface View {
 }
 export type Response =
   | { type: 'ack'; key?: string; id?: string; pin?: string }
-  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' }
+  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' | 'differentBuild' | 'spendingConflict' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };

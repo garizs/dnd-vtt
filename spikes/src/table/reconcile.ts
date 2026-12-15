@@ -1,0 +1,82 @@
+import { heroProfile, type HeroProfile } from './profile.ts';
+import type { Token } from './protocol.ts';
+import { configureSlots } from './slots.ts';
+
+// Sort object keys at every depth, including costs, saves and skill records.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+}
+
+// Only these lists are unordered. Ordinary slot limits are indexed by level.
+const rows = (items: unknown[]) => items.map(canonical).sort();
+
+function build(profile: HeroProfile): string {
+  const { characterId, deathSaves, concentration, hp, slots, pact, resources, attacks, abilities, spells, ...stats } = profile;
+  return canonical({
+    ...stats, hp: hp.max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
+    resources: rows(resources.map(({ used, ...definition }) => definition)),
+    attacks: rows(attacks), spells: rows(spells),
+    abilities: rows(abilities.map(card => {
+      // Match abilities.ts for v1 cards saved before key and grants were sent.
+      // PHB 2014 pp. 72, 78. Action Surge and Flurry of Blows.
+      const key = card.key ?? card.id.replace(/#\d+$/, '');
+      const grants = card.grants ?? (key === 'flurry-of-blows' ? 2 : 0);
+      return { ...card, key, grants, perTurn: card.addsAction ? 1 : card.perTurn };
+    })),
+  });
+}
+
+export function sameBuild(a: HeroProfile, b: HeroProfile): boolean {
+  return build(a) === build(b);
+}
+
+// FNV-1a is a compact hint for the phone. Always use sameBuild on the server.
+export function buildTag(profile: HeroProfile): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(build(profile))) hash = Math.imul(hash ^ byte, 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** The caller checks ownership, revisions and that combat is over. Only the
+ * build comes from the phone. A replacement must fit every live counter. */
+export function updateBuild(
+  previous: HeroProfile, token: Token, incoming: HeroProfile,
+): { profile: HeroProfile; token: Token } | undefined {
+  const { health, slots } = token;
+  if (token.kind !== 'hero' || !health || !slots) return;
+  if (previous.pact?.used && !incoming.pact) return;
+
+  const spent = new Map(previous.resources.filter(r => r.used).map(r => [r.id, r.used]));
+  const resources = incoming.resources.map(r => {
+    const used = spent.get(r.id) ?? 0;
+    spent.delete(r.id);
+    return { ...r, used };
+  });
+  if (spent.size) return;
+
+  // HP and ordinary slots can change without updating the original binding.
+  // Validate the actual spend before configureSlots could clamp it away.
+  const used = incoming.slots.max.map(() => 0);
+  for (const row of slots.levels) used[row.level - 1] = row.max - row.current;
+  const { deathSaves, ...definition } = incoming;
+  const merged = heroProfile.safeParse({
+    ...definition, resources,
+    hp: { ...health, max: incoming.hp.max },
+    slots: { max: incoming.slots.max, used },
+    pact: incoming.pact && { ...incoming.pact, used: previous.pact?.used ?? 0 },
+    concentration: health.current ? previous.concentration : null,
+    ...(!health.current && { deathSaves: previous.deathSaves ?? { ok: 0, fail: 0 } }),
+  });
+  if (!merged.success) return;
+  const profile = merged.data;
+  return {
+    profile,
+    token: {
+      ...structuredClone(token), name: profile.name,
+      movement: { speed: profile.speed, spent: token.movement?.spent ?? 0 },
+      health: { ...profile.hp }, healthRevision: (token.healthRevision ?? 0) + 1,
+      slots: { revision: slots.revision + 1, levels: configureSlots(slots.levels, profile.slots.max) },
+    },
+  };
+}

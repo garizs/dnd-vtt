@@ -123,6 +123,57 @@ it('rejects stale or foreign counter corrections, projects death saves only to t
   privateTraffic(tv, '"deathSaves"', '"concentration"', '"resources"');
 });
 
+it('rebinds only a matching profile after a GM transfer and rejects an outdated local balance', async () => {
+  const { app, gm, tv, player, code } = await setup();
+  const original = join(code);
+  const { id, key } = ack(await player.send(original));
+  ack(await gm.send({ type: 'turn', id: id! }));
+  ack(await player.send(cast(player)));
+  const replacement = await connect(app);
+  const wrong = ack(await replacement.send({ type: 'recover', profile: { ...original.profile, ac: 17 } })).pin!;
+  expect(await gm.send({ type: 'transfer', pin: wrong, id: id! })).toEqual(rejected('differentBuild'));
+  expect(replacement.traffic).toHaveLength(1);
+  const profile = { ...original.profile, characterId: 'new-local-id' };
+  const pin = ack(await replacement.send({ type: 'recover', profile })).pin!;
+  expect(await gm.send({ type: 'transfer', pin: wrong, id: id! })).toEqual(rejected('pin'));
+  ack(await gm.send({ type: 'transfer', pin, id: id! }));
+  expect(replacement.view.sheet?.characterId).toBe(profile.characterId);
+  expect(token(replacement).slots?.levels[1]?.current).toBe(1);
+  expect(token(replacement).actions?.action).toBe('used');
+  expect(player.traffic.at(-1)).toEqual(rejected('login'));
+  expect(await player.send({ type: 'login', key: key! })).toEqual(rejected('login'));
+  privateTraffic(tv, profile.characterId, '"sheet"', '"profile"');
+});
+
+it('updates a build only between encounters and never reloads spent counters from the phone', async () => {
+  const { gm, tv, player, code } = await setup();
+  const original = join(code);
+  const id = ack(await player.send(original)).id!;
+  const next = structuredClone(original.profile);
+  next.hp.current = 24;
+  next.hp.max = 32;
+  next.level++;
+  next.slots.max[1] = 4;
+  next.slots.used[1] = 0;
+  next.pact!.used = 0;
+  const update = { type: 'updateProfile' as const, id, profile: next, revision: 0, healthRevision: 0,
+    slotRevision: 0, context: player.view.locationId };
+  ack(await gm.send({ type: 'turn', id }));
+  expect(await player.send(update)).toEqual(rejected('access'));
+  ack(await gm.send({ type: 'turn', id: null }));
+  expect(await gm.send(update)).toEqual(rejected('access'));
+  expect(await player.send({ ...update, profile: { ...next, level: 9 } })).toEqual(rejected('spendingConflict'));
+  expect(await player.send({ ...update, healthRevision: 5 })).toEqual(rejected('stale'));
+  const before = player.view.sheet?.build;
+  ack(await player.send(update));
+  expect(await player.send(update)).toEqual(rejected('stale'));
+  expect(token(player).health).toMatchObject({ current: 17, max: 32 });
+  expect(token(player).slots?.levels[1]).toMatchObject({ current: 3, max: 4 });
+  expect(player.view.sheet?.build).not.toBe(before);
+  expect(player.view.sheet?.pact?.used).toBe(1);
+  privateTraffic(tv, '"sheet"', '"profile"', '"build"', '"health"');
+});
+
 it('binds two same-name heroes separately, refuses duplicate imports and authorizes only the seat owner', async () => {
   const { app, gm, tv, player, code } = await setup();
   const other = await connect(app);
@@ -140,7 +191,7 @@ it('binds two same-name heroes separately, refuses duplicate imports and authori
   expect(gm.view.tokens.filter(t => t.kind === 'hero')).toHaveLength(2);
   for (const [owner, own, foreign] of [[player, a, b], [other, b, a]] as const) {
     expect(owner.view.sheet).toEqual({
-      characterId: own.profile.characterId, revision: 0, pact: own.profile.pact,
+      characterId: own.profile.characterId, revision: 0, pact: own.profile.pact, build: expect.any(String), level: own.profile.level,
       resources: own.profile.resources, concentration: null, raging: false,
     });
     expect(token(owner)).toMatchObject({
