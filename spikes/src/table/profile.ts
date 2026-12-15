@@ -1,0 +1,100 @@
+import { z } from 'zod';
+import { formulaLimit, parseFormula } from './dice.ts';
+import { healthLimit } from './health.ts';
+import { slotLevels, slotLimit } from './slots.ts';
+
+// The table socket also carries maps. Give a private sheet snapshot its own
+// budget and reject oversized lists before Zod walks individual entries.
+const maxProfileBytes = 192 * 1024;
+const encoder = new TextEncoder();
+function fitsProfile(value: unknown) {
+  try {
+    const json = JSON.stringify(value);
+    return !!json && json.length <= maxProfileBytes && encoder.encode(json).length <= maxProfileBytes;
+  } catch {
+    return false;
+  }
+}
+const list = <T extends z.ZodType>(item: T, limit: number) =>
+  z.custom<z.input<T>[]>(v => Array.isArray(v) && v.length <= limit).pipe(z.array(item));
+
+// A source can be compound, e.g. owner:feat:magic-initiate or act:trait:luck#1.
+const id = z.string().max(128, { abort: true }).regex(/^[a-zA-Z0-9_-]+(?:[.:#][a-zA-Z0-9_-]+)*$/)
+  .refine(key => key.split(/[.:#]/).every(part => part !== 'prototype' && !Object.hasOwn(Object.prototype, part)));
+const bonus = z.int().min(-999).max(999);
+const stat = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
+const skill = z.enum([
+  'acrobatics', 'animal-handling', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation',
+  'investigation', 'medicine', 'nature', 'perception', 'performance', 'persuasion', 'religion',
+  'sleight-of-hand', 'stealth', 'survival',
+]);
+const economy = z.enum(['action', 'bonus', 'reaction', 'free', 'none', 'passive']);
+const points = z.int().min(0).max(healthLimit);
+const counter = z.int().min(0).max(9999);
+const times = z.int().min(1).max(99);
+const resource = z.strictObject({
+  id, max: counter, used: counter, reset: z.enum(['short', 'long']), unlimited: z.boolean(),
+}).refine(r => r.unlimited || r.used <= r.max);
+
+// SRD 5.1 pp. 100–101. Level zero is for cantrips, never a slot.
+const spellLevel = z.int().min(0).max(slotLevels);
+const slot = spellLevel.min(1);
+const slotCount = z.int().min(0).max(slotLimit);
+const counts = list(slotCount, slotLevels).refine(rows => rows.length === slotLevels);
+const slots = z.strictObject({ max: counts, used: counts })
+  .refine(s => s.used.every((used, index) => used <= s.max[index]!));
+const pact = z.strictObject({ level: slot, max: slotCount.min(1), used: slotCount })
+  .refine(p => p.used <= p.max);
+
+// PHB 2014 pp. 7, 194. The sheet also formats flat damage (including zero
+// and negative modifiers), which is not a roll and needs no dice.
+const attack = z.strictObject({
+  id, toHit: bonus, critFrom: z.int().min(1).max(20), offHand: z.boolean(),
+  damage: z.string().max(formulaLimit).regex(/^[0-9кКdD +−-]+$/)
+    .refine(value => /^[-−]?\d{1,4}$/.test(value) || !!parseFormula(value)),
+});
+const ability = z.strictObject({
+  id, economy, perTurn: times.nullable(), addsAction: z.boolean(),
+  cost: z.union([z.strictObject({ res: id, n: counter }), z.strictObject({ slot })]).nullable(),
+});
+const spell = z.strictObject({
+  id, classId: id, level: spellLevel, economy, concentration: z.boolean(), attack: bonus.nullable(),
+  save: z.strictObject({ ability: stat, dc: z.int().min(0).max(999) }).nullable(),
+  resourceId: id.nullable(), fixedSlot: slot.nullable(), ritual: z.boolean(), ritualOnly: z.boolean(),
+  feature: z.enum(['mastery', 'signature']).nullable(),
+}).refine(s => !s.ritualOnly || s.ritual)
+  .refine(s => s.fixedSlot === null ? s.resourceId === null : s.resourceId !== null && s.level > 0 && s.fixedSlot >= s.level);
+
+const uniqueIds = (rows: { id: string }[]) => new Set(rows.map(row => row.id)).size === rows.length;
+const profile = z.strictObject({
+  version: z.literal(1), characterId: id,
+  name: z.string().min(1).max(32).regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/).refine(name => name === name.trim()),
+  level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
+  speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
+  hp: z.strictObject({ current: points, max: points.min(1), temp: points }).refine(hp => hp.current <= hp.max),
+  slots, pact: pact.nullable(), resources: list(resource, 128).refine(uniqueIds),
+  checks: z.record(stat, bonus), saves: z.record(stat, bonus), skills: z.record(skill, bonus),
+  attacksPerAction: times, attacks: list(attack, 64).refine(uniqueIds), abilities: list(ability, 256).refine(uniqueIds),
+  spells: list(spell, 512),
+  // The character may have changed prepared spells since casting this one.
+  concentration: z.strictObject({ id, slot: spellLevel }).nullable(),
+}).refine(p => {
+  const resources = new Set(p.resources.map(r => r.id));
+  if (p.abilities.some(({ cost }) => cost && 'res' in cost && !resources.has(cost.res))) return false;
+  const sources = new Set<string>();
+  for (const s of p.spells) {
+    // Match dnd-sheet's spellListKey. A second source for the same spell is valid.
+    const key = [s.classId, s.id, s.resourceId].join(':');
+    if (sources.has(key) || (s.resourceId && !resources.has(s.resourceId))) return false;
+    sources.add(key);
+    if (p.concentration?.id === s.id && (!s.concentration || p.concentration.slot < s.level)) return false;
+    // PHB 2014 p. 116, Spell Mastery and Signature Spells.
+    if (s.feature && (s.classId !== 'wizard' || s.resourceId)) return false;
+    if (s.feature === 'mastery' && (p.level < 18 || ![1, 2].includes(s.level))) return false;
+    if (s.feature === 'signature' && (p.level < 20 || s.level !== 3 || !resources.has('signature-spell:' + s.id))) return false;
+  }
+  return true;
+});
+
+export const heroProfile = z.unknown().refine(fitsProfile).pipe(profile);
+export type HeroProfile = z.infer<typeof heroProfile>;
