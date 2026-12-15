@@ -91,7 +91,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       const dest = cell(e);
       if (!placement && file && dest) drop?.(file, dest);
     }}
-    onPointerDown={e => { start.current = { x: e.clientX, y: e.clientY }; }}
+    onPointerDown={e => { start.current = placement ? null : { x: e.clientX, y: e.clientY }; }}
     onPointerUp={e => {
       if (placement || !start.current || e.button !== 0 || !target) return;
       const dest = cell(e);
@@ -105,22 +105,24 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     }}>
     {view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <div className="grid" />
-    {template && <AreaLayer template={template} cells={cells} draft={!!placement} />}
-    {plan && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
-      {plan.mine && Array.from({ length: cols*rows }, (_, i) => {
+    {plan?.mine && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
+      {Array.from({ length: cols*rows }, (_, i) => {
         const x = i % cols, y = Math.floor(i / cols);
         const path = plan.paths.get(coord({ x, y }));
         const reachable = path && path.cost <= plan.remaining;
         return <rect key={i} x={100*x+2} y={100*y+2} width="96" height="96"
           fill={reachable ? '#42edcc30' : '#07171c62'} stroke={reachable ? '#9af5d9aa' : 'none'} strokeWidth="2" />;
       })}
-      {plan.path && <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
+    </svg>}
+    {template && <AreaLayer template={template} cells={cells} draft={!!placement} />}
+    {plan?.path && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
+      <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
         <polyline fill="none" strokeWidth="14" points={points} />
         <polyline fill="none" stroke={plan.reason ? '#ff977f' : '#ffde8e'} strokeWidth="7"
           strokeDasharray={plan.reason ? '14 8' : undefined}
           points={points} />
         {plan.path.cells.slice(1, -1).map(p => <circle key={coord(p)} cx={p.x*100+50} cy={p.y*100+50} r="10" strokeWidth="4" />)}
-      </g>}
+      </g>
     </svg>}
     {at && <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at)}>
       <span>{plan?.reason ? '×' : coord(at)}</span>
@@ -129,7 +131,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
         covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
-      onPointerDown={e => { if (mode === 'gm') e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerDown={e => { if (mode === 'gm' && !placement) e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={e => {
         const el = e.currentTarget;
         if (mode !== 'gm' || !start.current || !el.hasPointerCapture(e.pointerId)) return;

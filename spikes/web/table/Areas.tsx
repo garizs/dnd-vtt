@@ -16,10 +16,9 @@ const shapes = {
 const radial = (kind: Area['kind']) => kind === 'sphere' || kind === 'cylinder';
 
 // Keep empty fields distinct from zero (a valid coordinate or angle).
-function start(view: View) {
-  const saved = view.area;
+function start(revision: number, saved?: Area) {
   return {
-    revision: view.areaRevision!,
+    revision,
     kind: saved?.kind ?? 'cone',
     x: String(saved?.origin.x ?? ''), y: String(saved?.origin.y ?? ''),
     // Editor starting values in grid squares, independent of any specific spell.
@@ -32,54 +31,70 @@ export type AreaPlacement = {
   preview?: Area;
   cells: Cell[];
   directed: boolean;
-  change: (fields: Partial<Draft>) => void;
+  change: (fields: Partial<Omit<Draft, 'revision'>>) => void;
 };
+
+function read(draft: Draft) {
+  const { kind } = draft;
+  return area.safeParse({
+    kind, size: Number(draft.size), width: kind === 'line' ? Number(draft.width) : feetPerCell,
+    angle: radial(kind) ? 0 : Number(draft.angle || NaN),
+    origin: { x: Number(draft.x || NaN), y: Number(draft.y || NaN) },
+  });
+}
 
 /** Only explicit confirmation sends the draft. A second GM can change the shared template meanwhile. */
 export function useAreaTool(view: View, send: Send, disabled: boolean) {
   const [draft, edit] = useState<Draft>();
-  const blocked = view.areaRevision == null || view.paused || !!view.pendingMove;
+  const revision = view.areaRevision;
+  const blocked = revision == null || view.paused || !!view.pendingMove;
   useEffect(() => { edit(undefined); }, [view.locationId, view.map, view.activeId, view.curtain, blocked]);
   const close = () => edit(undefined);
   const locked = disabled || blocked;
-  const controls = <div className="area-toolbar">
+  const controls = revision != null && <div className="area-toolbar">
     <button data-testid="area-open" aria-pressed={!!draft} disabled={locked}
       title={draft ? 'Отменить примерку' : view.area ? 'Изменить область' : 'Примерить область заклинания'}
-      onClick={() => edit(draft ? undefined : start(view))}>
+      onClick={() => edit(draft ? undefined : start(revision, view.area))}>
       <Shapes />{view.area ? shapes[view.area.kind].name + ' · ' + view.area.size + ' фт' : 'Область'}
     </button>
     {view.area && <button className="icon" data-testid="area-clear" title="Снять область" aria-label="Снять область"
-      disabled={locked || !!draft} onClick={() => send({ type: 'area', area: null, revision: view.areaRevision! })}><X /></button>}
+      disabled={locked || !!draft} onClick={() => send({ type: 'area', area: null, revision })}><X /></button>}
   </div>;
   if (!draft || blocked) return { controls, close };
 
-  const change = (fields: Partial<Draft>) => edit(previous => previous && { ...previous, ...fields });
+  const result = read(draft);
+  const placement: AreaPlacement = {
+    preview: result.data,
+    cells: result.data ? areaCells(result.data) : [],
+    directed: !radial(draft.kind),
+    change: fields => edit(previous => previous && { ...previous, ...fields }),
+  };
+  const errors = new Set(result.error?.issues.map(issue => issue.path.at(-1)));
+  const panel = <AreaEditor {...{ view, send, disabled, draft, placement, close, errors }} />;
+  return { controls, close, panel, placement };
+}
+
+function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
+  view: View; send: Send; disabled: boolean; draft: Draft;
+  placement: AreaPlacement; close: () => void; errors: Set<PropertyKey | undefined>;
+}) {
   const { kind } = draft;
-  const directed = !radial(kind);
-  const result = area.safeParse({
-    kind, size: Number(draft.size), width: kind === 'line' ? Number(draft.width) : feetPerCell,
-    angle: directed ? Number(draft.angle || NaN) : 0,
-    origin: { x: Number(draft.x || NaN), y: Number(draft.y || NaN) },
-  });
-  const preview = result.data;
-  const cells = preview ? areaCells(preview) : [];
-  const placement: AreaPlacement = { preview, cells, directed, change };
+  const { preview, cells, directed, change } = placement;
   const covered = new Set(cells.map(coord));
   const targets = view.tokens.filter(token => covered.has(coord(token)));
   const conflict = view.areaRevision !== draft.revision;
   const privateScene = view.activeId !== view.locationId || view.curtain;
-  const invalid = (field: keyof Draft) => result.error?.issues.some(issue => issue.path.at(-1) === field) ?? false;
   function field(key: 'size' | 'width' | 'angle' | 'x' | 'y', label: string, min: number, max: number) {
     return <label>{label}<input data-testid={'area-' + key} type="number" min={min} max={max}
-      step={key === 'angle' ? 'any' : 1} placeholder="—" value={draft![key]}
-      aria-invalid={invalid(key) && (key !== 'x' && key !== 'y' || draft![key] !== '')}
+      step={key === 'angle' ? 'any' : 1} placeholder="—" value={draft[key]}
+      aria-invalid={errors.has(key) && (key !== 'x' && key !== 'y' || draft[key] !== '')}
       onChange={event => change({ [key]: event.target.value })} /></label>;
   }
-  const panel = <aside className="panel area-editor" data-testid="area-editor">
+  return <aside className="panel area-editor" data-testid="area-editor">
     <header><h2>Область заклинания</h2></header>
     <small className="area-private"><EyeOff />Примерку видите только вы</small>
     <div className="area-shapes" role="group" aria-label="Форма">
-      {(Object.keys(shapes) as Area['kind'][]).map(id => {
+      {area.shape.kind.options.map(id => {
         const { name, icon: Icon } = shapes[id];
         return <button key={id} data-testid={'area-kind-' + id} aria-pressed={kind === id}
           onClick={() => change({ kind: id })}><Icon />{name}</button>;
@@ -95,9 +110,9 @@ export function useAreaTool(view: View, send: Send, disabled: boolean) {
       {field('x', 'X → 0–' + cols, 0, cols)}
       {field('y', 'Y ↓ 0–' + rows, 0, rows)}
     </div>
-    <p>Нажмите на пересечение линий сетки.{directed && ' Чтобы задать угол, тяните от него в нужную сторону. 0° — вправо.'}</p>
-    {(invalid('size') || invalid('width')) && <small role="alert">Размер в футах — целое число от 1 до 999.</small>}
-    {invalid('angle') && <small role="alert">Угол от 0° до 360°, не включая 360°.</small>}
+    <p>Нажмите на пересечение линий сетки.{directed && ' Потяните от него, чтобы задать направление. 0° — вправо, 90° — вниз.'}</p>
+    {(errors.has('size') || errors.has('width')) && <small role="alert">Размер в футах — целое число от 1 до 999.</small>}
+    {errors.has('angle') && <small role="alert">Угол от 0° до 360°, не включая 360°.</small>}
     <header className="area-count"><strong>В области <b>{targets.length}</b></strong><small>Клеток {cells.length}</small></header>
     <div className="area-targets" data-testid="area-targets">
       {!targets.length && <p>{preview ? 'Никого не задевает' : 'Укажите точку и размер области'}</p>}
@@ -106,7 +121,7 @@ export function useAreaTool(view: View, send: Send, disabled: boolean) {
         {token.hidden && <small><EyeOff />Скрыт</small>}
       </div>)}
     </div>
-    <p>Урон и другие последствия вы применяете вручную.</p>
+    <p>Урон и другие эффекты примените вручную.</p>
     {conflict ? <small role="alert">Область изменилась в другом окне. Закройте примерку и откройте её заново.</small>
       : privateScene ? <small>Игроки увидят область при открытии карты.</small>
       : view.area && <small>Игроки видят прежнюю область до замены.</small>}
@@ -118,7 +133,6 @@ export function useAreaTool(view: View, send: Send, disabled: boolean) {
       </button>
     </div>
   </aside>;
-  return { controls, close, panel, placement };
 }
 
 /** This layer intercepts the pointer even above a token. Never start a move while aiming. */
