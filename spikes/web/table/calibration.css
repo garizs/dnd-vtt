@@ -46,13 +46,14 @@ dialog:has(> .calibration) > header { margin-bottom: 10px; }
 .calibration-warning { display: flex; gap: 8px; color: #f2d7a7; }
 .calibration-warning svg { width: 16px; height: 16px; margin-top: 1px; }
 .calibration-settings small[role=alert] { margin: 0; }
-.calibration-actions { margin-top: auto; }
+.calibration-submit { display: grid; gap: 8px; margin-top: auto; }
 .calibration-actions .primary { flex: 1; }
 @media (max-width: 770px) {
   dialog:has(> .calibration) { padding: 16px; }
   .calibration { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .calibration-map { grid-template-rows: auto clamp(170px, 35dvh, 380px) auto; }
-  .calibration-settings { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--edge); gap: 12px; }
+  .calibration-map { grid-template-rows: auto clamp(140px, min(29dvh, 55vw), 360px) auto; }
+  .calibration-settings { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--edge); gap: 10px; }
+  .calibration-fields label { font-size: 12px; }
   .calibration-mark { flex-wrap: wrap; }
   .calibration-mark small { flex: 1 1 155px; margin: 0; }
 }

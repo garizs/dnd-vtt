@@ -6,6 +6,7 @@ import { paint } from './landscape.ts';
 import { mode } from './connection.ts';
 import { areaCells } from '../../src/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
+import { TileLayer } from './TileLayer.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
 let background: HTMLCanvasElement | undefined;
@@ -128,7 +129,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       } else if (id && mode === 'gm') select?.(id);
       else target(dest);
     }}>
-    {view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
+    {view.art && view.grid ? <TileLayer view={view} />
+      : view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <GridLines {...grid} />
     {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />

@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { beginTurn, reviseActions } from '../src/table/actions.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
-import { colors, defaultGrid, exampleSpeed, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
+import { colors, defaultGrid, exampleSpeed, inBounds, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
 import {
   reconcileInitiative, startInitiative, type Initiative,
 } from '../src/table/initiative.ts';
 
 type Board = {
+  asset?: string;
+  mapRevision?: number;
   grid?: View['grid'];
   area?: View['area'];
   areaRevision?: number;
@@ -88,7 +90,12 @@ export function createScene(campaign: Campaign, info: LocationInfo, map: string 
   const tokens = currentScene(campaign, true).tokens.filter(t => t.kind === 'hero').map(t => ({
     ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined,
   }));
-  campaign.scenes.push({ ...info, tokens, blank: true, map, turn: null, initiative: null, revision: 0 });
+  const scene: Scene = { ...info, tokens, blank: true, map, turn: null, initiative: null, revision: 0 };
+  // A new location starts with the default grid even when the party came from a bigger map.
+  for (const token of tokens) {
+    if (!inBounds(token, defaultGrid)) Object.assign(token, spawnCell(scene)!);
+  }
+  campaign.scenes.push(scene);
   campaign.selectedId = info.id;
 }
 

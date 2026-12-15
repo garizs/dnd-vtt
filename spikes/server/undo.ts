@@ -10,7 +10,7 @@ const edits = {
   area: 'область', action: 'ресурсы хода', slots: 'ячейки', health: 'изменение HP',
   turn: 'управление боем', advance: 'переход хода', initiative: 'очередь',
   move: 'перемещение', resolveMove: 'решение о реакциях', defeat: 'отметку поражения',
-  opportunities: 'настройку реакций', map: 'смену карты', hide: 'видимость',
+  opportunities: 'настройку реакций', map: 'смену карты', calibrate: 'настройку карты', hide: 'видимость',
   add: 'добавление мобов', addHero: 'добавление героя', edit: 'правку участника',
   remove: 'удаление участника', createScene: 'создание локации', updateScene: 'правку локации',
   copyScene: 'копирование локации', reorderScene: 'перестановку локаций',
@@ -28,19 +28,25 @@ export function rememberEdit(before: Campaign, cmd: Command): Undo | undefined {
 // to a hidden creature to a phone that shouldn't receive any update at all.
 export function restoreEdit(current: Campaign, undo: Undo): Campaign {
   const restored = structuredClone(undo.before);
+  restored.owners = { ...current.owners };
   for (const scene of restored.scenes) {
     const now = current.scenes.find(s => s.id === scene.id);
-    if (!now) continue;
-    if (scene.pendingMove && scene.pendingMove.request !== now.pendingMove?.request) {
+    if (scene.pendingMove && scene.pendingMove.request !== now?.pendingMove?.request) {
       scene.pendingMove.request = randomUUID();
     }
-    if (scene.revision !== now.revision) scene.revision = Math.max(scene.revision, now.revision) + 1;
-    if (scene.areaRevision !== now.areaRevision) {
-      scene.areaRevision = Math.max(scene.areaRevision ?? 0, now.areaRevision ?? 0) + 1;
+    for (const field of ['revision', 'areaRevision', 'mapRevision'] as const) {
+      if (!now || scene[field] !== now[field]) scene[field] = Math.max(scene[field] ?? 0, now?.[field] ?? 0) + 1;
     }
     for (const token of scene.tokens) {
-      const after = now.tokens.find(t => t.id === token.id);
-      if (!after) continue;
+      const after = now?.tokens.find(t => t.id === token.id);
+      if (!after) {
+        if (token.kind === 'mob' || now) token.healthRevision = (token.healthRevision ?? 0) + 1;
+        if (token.kind === 'hero' && now) {
+          token.slots = { revision: (token.slots?.revision ?? 0) + 1, levels: token.slots?.levels ?? [] };
+        }
+        if (scene.turn) token.actions = { ...actionsOf(token), revision: actionsOf(token).revision + 1 };
+        continue;
+      }
       if (token.healthRevision !== after.healthRevision) {
         token.healthRevision = Math.max(token.healthRevision ?? 0, after.healthRevision ?? 0) + 1;
       }

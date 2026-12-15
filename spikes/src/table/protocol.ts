@@ -120,6 +120,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('present'), image: jpeg.max(3_500_000).nullable(), caption: z.string().trim().max(80) }),
   z.object({ type: z.literal('invite'), open: z.boolean() }),
   z.object({ type: z.literal('map'), image: jpeg.max(3_500_000).nullable() }),
+  z.object({ type: z.literal('calibrate'), asset: z.string().regex(/^[0-9a-f]{64}$/), grid, revision }),
 ]).and(z.object({ context: id.optional() }));
 export type Command = z.infer<typeof command>;
 export type Look = z.infer<typeof look>;
@@ -139,6 +140,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  art?: { id: string };
+  mapRevision?: number;
   grid?: Grid;
   undo?: { id: string; label: string };
   rolls?: Roll[];
@@ -172,6 +175,6 @@ export interface View {
 }
 export type Response =
   | { type: 'ack'; key?: string; id?: string; pin?: string }
-  | { type: 'reject'; reason: 'invalid' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateScene' | 'sceneChanged' | 'party' }
+  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateScene' | 'sceneChanged' | 'party' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };

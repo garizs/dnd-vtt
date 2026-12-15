@@ -33,11 +33,9 @@ export function suggestAlignment({ width, height, name }: Size & { name: string 
   const method = guess?.method ?? (hint ? 'filename' : 'none');
   // Slightly different aspect ratios still pass the filename check. Fit
   // the hinted number of squares inside both dimensions, without stretching.
-  if (method === 'filename' && hint?.cols && hint.rows) {
-    const cellPx = Math.min(width / hint.cols, height / hint.rows);
-    return { method, cellPx: round(cellPx), offsetX: 0, offsetY: 0 };
-  }
-  const step = guess?.cellPx ?? hint?.cellPx ?? Math.sqrt(width * height) / 32;
+  const step = method === 'filename' && hint?.cols && hint.rows
+    ? Math.min(width / hint.cols, height / hint.rows)
+    : guess?.cellPx ?? hint?.cellPx ?? Math.sqrt(width * height) / 32;
   const cellPx = Math.max(1, round(step));
   return { method, cellPx, offsetX: phase(guess?.offsetX ?? 0, cellPx), offsetY: phase(guess?.offsetY ?? 0, cellPx) };
 }

@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  CircleSlash2, Copy, Dices, Eye, EyeOff, ImagePlus, Maximize,
+  CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
   Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
@@ -11,7 +11,8 @@ import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
 import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
-import { Editor, loadImage, MapEditor, Modal } from './Editor.tsx';
+import { Editor, loadImage, Modal } from './Editor.tsx';
+import { MapTools } from './MapTools.tsx';
 import { mode, room, useTable, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './style.css';
@@ -54,10 +55,9 @@ function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
 function Master({ view, images, send, disabled, error }: TableProps) {
   const [id, select] = useState<string>();
   const [at, place] = useState<Cell>();
-  const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'remove' | 'map'>();
+  const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'remove'>();
   const [dropped, setDropped] = useState<{ img: HTMLImageElement; name: string }>();
   const [copy, setCopy] = useState<Token>();
-  const [map, setMap] = useState<HTMLImageElement>();
   const [fileError, setFileError] = useState(false);
   const current = view.tokens.find(t => t.id === id);
   const preparing = view.activeId !== view.locationId;
@@ -166,11 +166,6 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   });
-  async function chooseMap(file: File) {
-    setFileError(false);
-    try { setMap(await loadImage(file)); setModal('map'); }
-    catch { setFileError(true); }
-  }
   const alert = error && <small role="alert">{error}</small>;
   return <main className="gm">
     <header className="top">
@@ -196,12 +191,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
         {area.controls}
-        {view.map && <button title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
-          <RotateCcw />{view.blank ? 'Без фона' : ru.original}</button>}
-        <label className="button upload"><ImagePlus />{ru.loadMap}
-          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
-            const f = e.target.files?.[0]; if (f) void chooseMap(f); e.target.value = '';
-          }} /></label>
+        <MapTools {...{ view, disabled, send, error }} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
@@ -292,7 +282,6 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
         {view.invite ? ru.stop : ru.start}</button>
     </Modal>}
-    {modal === 'map' && map && <MapEditor send={send} img={map} close={close} preparing={preparing || !!view.curtain} />}
     {modal === 'hero' && at && <Modal title={ru.createHero} close={close}>
       <p>{ru.heroHint}</p>
       <Editor heroAt={at} disabled={disabled} send={send} done={newId => { choose(newId); close(); }} />

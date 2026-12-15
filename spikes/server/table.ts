@@ -8,6 +8,8 @@ import {
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
+import { MapTiles } from './map-tiles.ts';
+import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
@@ -44,6 +46,8 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   return {
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: scene.map, grid: scene.grid, locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    art: artFor(scene),
+    mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
     rolls: visibleRolls(campaign.rolls, seat),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
@@ -86,6 +90,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
 
   const gmKey = secret();
   const displayKey = secret();
+  const maps = new MapTiles(db);
+  registerMaps(app, maps, () => campaign, gmKey, displayKey);
   const code = String(randomInt(10000)).padStart(4, '0');
   const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
   const attempts = new Map<string, { since: number; count: number }>();
@@ -170,9 +176,6 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
     const board = scene.grid ?? defaultGrid;
     const { cols, rows } = board;
-    if ('at' in cmd && !inBounds(cmd.at, board)) return reject('invalid');
-    if (cmd.type === 'move' && !inBounds(cmd.from, board)) return reject('invalid');
-    if (cmd.type === 'area' && cmd.area && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
     if (cmd.type === 'undo') {
       if (seat?.role !== 'gm') return reject('access');
       if (undo?.ticket.id !== cmd.id) return reject('stale');
@@ -228,6 +231,9 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
       }
       if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
+      if ('at' in cmd && !inBounds(cmd.at, board)) return reject('invalid');
+      if (cmd.type === 'move' && !inBounds(cmd.from, board)) return reject('invalid');
+      if (cmd.type === 'area' && cmd.area && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
       if (cmd.type === 'roll') {
@@ -256,7 +262,10 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (target) {
           target.name = cmd.name;
           target.music = cmd.music;
-          if (cmd.map) target.map = image(cmd.map);
+          if (cmd.map) {
+            const reason = replaceMap(target, image(cmd.map));
+            if (reason) return reject(reason);
+          }
         } else {
           id = randomUUID();
           createScene(draft, { id, name: cmd.name, music: cmd.music }, image(cmd.map));
@@ -298,8 +307,16 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         next.initiative = edited;
         next.revision++;
       } else if (cmd.type === 'invite') draft.open = cmd.open;
-      else if (cmd.type === 'map') next.map = image(cmd.image);
-      else if (cmd.type === 'turn') {
+      else if (cmd.type === 'map') {
+        const reason = replaceMap(next, image(cmd.image));
+        if (reason) return reject(reason);
+      } else if (cmd.type === 'calibrate') {
+        if (!cmd.context) return reject('sceneChanged');
+        if ((next.mapRevision ?? 0) !== cmd.revision) return reject('stale');
+        if (!validGrid(maps, cmd.asset, cmd.grid)) return reject('invalid');
+        const reason = replaceMap(next, null, cmd.grid, cmd.asset);
+        if (reason) return reject(reason);
+      } else if (cmd.type === 'turn') {
         // A delayed handoff to someone who's already started must not restart their turn.
         const revision = next.initiative ? next.revision : null;
         if (cmd.revision !== undefined && cmd.revision !== revision) return reject('stale');

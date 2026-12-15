@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Command, Response, View } from '../../src/table/protocol.ts';
+import type { CalibrationSource } from './Calibration.tsx';
 import { ru } from './ru.ts';
 
 export const mode = location.pathname === '/gm' ? 'gm' : location.pathname === '/display' ? 'display' : 'play';
@@ -21,6 +22,29 @@ try {
 } catch { /* Storage disabled. */ }
 
 export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
+
+type Source = CalibrationSource & { id: string };
+async function readMap(url: string, file?: File): Promise<Source> {
+  const headers = new Headers({ Authorization: 'Bearer ' + key });
+  if (file) headers.set('Content-Type', 'application/octet-stream');
+  const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store' });
+  if (!result.ok) {
+    const message = result.status === 400 ? (await result.json()).message : undefined;
+    throw new Error(message ?? (result.status === 413 ? 'Размер файла превышает 160 МиБ.' : 'Не удалось загрузить карту.'));
+  }
+  const source = await result.json();
+  return { ...source, name: file?.name ?? 'Карта локации', uvtt: !!source.uvtt };
+}
+export const uploadMap = (file: File) => readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file);
+export const currentMap = () => readMap('/api/table/maps/current');
+
+export async function getTile(view: View, level: number, col: number, row: number, signal: AbortSignal) {
+  if (!view.art) return;
+  const url = ['/api/table/tiles', view.art.id, level, col, row].join('/');
+  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store', signal });
+  if (response.ok) return response.blob();
+  if (response.status >= 500) throw Error('Не удалось загрузить фрагмент карты.');
+}
 
 export function useTable() {
   const [view, setView] = useState<View>();

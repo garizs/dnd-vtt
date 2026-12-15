@@ -20,6 +20,7 @@ type Props = {
   source: CalibrationSource;
   disabled: boolean;
   error?: string;
+  notice?: string;
   close: () => void;
   save: (grid: Grid) => void;
 };
@@ -61,7 +62,7 @@ const captions = {
   none: 'Разметьте участок или задайте размер клетки.',
 };
 
-export function Calibration({ source, disabled, error, close, save }: Props) {
+export function Calibration({ source, disabled, error, notice, close, save }: Props) {
   const { initial, uvtt, width, height } = source;
   const guess = useDetection(source);
   const pending = !initial && guess === undefined;
@@ -70,8 +71,9 @@ export function Calibration({ source, disabled, error, close, save }: Props) {
   const values = draft ?? fields(initial ?? automatic);
   const [style, setStyle] = useState(initial ?? defaultGrid);
   const [hidden, hide] = useState(style.opacity === 0);
+  const opacity = style.opacity || defaultGrid.opacity;
   const grid = pending ? null : fitGrid(source, {
-    color: style.color, thickness: style.thickness, opacity: hidden ? 0 : style.opacity || defaultGrid.opacity,
+    color: style.color, thickness: style.thickness, opacity: hidden ? 0 : opacity,
     cellPx: Number(values.cellPx || NaN), offsetX: Number(values.offsetX || NaN), offsetY: Number(values.offsetY || NaN),
   });
   const status = pending ? 'Ищем линии…' : draft ? 'Ручная настройка'
@@ -85,7 +87,7 @@ export function Calibration({ source, disabled, error, close, save }: Props) {
   function field(key: keyof Alignment, id: string, label: string) {
     const min = key === 'cellPx' ? 1 : 0;
     return <label>{label}
-      <input type="number" min={min} max={32768} step={0.1} value={pending ? '' : values[key]} placeholder="—"
+      <input type="number" min={min} max={32768} step="any" value={pending ? '' : values[key]} placeholder="—"
         data-testid={'calibration-' + id} readOnly={uvtt} disabled={pending}
         aria-invalid={!pending && (!values[key] || Number(values[key]) < min || Number(values[key]) > 32768)}
         onChange={event => edit({ ...values, [key]: event.target.value })} />
@@ -114,8 +116,8 @@ export function Calibration({ source, disabled, error, close, save }: Props) {
             onChange={e => setStyle({ ...style, color: e.target.value })} />
         </div>
         <label className="calibration-slider">
-          <span>Непрозрачность <output>{Math.round((style.opacity || defaultGrid.opacity) * 100)} %</output></span>
-          <input type="range" min={1} max={100} value={Math.round((style.opacity || defaultGrid.opacity) * 100)} disabled={hidden}
+          <span>Непрозрачность <output>{Math.round(opacity * 100)} %</output></span>
+          <input type="range" min={1} max={100} value={Math.round(opacity * 100)} disabled={hidden}
             onChange={e => setStyle({ ...style, opacity: Number(e.target.value) / 100 })} />
         </label>
         <label className="calibration-slider">
@@ -124,19 +126,22 @@ export function Calibration({ source, disabled, error, close, save }: Props) {
             onChange={e => setStyle({ ...style, thickness: Number(e.target.value) })} />
         </label>
         {warnings.map((message, i) => <small key={i} className="calibration-warning"><TriangleAlert />{message}</small>)}
-        {error && <small role="alert">{error}</small>}
-        <div className="calibration-actions">
-          <button type="button" title="Вернуть исходную сетку" aria-label="Вернуть исходную сетку" disabled={pending}
-            onClick={() => { edit(undefined); setStyle(initial ?? defaultGrid); hide(initial?.opacity === 0); }}><RotateCcw /></button>
-          <button type="button" className="primary" data-testid="calibration-save" disabled={!grid || disabled}
-            onClick={() => grid && save(grid)}><Check />Принять сетку</button>
+        <div className="calibration-submit">
+          {notice && <small>{notice}</small>}
+          {error && <small role="alert">{error}</small>}
+          <div className="calibration-actions">
+            <button type="button" title="Вернуть исходную сетку" aria-label="Вернуть исходную сетку" disabled={pending}
+              onClick={() => { edit(undefined); setStyle(initial ?? defaultGrid); hide(initial?.opacity === 0); }}><RotateCcw /></button>
+            <button type="button" className="primary" data-testid="calibration-save" disabled={!grid || disabled}
+              onClick={() => grid && save(grid)}><Check />Принять сетку</button>
+          </div>
         </div>
       </section>
     </div>
   </Modal>;
 }
 
-function lines({ offsetX: x, offsetY: y, cols, rows, cellPx }: Grid) {
+function lines({ offsetX: x, offsetY: y, cols, rows, cellPx }: Alignment & Pick<Grid, 'cols' | 'rows'>) {
   let path = '';
   for (let i = 0; i <= cols; i++) path += `M${x + i * cellPx} ${y}v${rows * cellPx}`;
   for (let i = 0; i <= rows; i++) path += `M${x} ${y + i * cellPx}h${cols * cellPx}`;
@@ -158,6 +163,13 @@ function Preview({ source, grid, locked, change }: {
     const rect = e.currentTarget.getBoundingClientRect();
     return { x: (e.clientX - rect.left) * width / rect.width, y: (e.clientY - rect.top) * height / rect.height };
   }
+  function measure(e: PointerEvent<SVGSVGElement>) {
+    if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return null;
+    const end = point(e);
+    // A slight shift while clicking or tapping should not replace the grid.
+    if (Math.hypot(start.x - end.x, start.y - end.y) * e.currentTarget.clientWidth / width < 3) return null;
+    return measureSquare(source, start, end, cells);
+  }
 
   return <section className="calibration-map">
     <div className="calibration-file">
@@ -176,12 +188,9 @@ function Preview({ source, grid, locked, change }: {
           e.currentTarget.setPointerCapture(e.pointerId);
           setStart(point(e));
         }}
-        onPointerMove={e => {
-          if (start && e.currentTarget.hasPointerCapture(e.pointerId)) setSquare(measureSquare(source, start, point(e), cells));
-        }}
+        onPointerMove={e => { if (start) setSquare(measure(e)); }}
         onPointerUp={e => {
-          if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const result = measureSquare(source, start, point(e), cells);
+          const result = measure(e);
           if (result && !locked) change(result.alignment);
         }}
         onLostPointerCapture={() => { setStart(undefined); setSquare(null); }}>
@@ -194,7 +203,7 @@ function Preview({ source, grid, locked, change }: {
         {square && <g>
           <rect x={square.x} y={square.y} width={square.side} height={square.side} fill="#f0c57c40" />
           <path stroke="#ffdc8d" strokeWidth={2} vectorEffect="non-scaling-stroke"
-            d={lines({ ...defaultGrid, cols: cells, rows: cells, offsetX: square.x, offsetY: square.y, cellPx: square.side / cells })} />
+            d={lines({ cols: cells, rows: cells, offsetX: square.x, offsetY: square.y, cellPx: square.side / cells })} />
         </g>}
       </svg>
     </div>

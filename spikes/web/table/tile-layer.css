@@ -1,0 +1,2 @@
+.tile-layer { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.tile-layer img { position: absolute; display: block; }

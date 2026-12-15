@@ -1,0 +1,222 @@
+import { createHash } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import sharp from 'sharp';
+import { maxAxis, type Grid } from '../src/table/protocol.ts';
+import { maxUvttBytes, parseUvtt, type UvttMap } from '../src/table/uvtt.ts';
+import { buildLevels } from '../src/tiles/pyramid.ts';
+
+export const maxMapBytes = maxUvttBytes;
+const maxSide = 16_384;
+const tileSize = 1024;
+const cacheBytes = 64 * 1024 * 1024;
+const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+const url = (bytes: Uint8Array) => 'data:image/webp;base64,' + Buffer.from(bytes).toString('base64');
+const decode = (bytes: Uint8Array) => sharp(bytes, { limitInputPixels: maxSide ** 2 }).timeout({ seconds: 30 });
+type MapInfo = { width: number; height: number; uvtt?: Omit<UvttMap, 'image'> };
+
+// Check the signature before passing input to any decoder. Some PNG decoders
+// silently show just the first frame of APNG, so also check the chunk headers.
+function staticFormat(data: Buffer) {
+  if (data.subarray(0, 3).toString('hex') === 'ffd8ff') return 'jpeg';
+  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') {
+    if (data.toString('latin1', 12, 16) === 'VP8X' && (data[20]! & 2)) return;
+    return 'webp';
+  }
+  if (data.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') return;
+  for (let i = 8, n = 0; i + 12 <= data.length && n < 65_536; i += data.readUInt32BE(i) + 12, n++) {
+    const chunk = data.toString('latin1', i + 4, i + 8);
+    if (chunk === 'acTL') return;
+    if (chunk === 'IDAT') return 'png';
+  }
+}
+
+async function inspect(source: Buffer, uvtt: boolean) {
+  const format = staticFormat(source);
+  const meta = format && await decode(source).metadata().catch(() => undefined);
+  if (!meta || meta.format !== format || (meta.pages ?? 1) !== 1) {
+    throw Error('Нужна статичная карта PNG, JPEG или WebP до 16 384 × 16 384 пикселей.');
+  }
+  if (uvtt && (meta.orientation ?? 1) !== 1) {
+    throw Error('Экспортируйте Universal VTT без поворота EXIF, чтобы сохранить совмещение стен и карты.');
+  }
+  const { width, height } = meta.autoOrient;
+  if (width > maxSide || height > maxSide) throw Error('Сторона карты превышает 16 384 пикселя.');
+  // Force a real decode before committing the source. Never forward EXIF or embedded thumbnails.
+  const preview = await decode(source).autoOrient()
+    .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 85 }).toBuffer().catch(() => { throw Error('Не удалось прочитать изображение карты.'); });
+  return { width, height, preview };
+}
+
+function region(grid: Grid, width: number, height: number, level: number, col: number, row: number) {
+  const { cols, rows, cellPx, offsetX, offsetY } = grid;
+  if (![level, col, row, cols, rows].every(Number.isSafeInteger) || level < 0 || col < 0 || row < 0
+    || cols < 1 || rows < 1 || cols > maxAxis || rows > maxAxis || ![cellPx, offsetX, offsetY].every(Number.isFinite)
+    || cellPx < 1 || offsetX < 0 || offsetY < 0
+    || offsetX + cols * cellPx > width + 0.5 || offsetY + rows * cellPx > height + 0.5) return;
+  const w = cols * cellPx, h = rows * cellPx;
+  const layer = buildLevels(Math.round(w), Math.round(h), tileSize)[level];
+  if (!layer || col >= layer.cols || row >= layer.rows) return;
+  const span = tileSize / layer.scale;
+  // Snap absolute source edges once. A fractional crop can differ from its
+  // rounded pyramid width by one pixel. Reserve at least one for the last tile.
+  function axis(offset: number, length: number, limit: number, index: number, count: number) {
+    const end = Math.min(limit, Math.round(offset + length));
+    const edge = (i: number) => i === count ? end : Math.min(Math.round(offset) + i * span, end - 1);
+    return [edge(index), edge(index + 1) - edge(index)] as const;
+  }
+  const [left, sourceWidth] = axis(offsetX, w, width, col, layer.cols);
+  const [top, sourceHeight] = axis(offsetY, h, height, row, layer.rows);
+  return {
+    crop: { left, top, width: sourceWidth, height: sourceHeight },
+    width: Math.min(tileSize, layer.width - col * tileSize),
+    height: Math.min(tileSize, layer.height - row * tileSize),
+  };
+}
+
+type Tile = NonNullable<ReturnType<typeof region>>;
+
+// Freeze the tile's visibility before the first await. Work in source pixels
+// so that a fractional offset and cell size don't cause two rounding errors.
+function visibility(tile: Tile, grid: Grid, revealed?: ReadonlySet<number>) {
+  if (revealed === undefined) return { key: 'gm' };
+  if (!revealed.size) return;
+  const { cols, rows, cellPx, offsetX, offsetY } = grid;
+  const { left, top, width, height } = tile.crop;
+  const edges = (count: number, start: number, size: number) =>
+    Array.from({ length: count + 1 }, (_, i) => Math.max(0, Math.min(size, start + i * cellPx)));
+  const xs = edges(cols, offsetX - left, width), ys = edges(rows, offsetY - top, height);
+  const mask = Buffer.alloc(cols * rows);
+  let open = 0, hidden = 0;
+  for (let y = 0; y < rows; y++) {
+    if (ys[y] === ys[y + 1]) continue;
+    for (let x = 0; x < cols; x++) {
+      if (xs[x] === xs[x + 1]) continue;
+      const index = y * cols + x;
+      if (revealed.has(index)) {
+        if (Math.round(xs[x]!) < Math.round(xs[x + 1]!) && Math.round(ys[y]!) < Math.round(ys[y + 1]!)) open++;
+      } else { mask[index] = 1; hidden++; }
+    }
+  }
+  if (!open) return;
+  if (!hidden) return { key: 'open' };
+  return { key: hash(mask), mask, xs, ys };
+}
+
+async function render(source: Uint8Array, tile: Tile, fog: NonNullable<ReturnType<typeof visibility>>) {
+  let image = decode(source).autoOrient().extract(tile.crop);
+  if (fog.mask) {
+    // Erase RGB as well as alpha *before* any resampling or lossy encoding.
+    // A sharp composite on a resize pipeline would run after the resize.
+    const raw = await image.ensureAlpha().raw().toBuffer();
+    const { width, height } = tile.crop;
+    const { xs, ys, mask } = fog;
+    for (let y = 0; y < ys.length - 1; y++) {
+      for (let x = 0; x < xs.length - 1; x++) {
+        if (!mask[y * (xs.length - 1) + x]) continue;
+        // A source pixel straddling a fog edge belongs to the hidden side.
+        for (let line = Math.floor(ys[y]!); line < ys[y + 1]!; line++) {
+          raw.fill(0, (line * width + Math.floor(xs[x]!)) * 4, (line * width + Math.ceil(xs[x + 1]!)) * 4);
+        }
+      }
+    }
+    image = sharp(raw, { raw: { width, height, channels: 4 }, limitInputPixels: maxSide ** 2 });
+  }
+  return image.resize(tile.width, tile.height, { fit: 'fill' }).webp({ quality: 85, effort: 3 }).toBuffer();
+}
+
+/** Original images and GM metadata survive restarts. Rendered tiles are disposable. */
+export class MapTiles {
+  #db: DatabaseSync;
+  #cache = new Map<string, Buffer>();
+  #bytes = 0;
+  #pending = new Map<string, Promise<Buffer>>();
+  #queue = Promise.resolve();
+  #importBytes = 0;
+
+  constructor(db: DatabaseSync) {
+    this.#db = db;
+    db.exec(`CREATE TABLE IF NOT EXISTS map_sources (
+      id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL,
+      uvtt TEXT, preview BLOB NOT NULL, source BLOB NOT NULL)`);
+  }
+
+  // Even a small compressed upload or zoomed-out tile can decode to 16k × 16k.
+  // Serialize the heavy work and let the next request proceed after a failure.
+  #enqueue<T>(run: () => Promise<T>) {
+    const job = this.#queue.then(run);
+    this.#queue = job.then(() => {}, () => {});
+    return job;
+  }
+
+  info(id: string): MapInfo | undefined {
+    const row = this.#db.prepare('SELECT width, height, uvtt FROM map_sources WHERE id=?').get(id);
+    if (!row) return;
+    return {
+      width: Number(row.width), height: Number(row.height),
+      ...(row.uvtt ? { uvtt: JSON.parse(String(row.uvtt)) } : {}),
+    };
+  }
+
+  async preview(id: string) {
+    const row = this.#db.prepare('SELECT preview FROM map_sources WHERE id=?').get(id);
+    if (!row) throw Error('Карта не найдена.');
+    return url(row.preview as Uint8Array);
+  }
+
+  async import(data: Buffer, uvtt: boolean) {
+    if (data.length > maxMapBytes) throw Error('Размер файла карты превышает 160 МБ.');
+    if (this.#importBytes + data.length > maxMapBytes) throw Error('Дождитесь загрузки предыдущей карты.');
+    // Hash the whole upload. Two UVTT exports can share an image but have different walls.
+    const id = hash(data);
+    const saved = this.info(id);
+    if (saved && !!saved.uvtt === uvtt) return { id, ...saved, preview: await this.preview(id) };
+    this.#importBytes += data.length;
+    return this.#enqueue(async () => {
+      let source = data, geometry: MapInfo['uvtt'];
+      if (uvtt) {
+        const { image, ...map } = parseUvtt(data.toString('utf8'));
+        source = Buffer.from(image.slice(image.indexOf(',') + 1), 'base64');
+        geometry = map;
+      }
+      const { width, height, preview } = await inspect(source, uvtt);
+      this.#db.prepare('INSERT OR IGNORE INTO map_sources (id, width, height, uvtt, preview, source) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, width, height, geometry ? JSON.stringify(geometry) : null, preview, source);
+      return { id, width, height, preview: url(preview), ...(geometry && { uvtt: geometry }) };
+    }).finally(() => { this.#importBytes -= data.length; });
+  }
+
+  async tile(id: string, grid: Grid, level: number, col: number, row: number, revealed?: ReadonlySet<number>) {
+    const size = this.#db.prepare('SELECT width, height FROM map_sources WHERE id=?').get(id);
+    if (!size) return;
+    const tile = region(grid, Number(size.width), Number(size.height), level, col, row);
+    if (!tile) return;
+    const fog = visibility(tile, grid, revealed);
+    if (!fog) return;
+    const key = [id, grid.cols, grid.rows, grid.cellPx, grid.offsetX, grid.offsetY, level, col, row, fog.key].join('/');
+    const hit = this.#cache.get(key);
+    if (hit) {
+      this.#cache.delete(key);
+      this.#cache.set(key, hit);
+      return hit;
+    }
+    const pending = this.#pending.get(key);
+    if (pending) return pending;
+    // Defer even the SQLite blob read until this request gets its turn.
+    if (this.#pending.size >= 128) return;
+    const job = this.#enqueue(async () => {
+      const source = this.#db.prepare('SELECT source FROM map_sources WHERE id=?').get(id)!.source as Uint8Array;
+      const bytes = await render(source, tile, fog);
+      this.#cache.set(key, bytes);
+      this.#bytes += bytes.length;
+      while (this.#bytes > cacheBytes || this.#cache.size > 512) {
+        const oldest = this.#cache.keys().next().value!;
+        this.#bytes -= this.#cache.get(oldest)!.length;
+        this.#cache.delete(oldest);
+      }
+      return bytes;
+    }).finally(() => this.#pending.delete(key));
+    this.#pending.set(key, job);
+    return job;
+  }
+}
