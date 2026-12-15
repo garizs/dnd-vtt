@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, ImagePlus, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, ImagePlus, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
 import type { LocationInfo, View } from '../../src/table/protocol.ts';
 import { parseYouTube, watchUrl } from '../../src/table/youtube.ts';
 import type { Send } from './connection.ts';
@@ -11,6 +11,8 @@ const text = {
   library: 'Библиотека локаций',
   show: 'Показать игрокам',
   create: 'Новая локация',
+  copy: 'Создать копию',
+  copyHint: 'Копия откроется только у мастера. Расстановка сохранится, бой и расход действий сбросятся.',
   name: 'Название локации',
   music: 'Музыка · YouTube',
   musicHint: 'Музыка запускается на ПК мастера при показе локации. Нужен интернет. При приватной подготовке музыка не запускается.',
@@ -27,6 +29,9 @@ export function Locations({ view, images, send, disabled, error }: Props) {
   const locations = view.locations ?? [];
   const current = locations.find(location => location.id === view.locationId);
   const editing = typeof open === 'object' ? locations.find(location => location.id === open.id) : undefined;
+  const changed = !!editing && editing.id !== view.locationId;
+  const selectedRow = useRef<HTMLDivElement>(null);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [editing?.id]);
   const preparing = !!current && current.id !== view.activeId;
   const showHint = view.curtain ? text.behindCurtain : 'Перейти на эту локацию на ТВ и телефонах';
 
@@ -35,9 +40,14 @@ export function Locations({ view, images, send, disabled, error }: Props) {
   }
 
   function prepare(location: LocationInfo) {
-    if (editing?.id === location.id || !canDiscard()) return;
+    if (editing?.id !== location.id && !canDiscard()) return;
     if (location.id === view.locationId) setOpen({ id: location.id });
     else send({ type: 'selectScene', id: location.id }, () => setOpen({ id: location.id }));
+  }
+
+  function reorder(index: number) {
+    const before = locations[index], after = locations[index + 1];
+    if (before && after) send({ type: 'reorderScene', before: before.id, after: after.id });
   }
 
   return <>
@@ -61,8 +71,17 @@ export function Locations({ view, images, send, disabled, error }: Props) {
         <div className="locations-layout">
           <section className="locations-browser" aria-label="Список локаций">
             <div className="locations-list" data-testid="locations-list">
-              {locations.map(location => <div className={'location-row' + (editing?.id === location.id ? ' is-selected' : '')}
+              {locations.map((location, index) => <div className={'location-row' + (editing?.id === location.id ? ' is-selected' : '')}
+                ref={editing?.id === location.id ? selectedRow : undefined}
                 data-testid="location-row" data-location-id={location.id} key={location.id}>
+                {locations.length > 1 && <div className="location-order">
+                  <button type="button" className="icon" disabled={disabled || index === 0}
+                    title="Переместить выше" aria-label={'Переместить выше · ' + location.name}
+                    data-testid="location-up" onClick={() => reorder(index - 1)}><ChevronUp /></button>
+                  <button type="button" className="icon" disabled={disabled || index === locations.length - 1}
+                    title="Переместить ниже" aria-label={'Переместить ниже · ' + location.name}
+                    data-testid="location-down" onClick={() => reorder(index)}><ChevronDown /></button>
+                </div>}
                 <button type="button" className="location-prepare" disabled={disabled}
                   aria-pressed={view.locationId === location.id} title={'Подготовить: ' + location.name}
                   data-testid="location-prepare" onClick={() => prepare(location)}>
@@ -86,9 +105,12 @@ export function Locations({ view, images, send, disabled, error }: Props) {
               onClick={() => { if (canDiscard()) setOpen('create'); }}><Plus />{text.create}</button>
           </section>
           <section className="locations-settings" aria-label={open === 'create' ? text.create : 'Настройки локации'}>
+            {changed && <button type="button" className="plain" disabled={disabled}
+              onClick={() => prepare(editing)}>Выбранная локация изменилась. Вернуться к «{editing.name}»</button>}
             {open === 'create' || editing ? <LocationForm key={editing?.id ?? 'create'} location={editing}
-              locations={locations} activeId={view.activeId} disabled={disabled} send={send} onDirty={setDirty}
+              locations={locations} activeId={view.activeId} disabled={disabled || changed} send={send} onDirty={setDirty}
               currentMap={editing?.id === view.locationId && view.map ? images.get(view.map) : undefined}
+              copied={id => { if (id) setOpen({ id }); }}
               created={() => setOpen(undefined)} updated={() => setOpen(undefined)}
               deleted={() => setOpen(view.activeId ? { id: view.activeId } : 'create')} /> :
               <p>Локация больше недоступна. Выберите другую или создайте новую.</p>}
@@ -110,11 +132,12 @@ type FormProps = {
   send: Send;
   onDirty: (dirty: boolean) => void;
   created: (id?: string) => void;
+  copied: (id?: string) => void;
   updated: () => void;
   deleted: () => void;
 };
 
-function LocationForm({ location, locations, activeId, currentMap, disabled, send, onDirty, created, updated, deleted }: FormProps) {
+function LocationForm({ location, locations, activeId, currentMap, disabled, send, onDirty, created, copied, updated, deleted }: FormProps) {
   const [name, setName] = useState(location?.name ?? '');
   const [music, setMusic] = useState(location?.music ? watchUrl(location.music) : '');
   const [confirm, setConfirm] = useState(false);
@@ -173,7 +196,12 @@ function LocationForm({ location, locations, activeId, currentMap, disabled, sen
   }
 
   return <form className="location-form" data-testid="location-form" aria-busy={loading} onSubmit={submit}>
-    <div className="location-form-heading"><MapPin /><h3>{location ? 'Настройки локации' : text.create}</h3></div>
+    <div className="location-form-heading">
+      <MapPin /><h3>{location ? 'Настройки локации' : text.create}</h3>
+      {location && <button type="button" className="location-copy" disabled={disabled || dirty}
+        data-testid="location-copy" title={dirty ? 'Сначала сохраните изменения' : text.copyHint}
+        onClick={() => send({ type: 'copyScene', id: location.id }, copied)}><Copy />{text.copy}</button>}
+    </div>
     <section className="location-map" aria-label="Карта локации">
       <div className={'location-map-preview' + (loading ? ' is-loading' : '')} data-testid="location-map-preview">
         {preview ? <img src={preview} alt="Предпросмотр карты локации" data-testid="location-map-image" /> :

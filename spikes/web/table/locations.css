@@ -17,6 +17,11 @@ dialog:has(.locations-dialog) > header { margin-bottom: 12px; }
 .location-row { display: flex; align-items: center; border: 1px solid var(--edge); border-radius: 10px; background: #121c1d; margin-bottom: 7px; padding-right: 4px; min-width: 0; }
 .location-row:last-child { margin-bottom: 0; }
 .location-row.is-selected { background: #2a2b23; border-color: #9b8152; }
+.location-order { display: grid; margin-left: 3px; border-right: 1px solid var(--edge); padding-right: 3px; }
+.location-order button.icon { min-width: 32px; min-height: 30px; padding: 4px; color: var(--muted); }
+.location-order button:enabled:hover { color: var(--gold); }
+.location-order button:disabled { opacity: .24; }
+.location-order svg { width: 16px; height: 16px; }
 .location-row .location-prepare { flex: 1; min-width: 0; display: grid; justify-items: start; justify-content: stretch; gap: 7px; text-align: left; padding: 12px; background: transparent; border: 0; font-weight: 500; }
 .location-prepare:hover { background: #ffffff08; }
 .location-row-name { overflow-wrap: anywhere; line-height: 1.35; }
@@ -32,9 +37,11 @@ dialog:has(.locations-dialog) > header { margin-bottom: 12px; }
 .location-new { width: 100%; border-style: dashed; color: var(--gold); background: transparent; }
 .locations-settings { min-width: 0; padding-left: 24px; border-left: 1px solid var(--edge); }
 .location-form { display: grid; gap: 10px; }
-.location-form-heading { display: flex; align-items: center; gap: 8px; color: var(--gold); margin-bottom: 2px; }
+.location-form-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--gold); margin-bottom: 2px; }
 .location-form-heading h3 { font-size: 20px; }
 .location-form-heading svg { width: 17px; height: 17px; }
+.location-form-heading .location-copy { margin-left: auto; min-height: 34px; padding: 6px 10px; gap: 6px; font-size: 12px; }
+.location-copy svg { width: 15px; height: 15px; }
 .location-form label { font-size: 13px; }
 .location-form input { font-size: 14px; }
 .location-form input[aria-invalid=true] { border-color: #c97c65; }
