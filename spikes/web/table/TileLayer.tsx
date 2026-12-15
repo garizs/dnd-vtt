@@ -83,6 +83,8 @@ export function TileLayer({ view }: { view: View }) {
     const layer = ref.current!;
     const win = layer.ownerDocument.defaultView!;
     const scroller = layer.closest<HTMLElement>('.scroller');
+    // A scroll inside the sheet's shadow tree never reaches the window.
+    const localScroll = layer.getRootNode() === win.document ? null : scroller;
     const { cols, rows, cellPx } = view.grid!;
     const width = Math.round(cols * cellPx), height = Math.round(rows * cellPx);
     const info: PyramidInfo = { name: view.art!.id, width, height, tileSize, format: 'webp',
@@ -104,6 +106,7 @@ export function TileLayer({ view }: { view: View }) {
     const transform = new MutationObserver(schedule);
     if (win.frameElement) transform.observe(win.frameElement, { attributes: true, attributeFilter: ['style'] });
     win.addEventListener('scroll', schedule, true);
+    localScroll?.addEventListener('scroll', schedule);
     win.addEventListener('resize', schedule);
     win.visualViewport?.addEventListener('resize', schedule);
     win.visualViewport?.addEventListener('scroll', schedule);
@@ -113,6 +116,7 @@ export function TileLayer({ view }: { view: View }) {
       resize.disconnect();
       transform.disconnect();
       win.removeEventListener('scroll', schedule, true);
+      localScroll?.removeEventListener('scroll', schedule);
       win.removeEventListener('resize', schedule);
       win.visualViewport?.removeEventListener('resize', schedule);
       win.visualViewport?.removeEventListener('scroll', schedule);

@@ -62,11 +62,14 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
+  const inCombat = !!view.turn;
+  const myTurn = view.turn === view.self;
   useLayoutEffect(() => {
     const board = ref.current;
     if (!zoom || !board || !self) return;
     const scroller = board.parentElement!;
-    // Initiative and turn controls change the space left for the map on phones.
+    // Center synchronously when turn controls change the height. The first tap
+    // can arrive before ResizeObserver handles a new layout.
     const center = () => scroller.scrollTo({
       left: (self.x+.5)*board.clientWidth/cols - scroller.clientWidth/2,
       top: (self.y+.5)*board.clientHeight/rows - scroller.clientHeight/2,
@@ -75,7 +78,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     const observer = new ResizeObserver(center);
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [zoom, self?.x, self?.y, cols, rows]);
+  }, [zoom, self?.x, self?.y, self?.defeated, cols, rows, inCombat, myTurn]);
   const pathBox = `0 0 ${cols * 100} ${rows * 100}`;
   const points = plan?.path?.cells.map(p => (p.x*100+50)+','+(p.y*100+50)).join(' ');
   // Cut only reachable cells out of the shade, avoiding up to 40,000 SVG nodes.
@@ -104,6 +107,9 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   }
   return <div className={'board' + (zoom ? ' enlarged' : '')} ref={ref}
     style={{ '--cols': cols, '--rows': rows } as CSSProperties}
+    // Mark the board as a touch target. Otherwise Chromium redirects taps on
+    // the last row of a dense overview to the nearby zoom button.
+    onClick={mode === 'play' ? () => {} : undefined}
     onDragOver={e => { if (drop) e.preventDefault(); }}
     onDrop={e => {
       e.preventDefault();

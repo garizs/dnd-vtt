@@ -15,6 +15,7 @@ import { rehearseAreas } from './areas-e2e.ts';
 import { rehearseParty } from './party-e2e.ts';
 import { checkReinforcement, checkReturnedHealth, rehearseHealth, returnToCombat } from './health-e2e.ts';
 import { rehearseLocations } from './locations-e2e.ts';
+import { rehearseMaps } from './maps-e2e.ts';
 import { rehearseOpportunities } from './opportunities-e2e.ts';
 
 const lan = args().lan;
@@ -291,11 +292,7 @@ try {
   await gm.locator('.details h3').getByText('Тень').waitFor();
   await gm.locator('.details').getByText('Показать').click();
   await tv.locator('.piece', { hasText: 'Тень' }).locator('img').waitFor();
-  await gm.locator('input[type=file]').setInputFiles(resolve(WEB_DIST, 'icon-512.png'));
-  await gm.getByText('Показать всем').click();
-  await tv.locator('.board > img').waitFor();
-  await gm.getByText('Переправа', { exact: true }).click();
-  await tv.locator('.board > canvas').waitFor();
+  await rehearseMaps(gm, tv, phone, other, capture);
   await gm.getByText('Добавить моба').click();
   await gm.getByLabel('Имя').fill('Страж');
   await gm.getByLabel('Количество').fill('3');
