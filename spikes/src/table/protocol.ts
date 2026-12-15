@@ -60,6 +60,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('selectScene'), id }),
   z.object({ type: z.literal('showScene'), id }),
   z.object({ type: z.literal('deleteScene'), id }),
+  z.object({ type: z.literal('undo'), id }),
   z.object({ type: z.literal('copyScene'), id }),
   z.object({ type: z.literal('reorderScene'), before: id, after: id }),
   z.object({ type: z.literal('login'), key: z.string().length(48) }),
@@ -120,6 +121,7 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  undo?: { id: string; label: string };
   rolls?: Roll[];
   area?: Area;
   areaRevision?: number;

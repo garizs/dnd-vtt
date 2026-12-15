@@ -1,0 +1,58 @@
+import { randomUUID } from 'node:crypto';
+import { actionsOf } from '../src/table/actions.ts';
+import type { Command, View } from '../src/table/protocol.ts';
+import type { Campaign } from './locations.ts';
+
+// Keep an immutable reference to the campaign before the last accepted GM edit.
+// Never restore credentials, undo a roll, or rewind across another participant's write.
+export type Undo = { before: Campaign; ticket: NonNullable<View['undo']> };
+const edits = {
+  area: 'область', action: 'ресурсы хода', slots: 'ячейки', health: 'изменение HP',
+  turn: 'управление боем', advance: 'переход хода', initiative: 'очередь',
+  move: 'перемещение', resolveMove: 'решение о реакциях', defeat: 'отметку поражения',
+  opportunities: 'настройку реакций', map: 'смену карты', hide: 'видимость',
+  add: 'добавление мобов', addHero: 'добавление героя', edit: 'правку участника',
+  remove: 'удаление участника', createScene: 'создание локации', updateScene: 'правку локации',
+  copyScene: 'копирование локации', reorderScene: 'перестановку локаций',
+  deleteScene: 'удаление локации', showScene: 'переход на другую локацию',
+} satisfies Partial<Record<Command['type'], string>>;
+
+export function rememberEdit(before: Campaign, cmd: Command): Undo | undefined {
+  if (!Object.hasOwn(edits, cmd.type)) return;
+  if (cmd.type === 'remove' && Object.values(before.owners).includes(cmd.id)) return;
+  return { before, ticket: { id: randomUUID(), label: edits[cmd.type as keyof typeof edits] } };
+}
+
+// A late command sent against the old state must not suddenly become valid again.
+// Only advance affected revisions. Bumping unrelated counters could signal edits
+// to a hidden creature to a phone that shouldn't receive any update at all.
+export function restoreEdit(current: Campaign, undo: Undo): Campaign {
+  const restored = structuredClone(undo.before);
+  for (const scene of restored.scenes) {
+    const now = current.scenes.find(s => s.id === scene.id);
+    if (!now) continue;
+    if (scene.pendingMove && scene.pendingMove.request !== now.pendingMove?.request) {
+      scene.pendingMove.request = randomUUID();
+    }
+    if (scene.revision !== now.revision) scene.revision = Math.max(scene.revision, now.revision) + 1;
+    if (scene.areaRevision !== now.areaRevision) {
+      scene.areaRevision = Math.max(scene.areaRevision ?? 0, now.areaRevision ?? 0) + 1;
+    }
+    for (const token of scene.tokens) {
+      const after = now.tokens.find(t => t.id === token.id);
+      if (!after) continue;
+      if (token.healthRevision !== after.healthRevision) {
+        token.healthRevision = Math.max(token.healthRevision ?? 0, after.healthRevision ?? 0) + 1;
+      }
+      if (token.slots?.revision !== after.slots?.revision) {
+        const revision = Math.max(token.slots?.revision ?? 0, after.slots?.revision ?? 0) + 1;
+        token.slots = { revision, levels: token.slots?.levels ?? [] };
+      }
+      if (scene.turn && token.actions?.revision !== after.actions?.revision) {
+        const revision = Math.max(actionsOf(token).revision, actionsOf(after).revision) + 1;
+        token.actions = { ...actionsOf(token), revision };
+      }
+    }
+  }
+  return restored;
+}

@@ -7,6 +7,7 @@ import {
 } from '../src/table/initiative.ts';
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
+import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
@@ -69,6 +70,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   const last = db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
   const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
   let campaign = loadCampaign(saved);
+  let undo: Undo | undefined;
   for (const scene of campaign.scenes) checkPendingMove(scene);
   const migratedHealth = migrateHealth(campaign);
   const save = db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)');
@@ -118,6 +120,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
         view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
         view.activeId = campaign.activeId;
+        view.undo = undo?.ticket;
         view.opportunities = campaign.opportunities !== false;
         if (scene.pendingMove) {
           const { request, id, at, cost, exits } = scene.pendingMove;
@@ -165,6 +168,16 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     }
     const scene = currentScene(campaign, seat?.role === 'gm');
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
+    if (cmd.type === 'undo') {
+      if (seat?.role !== 'gm') return reject('access');
+      if (undo?.ticket.id !== cmd.id) return reject('stale');
+      const restored = restoreEdit(campaign, undo);
+      save.run(cmd.type, JSON.stringify(restored));
+      campaign = restored;
+      undo = undefined;
+      send(socket, { type: 'ack' });
+      return publish();
+    }
     const draft = structuredClone(campaign);
     const next = currentScene(draft, seat?.role === 'gm');
     let key: string | undefined;
@@ -407,6 +420,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       // Staging a scene, including behind the curtain, must not change what the group hears.
       if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
       save.run(cmd.type, JSON.stringify(draft));
+      undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
       campaign = draft;
     }
     // Change live sessions only after SQLite has accepted the new ownership.

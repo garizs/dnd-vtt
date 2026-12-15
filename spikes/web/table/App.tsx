@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   CircleSlash2, Copy, Dices, Eye, EyeOff, ImagePlus, Maximize,
-  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, X,
+  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { cols, rows, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
 import { planMove } from '../../src/table/movement.ts';
@@ -126,8 +126,18 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     else send({ type: 'move', id: actor.id, from: { x: actor.x, y: actor.y }, turn: null, at: dest });
   }
   function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
+  function undoLast() {
+    if (view.undo) send({ type: 'undo', id: view.undo.id }, () => choose());
+  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
+          && !area.placement && !modal && !disabled && !view.paused && view.undo && !document.querySelector('dialog[open]')
+          && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
+        e.preventDefault();
+        undoLast();
+        return;
+      }
       if (modal || pending || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
         || e.defaultPrevented) return;
       if (area.placement) {
@@ -158,6 +168,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     <header className="top">
       <div className="brand"><Dices /><h1>{ru.title}</h1><small>{ru.gm}</small></div>
       <span className="spacer" />
+      <button type="button" className="icon" data-testid="undo" onClick={undoLast}
+        disabled={disabled || !view.undo || !!area.placement || view.paused}
+        title={view.undo ? 'Отменить ' + view.undo.label + ' · Ctrl+Z' : 'Нет действий для отмены · Ctrl+Z'}>
+        <Undo2 />
+      </button>
       <Dice view={view} send={send} disabled={disabled || !!view.paused} error={error} />
       {!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
       <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}<b>{view.online?.length}</b></button>
