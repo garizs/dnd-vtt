@@ -1,0 +1,54 @@
+.scene .mark-open { min-width: 42px; padding-inline: 10px; gap: 7px; }
+.scene .mark-open[aria-pressed=true], .mark-kinds button[aria-pressed=true] {
+  background: #393327; color: var(--gold); border-color: var(--gold);
+}
+.mark-editor p, .mark-editor small, .mark-editor label { font-size: 13px; line-height: 1.45; }
+.mark-editor textarea { resize: vertical; }
+.mark-editor input[aria-invalid=true] { border-color: #ffac98; }
+.mark-editor .check { cursor: pointer; gap: 6px; }
+.mark-kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.mark-kinds button { font-size: 12px; gap: 5px; flex-direction: column; padding-inline: 0; }
+.mark-kinds svg { width: 22px; height: 22px; }
+.mark-editor .mark-info { display: flex; gap: 8px; color: var(--gold); align-items: center; }
+.mark-list { flex: 1; overflow-y: auto; min-height: 80px; padding: 4px; margin: -4px; }
+.mark-list button { width: 100%; padding: 12px; margin-bottom: 6px; }
+.mark-list span { flex: 1; text-align: left; overflow-wrap: anywhere; }
+.mark-list svg:last-child { color: var(--muted); width: 16px; }
+.mark-editor .mark-submit { margin-top: auto; }
+.mark-editor .primary { flex: 1; }
+
+.map-mark, .mark-aim > span {
+  position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows));
+  display: grid; place-items: center; container-type: inline-size; pointer-events: none;
+}
+.map-mark { z-index: 1; grid-template: 100% / 100%; color: #89f1d3; }
+.workspace .map-mark { z-index: 5; }
+.map-mark.secret { color: #ffd48e; }
+.map-mark.draft { box-shadow: inset 0 0 0 2px currentColor; background: #eed09222; }
+.map-mark svg {
+  width: 54%; height: 54%; padding: 6%; margin-bottom: 18%; background: #112023;
+  border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 2px 4px #0009;
+}
+.map-mark.secret svg { border-style: dashed; }
+.map-mark.occupied svg { place-self: start end; width: 40%; height: 40%; padding: 3%; }
+.map-mark span {
+  position: absolute; bottom: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: #10191ef5; padding: .12em .4em; border-radius: 4px;
+  font: 600 clamp(10px, 22cqw, 24px)/1.2 system-ui, sans-serif; max-width: min(290cqw, 220px);
+}
+.map-mark.occupied span { bottom: 100%; }
+.map-mark.occupied.top-row span { bottom: auto; top: 100%; }
+.board .mark-aim, .board .mark-aim:hover {
+  position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  z-index: 6; cursor: crosshair; background: transparent; touch-action: manipulation;
+}
+.mark-aim > span { visibility: hidden; }
+.mark-aim:focus-visible > span {
+  visibility: visible; background: #0c191bd9; box-shadow: inset 0 0 0 2px var(--gold); color: var(--gold);
+}
+@media (max-width: 1440px) {
+  .mark-open span { display: none; }
+}
+@media (max-height: 800px) {
+  .panel.mark-editor { gap: 11px; padding-block: 15px; }
+}

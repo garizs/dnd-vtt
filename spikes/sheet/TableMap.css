@@ -3,6 +3,7 @@
 @import '../web/table/opportunities.css';
 @import '../web/table/areas.css';
 @import '../web/table/fog.css';
+@import '../web/table/marks.css';
 @import '../web/table/tile-layer.css';
 
 /* Keep the existing board palette and inherit the sheet's light/dark controls. */

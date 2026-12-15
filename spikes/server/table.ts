@@ -9,6 +9,8 @@ import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import { MapTiles } from './map-tiles.ts';
+import { applyMark, publicMarks } from '../src/table/marks.ts';
+import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
@@ -69,6 +71,8 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     tokens, map: open ? null : scene.map, grid: open && scene.map ? grid : scene.grid,
     locationId: scene.id, locationName: scene.name, blank: scene.blank,
     art: artFor(scene, gm),
+    marks: gm ? scene.marks : publicMarks(scene.marks, grid, scene.fog),
+    markRevision: gm ? scene.markRevision ?? 0 : undefined,
     fog: scene.fog, fogRevision: gm ? scene.fogRevision ?? 0 : undefined,
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
     rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat),
@@ -297,6 +301,20 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           next.areaRevision = cmd.revision + 1;
         }
         next.casts = next.casts!.filter(c => c !== notice);
+      } else if (cmd.type === 'mark') {
+        if (!cmd.context) return reject('sceneChanged');
+        if (next.pendingMove) return reject('pending');
+        if (cmd.mapRevision !== (next.mapRevision ?? 0) || cmd.revision !== (next.markRevision ?? 0)) return reject('stale');
+        const updated = applyMark(next.marks, cmd.change, board);
+        if (!updated) return reject('invalid');
+        next.marks = updated;
+        next.markRevision = cmd.revision + 1;
+      } else if (cmd.type === 'group') {
+        if (!cmd.context) return reject('sceneChanged');
+        if (next.pendingMove) return reject('pending');
+        const updated = applyGroup(next.tokens, cmd);
+        if (typeof updated === 'string') return reject(updated);
+        next.tokens = updated;
       } else if (cmd.type === 'fog') {
         if (!cmd.context) return reject('sceneChanged');
         if (next.pendingMove) return reject('pending');
@@ -608,7 +626,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       }
     }
     if (cmd.type !== 'login') {
-      if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
+      if (['join', 'addHero', 'add', 'hide', 'remove', 'group'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
             || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile')

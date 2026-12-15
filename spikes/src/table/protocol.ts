@@ -6,6 +6,8 @@ import { slotChange, type SpellSlots } from './slots.ts';
 import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
 import { actRequest, type TurnActs } from './abilities.ts';
 import { castRequest } from './casting.ts';
+import { markChange, type MapMark, type PublicMark } from './marks.ts';
+import { groupCommand } from './groups.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -75,6 +77,8 @@ const location = z.object({ name: z.string().trim().min(1).max(48), music: youtu
 export type LocationInfo = z.infer<typeof location> & { id: string };
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
 export const command = z.discriminatedUnion('type', [
+  groupCommand,
+  z.object({ type: z.literal('mark'), change: markChange, revision, mapRevision: revision }),
   rollCommand,
   sceneForm.extend({ type: z.literal('createScene') }),
   sceneForm.extend({ type: z.literal('updateScene'), id }),
@@ -165,11 +169,14 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   defeated?: boolean;
   id: string;
   kind: 'hero' | 'mob';
+  group?: string;
   portrait: string | null;
   hidden?: boolean;
   stats?: Stats;
 };
 export interface View {
+  marks?: (MapMark | PublicMark)[];
+  markRevision?: number;
   fog?: string;
   fogged?: boolean;
   fogRevision?: number;

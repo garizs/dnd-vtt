@@ -29,13 +29,19 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
   const board = grid ?? defaultGrid;
   const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
   if (scene.tokens.some(t => !inBounds(t, board))
+      || scene.marks?.some(m => !inBounds(m, board))
       || templates.some(a => a && (a.origin.x > board.cols || a.origin.y > board.rows))) return 'fit';
   // A mask belongs to one raster alignment. Keep replacement artwork closed
   // until deliberately revealed, even when the new dimensions happen to match.
   const previous = scene.grid ?? defaultGrid;
-  if (scene.fog && (scene.map !== map || scene.asset !== asset || previous.cellPx !== board.cellPx
+  const replaced = scene.map !== map || scene.asset !== asset || previous.cellPx !== board.cellPx
       || previous.cols !== board.cols || previous.rows !== board.rows
-      || previous.offsetX !== board.offsetX || previous.offsetY !== board.offsetY)) {
+      || previous.offsetX !== board.offsetX || previous.offsetY !== board.offsetY;
+  if (replaced && scene.marks?.some(m => m.revealed)) {
+    scene.marks = scene.marks.map(m => ({ ...m, revealed: false }));
+    scene.markRevision = (scene.markRevision ?? 0) + 1;
+  }
+  if (scene.fog && replaced) {
     scene.fog = fillFog(board, false);
     scene.fogRevision = (scene.fogRevision ?? 0) + 1;
   }

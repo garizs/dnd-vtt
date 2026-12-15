@@ -29,6 +29,8 @@ import { Dice, DisplayRoll } from './Dice.tsx';
 import { Slots } from './Slots.tsx';
 import { useAreaTool } from './Areas.tsx';
 import { useFogTool } from './Fog.tsx';
+import { useMarkTool } from './Marks.tsx';
+import { Groups } from './Groups.tsx';
 
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
@@ -78,7 +80,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const { pendingMove: pending, awaitingLocation } = view;
   const area = useAreaTool(view, send, disabled);
   const fog = useFogTool(view, send, disabled || !!area.placement);
-  const drawing = !!(area.placement || fog.placement);
+  const marks = useMarkTool(view, send, disabled || !!area.placement || !!fog.placement);
+  const drawing = !!(area.placement || fog.placement || marks.placement);
   const actor = drawing ? undefined : pending ? active : current;
   const destination = drawing ? undefined : pending?.at ?? at;
   const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid) : undefined;
@@ -153,7 +156,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
-          && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement) && !document.querySelector('dialog[open]')
+          && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement) && !document.querySelector('dialog[open]')
           && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
         e.preventDefault();
         if (fog.placement) fog.undo();
@@ -170,7 +173,16 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         if (e.key === 'Escape') fog.close();
         return;
       }
+      if (marks.placement) {
+        if (e.key === 'Escape') marks.close();
+        return;
+      }
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        marks.open();
+        return;
+      }
       if (e.code === 'KeyF') {
         e.preventDefault();
         fog.open();
@@ -213,26 +225,27 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
-        {fog.controls}
-        {!fog.placement && area.controls}
+        {!fog.placement && !area.placement && marks.controls}
+        {!marks.placement && fog.controls}
+        {!marks.placement && !fog.placement && area.controls}
         <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
         <div className="stage" inert={view.paused || !!pending}><Board key={view.locationId} {...{ view, images, plan }}
           at={destination} selected={actor?.id} select={choose} target={move} drop={drop}
-          placement={area.placement} fogPlacement={fog.placement} /></div>
+          placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} /></div>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
       {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} cancel={() => place(undefined)} /> :
-        <footer>{drawing ? <span>{fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
+        <footer>{drawing ? <span>{marks.placement ? 'Метки' : fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
           : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
           : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
-    {fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
+    {marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
       <Casts {...{ view, disabled, send, error }} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
@@ -245,7 +258,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         {!preparing && <TransferHero hero={active} send={send} disabled={disabled} playUrl={view.playUrl}
           online={!!view.online?.includes(active.id)} error={error} />}
       </MoveDecision> : <>
-        <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b></header>
+        <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b>
+          <Groups key={view.locationId} view={view} images={images} send={send} error={error} selected={current?.id}
+            disabled={disabled || !!view.paused || !!pending} /></header>
         <div className="roster-add">
           <button className="primary" disabled={!available} onClick={() => addAtCell('add')}>
             <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</button>

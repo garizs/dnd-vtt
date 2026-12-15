@@ -7,6 +7,7 @@ import { mode } from './connection.ts';
 import { areaCells } from '../../src/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 import { FogLayer, type FogPlacement } from './Fog.tsx';
+import { MarksLayer, type MarkPlacement } from './Marks.tsx';
 import { TileLayer } from './TileLayer.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
@@ -48,6 +49,7 @@ type Props = {
   drop?: (file: File, dest: Cell) => void;
   placement?: AreaPlacement;
   fogPlacement?: FogPlacement;
+  markPlacement?: MarkPlacement;
 };
 // SVG keeps fractional cell boundaries aligned with tokens even on a dense grid.
 function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
@@ -58,10 +60,10 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
-  const aiming = !!(placement || fogPlacement);
+  const aiming = !!(placement || fogPlacement || markPlacement);
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
@@ -175,6 +177,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <Avatar token={t} images={images} />
       <span className="tag" style={label(t)}>{t.name}</span>
     </div>)}
+    <MarksLayer view={view} placement={markPlacement} />
     {placement && <AimArea {...placement} />}
   </div>;
 }

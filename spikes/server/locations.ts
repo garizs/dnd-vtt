@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beginTurn, reviseActions } from '../src/table/actions.ts';
 import type { HeroProfile } from '../src/table/profile.ts';
+import type { MapMark } from '../src/table/marks.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
 import { colors, defaultGrid, exampleSpeed, inBounds, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
@@ -9,6 +10,8 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  marks?: MapMark[];
+  markRevision?: number;
   fog?: string;
   fogRevision?: number;
   casts?: View['casts'];

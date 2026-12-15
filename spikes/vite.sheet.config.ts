@@ -16,7 +16,7 @@ const isolateBoardStyles: Plugin = {
   enforce: 'pre',
   transform(code, id) {
     if (!id.startsWith(table) || !id.endsWith('.tsx')) return;
-    return code.replace(/^import\s+['"]\.\/(?:areas|fog|tile-layer|initiative|opportunities)\.css['"];?$/gm, '');
+    return code.replace(/^import\s+['"]\.\/(?:areas|fog|marks|tile-layer|initiative|opportunities)\.css['"];?$/gm, '');
   },
 };
 
