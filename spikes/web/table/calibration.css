@@ -1,0 +1,58 @@
+dialog:has(> .calibration) { width: min(1140px, calc(100vw - 32px)); padding: 22px; }
+dialog:has(> .calibration) > header { margin-bottom: 10px; }
+.calibration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.calibration small, .calibration label { font-size: 13px; }
+.calibration-map { display: grid; grid-template-rows: auto minmax(clamp(280px, 52dvh, 640px), 1fr) auto; gap: 10px; }
+.calibration-file, .calibration-mark, .calibration-actions, .calibration-look,
+.calibration-result > div, .calibration-slider span { display: flex; align-items: center; gap: 8px; }
+.calibration-file { min-width: 0; gap: 4px; }
+.calibration-file > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calibration-file small { margin-inline: 5px; white-space: nowrap; }
+.calibration-file button.icon { padding: 5px; min-width: 32px; min-height: 32px; }
+.calibration-stage {
+  display: flex;
+  container-type: size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #0d1516;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.calibration-stage > svg { height: auto; margin: auto; user-select: none; }
+.calibration-stage > svg.measurable { cursor: crosshair; touch-action: none; }
+.calibration-stage > svg > * { pointer-events: none; }
+.calibration-mark button { min-height: 35px; padding: 5px 12px; white-space: nowrap; }
+.calibration-mark button[aria-pressed=true] { color: var(--gold); border-color: #9b8152; background: #393327; }
+.calibration-mark small { margin-left: 4px; }
+.calibration-settings { display: flex; flex-direction: column; gap: 15px; padding-left: 22px; border-left: 1px solid var(--edge); }
+.calibration-result > div { color: var(--gold); font-size: 18px; margin-bottom: 4px; }
+.calibration-fields { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.calibration-fields label { min-width: 0; }
+.calibration-fields input { padding: 7px; font-size: 15px; }
+.calibration-fields input[aria-invalid=true] { border-color: #ff957a; }
+.calibration-fields input[readonly] { color: var(--muted); background: var(--bg); }
+.calibration-look { border-top: 1px solid var(--edge); padding-top: 15px; }
+.calibration-look .check { font-size: 15px; color: inherit; }
+.calibration-look input[type=color] { margin-left: auto; width: 45px; padding: 3px 6px; min-height: 34px; cursor: pointer; }
+.calibration-look input[type=checkbox] { margin: 0; }
+.calibration-slider span { justify-content: space-between; }
+.calibration-slider output { color: #f4efdf; }
+.calibration-slider input[type=range] { min-height: 22px; margin: 0; }
+.calibration-warning { display: flex; gap: 8px; color: #f2d7a7; }
+.calibration-warning svg { width: 16px; height: 16px; margin-top: 1px; }
+.calibration-settings small[role=alert] { margin: 0; }
+.calibration-actions { margin-top: auto; }
+.calibration-actions .primary { flex: 1; }
+@media (max-width: 770px) {
+  dialog:has(> .calibration) { padding: 16px; }
+  .calibration { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .calibration-map { grid-template-rows: auto clamp(170px, 35dvh, 380px) auto; }
+  .calibration-settings { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--edge); gap: 12px; }
+  .calibration-mark { flex-wrap: wrap; }
+  .calibration-mark small { flex: 1 1 155px; margin: 0; }
+}
