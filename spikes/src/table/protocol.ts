@@ -11,6 +11,15 @@ export const cell = z.object({
   y: z.int().min(0).lt(rows),
 });
 export type Cell = z.infer<typeof cell>;
+// A template starts on a grid crossing, including the far edges. Lengths are
+// feet. The angle runs clockwise from east in screen coordinates.
+const length = z.int().min(1).max(999);
+export const area = z.object({
+  kind: z.enum(['cone', 'cube', 'sphere', 'cylinder', 'line']),
+  origin: z.object({ x: z.int().min(0).max(cols), y: z.int().min(0).max(rows) }),
+  size: length, width: length, angle: z.number().min(0).lt(360),
+});
+export type Area = z.infer<typeof area>;
 export type ReachExit = { id: string; from: Cell; to: Cell };
 export type PendingMove = { request: string; id: string; at: Cell; cost: number; exits?: ReachExit[] };
 // PHB 2014 p. 195 / SRD 5.1 p. 95. Individual reach may differ.
@@ -69,6 +78,7 @@ export const command = z.discriminatedUnion('type', [
     preview: z.object({ path: z.array(cell).max(cols * rows), cost: z.int().nonnegative(), risk: z.boolean() }).optional(),
   }),
   z.object({ type: z.literal('opportunities'), enabled: z.boolean() }),
+  z.object({ type: z.literal('area'), area: area.nullable(), revision }),
   z.object({ type: z.literal('cancelMove'), id, request: id }),
   z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(cols * rows) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
@@ -100,6 +110,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  area?: Area;
+  areaRevision?: number;
   locationId?: string;
   locationName?: string;
   blank?: boolean;

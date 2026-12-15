@@ -8,6 +8,8 @@ import {
 } from '../src/table/initiative.ts';
 
 type Board = {
+  area?: View['area'];
+  areaRevision?: number;
   tokens: Token[];
   map: string | null;
   turn: string | null;

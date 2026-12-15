@@ -40,6 +40,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   return {
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: scene.map, locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    // Clients determine hits from their own visible roster. No private target IDs on the wire.
+    area: scene.area,
+    areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
     invite: seat.role !== 'play' ? invite : undefined,
     curtain: seat.role === 'gm' && campaign.curtain ? true : undefined,
     presentation: seat.role === 'gm' ? campaign.presentation : undefined,
@@ -203,7 +206,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
-      if (cmd.type === 'opportunities') {
+      if (cmd.type === 'area') {
+        if (!cmd.context) return reject('sceneChanged');
+        if (cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
+        next.area = cmd.area ?? undefined;
+        next.areaRevision = cmd.revision + 1;
+      } else if (cmd.type === 'opportunities') {
         if (draft.scenes.some(s => s.pendingMove)) return reject('pending');
         draft.opportunities = cmd.enabled;
       } else if (cmd.type === 'resolveMove' || cmd.type === 'cancelMove') {
