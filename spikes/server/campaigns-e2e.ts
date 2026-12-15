@@ -11,7 +11,9 @@ import { registerTable } from './table.ts';
 const app = Fastify();
 await app.register(fastifyStatic, { root: WEB_DIST });
 await app.register(fastifyWebsocket);
-const key = registerTable(app, ':memory:', () => origin);
+// Advertise a synthetic LAN address in the QR. The test opens the same path
+// via loopback, without reaching out to a real phone or another host.
+const key = registerTable(app, ':memory:', 'http://192.0.2.1');
 const origin = await app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const screens = ensureDir(resolve(DATA, 'table-e2e'));
@@ -23,7 +25,21 @@ try {
   const button = (key: string) => gm.getByTestId('campaign-' + key);
   const name = 'По следам каравана';
   const rule = 'Правило нашей группы';
+  let probe = '';
+  gm.on('response', async response => {
+    if (response.url().endsWith('/api/table/readiness') && response.ok()) probe = (await response.json()).id;
+  });
   await gm.goto(origin + '/gm#' + key);
+  await gm.getByRole('button', { name: /Пригласить/ }).first().click();
+  await gm.getByTestId('readiness-open').click();
+  await gm.getByTestId('readiness').getByRole('img').waitFor();
+  assert.match(probe, /^[0-9a-f]{32}$/);
+  const phone = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await phone.goto(origin + '/check/' + probe);
+  await phone.getByText('Связь работает', { exact: false }).waitFor();
+  await gm.getByTestId('link-ok').waitFor();
+  await phone.close();
+  await gm.keyboard.press('Escape');
   await button('open').click();
   await button('edit').click();
   await button('name').fill(name);

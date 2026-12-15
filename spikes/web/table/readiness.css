@@ -1,0 +1,7 @@
+.check-table { display: grid; gap: 8px; text-align: left; }
+.check-table h3 { margin: 6px 0 0; font-size: 1.1rem; }
+.check-table p, .check-table small { margin: 0; line-height: 1.4; }
+.check-table img { width: 168px; height: 168px; justify-self: center; border-radius: 10px; }
+.check-table b, .check-table [role=alert] { color: #ffbc99; }
+.check-table [role=status] { color: #80ddbd; font-weight: 650; }
+.check-table button { margin-top: 6px; }

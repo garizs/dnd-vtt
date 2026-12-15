@@ -32,6 +32,7 @@ import { useFogTool } from './Fog.tsx';
 import { useMarkTool } from './Marks.tsx';
 import { Groups } from './Groups.tsx';
 import { Campaigns } from './Campaigns.tsx';
+import { Readiness } from './Readiness.tsx';
 
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
@@ -69,7 +70,7 @@ function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
 function Master({ view, images, send, disabled, error }: TableProps) {
   const [id, select] = useState<string>();
   const [at, place] = useState<Cell>();
-  const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'remove'>();
+  const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'check' | 'remove'>();
   const [dropped, setDropped] = useState<{ img: HTMLImageElement; name: string }>();
   const [copy, setCopy] = useState<Token>();
   const [fileError, setFileError] = useState(false);
@@ -323,6 +324,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       {view.invite && <Invite url={view.invite} />}
       <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
         {view.invite ? ru.stop : ru.start}</button>
+      <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>Проверить связь и файлы</button>
+    </Modal>}
+    {modal === 'check' && <Modal title="Проверка перед игрой" close={close}>
+      <Readiness playUrl={view.playUrl} />
+      <button className="plain wide" onClick={() => setModal('invite')}>К приглашению</button>
     </Modal>}
     {modal === 'hero' && at && <Modal title={ru.createHero} close={close}>
       <p>{ru.heroHint}</p>

@@ -1,0 +1,139 @@
+// Browser acceptance test for the finished portable application. No .data,
+// development server, external requests, browser profiles or real heroes.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { tapCell } from '../../spikes/server/actions-e2e.ts';
+
+// Synthetic legacy save as in spikes/server/sheet-e2e.ts. PHB 2014 pp. 29, 112–114.
+const hero = {
+  v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human',
+  classes: [{ classId: 'wizard', level: 3, subclassId: 'evocation' }],
+  base: { str: 8, dex: 13, con: 14, int: 15, wis: 12, cha: 10 },
+  hp: { current: 17, temp: 2 }, slotsUsed: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+  spells: ['fire-bolt', 'burning-hands', 'magic-missile', 'shield']
+    .map(id => ({ id, classId: 'wizard', prepared: true })),
+  notes: 'Только для владельца',
+};
+
+const dir = resolve(import.meta.dirname, '../../../work/windows');
+const cwd = mkdtempSync(join(dir, 'browser-'));
+process.env.TMP = process.env.TEMP = cwd;
+const { chromium, devices } = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'))('playwright');
+const child = spawn(join(dir, 'DndVtt-win-x64.exe'), ['--test-browser'], {
+  env: {
+    LOCALAPPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
+    SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32'),
+  },
+  cwd, stdio: ['pipe', 'ignore', 'inherit', 'ipc'], timeout: 80000, windowsHide: true,
+});
+const exit = once(child, 'exit');
+let browser;
+try {
+  const [{ origin, gm: key }] = await Promise.race([
+    once(child, 'message'), exit.then(() => { throw Error('Приложение завершилось до старта проверки'); }),
+  ]);
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const issues = [];
+  const frames = [];
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
+  async function open(options) {
+    const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+    context.setDefaultTimeout(6500);
+    await context.route('**/*', route => {
+      if (new URL(route.request().url()).origin === origin) return route.continue();
+      issues.push('Внешний HTTP-запрос');
+      return route.abort();
+    });
+    context.on('page', page => {
+      page.on('pageerror', error => issues.push(error.name));
+      page.on('console', msg => { if (msg.type() === 'error') issues.push('Ошибка в консоли'); });
+      page.on('response', res => { if (res.status() >= 400) issues.push(res.status()); });
+      page.on('websocket', ws => {
+        assert.equal(ws.url(), origin.replace('http:', 'ws:') + '/api/table');
+        ws.on('framesent', ({ payload }) => frames.push(payload.toString()));
+        ws.on('framereceived', ({ payload }) => frames.push(payload.toString()));
+      });
+    });
+    return context.newPage();
+  }
+  const gm = await open({ viewport: { width: 1366, height: 768 } });
+  const player = await open({ ...devices['Pixel 7'], viewport: { width: 360, height: 800 } });
+  await gm.goto(origin + '/gm#' + key);
+  const opened = gm.context().waitForEvent('page');
+  await gm.getByTestId('broadcast-open').click();
+  const tv = await opened;
+  await tv.setViewportSize({ width: 1920, height: 1080 });
+  const code = await tv.locator('.invitation strong').innerText();
+  assert.match(code, /^\d{4}$/);
+  await player.goto(origin + '/sheet/?code=' + code);
+  const picker = player.waitForEvent('filechooser');
+  await player.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await (await picker).setFiles({ name: 'wizard.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
+  await player.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
+  await player.getByRole('button', { name: 'Скрыть', exact: true }).tap();
+  await player.getByRole('button', { name: 'Открыть стол' }).tap();
+  await player.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+  assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
+  await player.getByTestId('sheet-join').tap();
+  await player.getByTestId('sheet-connected').waitFor();
+  await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
+  await tv.getByTitle('Мира · C5').waitFor();
+  await player.locator('.bottomnav').getByText('Магия').tap();
+  const row = gm.locator('.list .row').filter({ hasText: hero.name });
+  const slots = row.getByTestId('slots-button');
+  await slots.filter({ hasText: '5/6' }).waitFor();
+  await row.locator('.person').click();
+  await gm.getByText('Передать ход', { exact: true }).click();
+  await tv.locator('[data-initiative-role=current]').getByText(hero.name).waitFor();
+  await player.getByTestId('sheet-enter').tap();
+  const map = player.getByTestId('table-map');
+  await map.getByText('Ваш ход').waitFor();
+  await map.getByRole('button', { name: 'Вся карта' }).tap();
+  await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
+  await tapCell(player, 3, 4);
+  await map.getByText('Переместить · D5').tap();
+  await tv.getByTitle('Мира · D5').waitFor();
+  // PHB 2014 p. 257, Magic Missile. Choose the higher-level slot and a public target.
+  await player.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+  await player.locator('[data-spell=magic-missile]').tap();
+  const spell = player.getByRole('dialog');
+  await spell.getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
+  await spell.locator('.stat.hl .vl').filter({ hasText: '4 ×' }).waitFor();
+  const targets = player.getByTestId('spell-map');
+  assert.equal(await targets.getByText(/Вожак/).count(), 0);
+  await targets.getByRole('button', { name: /Волк/ }).tap();
+  await player.getByTestId('sheet-cast').tap();
+  await slots.filter({ hasText: '4/6' }).waitFor();
+  await gm.getByTestId('gm-casts').click();
+  const missile = gm.getByRole('dialog', { name: 'Волшебная стрела' });
+  await missile.getByText('Мира · Уровень 2').waitFor();
+  await missile.getByText('Волк · M6').waitFor();
+  await missile.getByRole('button', { name: 'Принято' }).click();
+  const panel = id => gm.getByTestId('campaign-' + id);
+  await panel('open').click();
+  const downloading = gm.waitForEvent('download');
+  await panel('export').click();
+  const bytes = readFileSync(await (await downloading).path());
+  assert(!bytes.includes(key) && !bytes.includes(hero.notes));
+  await panel('import').setInputFiles({ name: 'test.zip', mimeType: 'application/zip', buffer: bytes });
+  await panel('select').filter({ hasText: 'копия' }).click();
+  await panel('confirm').click();
+  await panel('open').filter({ hasText: 'копия' }).waitFor();
+  await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
+  assert(!frames.some(s => s.includes(hero.notes)));
+  assert.deepEqual(issues, []);
+  console.log('OK: Chromium, offline assets, GM + TV, JSON import, code, turn, move, upcast, target, slot, GM approval, ZIP restore');
+} catch (error) {
+  throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
+} finally {
+  try { await browser?.close(); }
+  finally {
+    if (child.exitCode === null) child.stdin.end('\r\n');
+    const [code] = await exit;
+    assert.equal(code, 0);
+  }
+}

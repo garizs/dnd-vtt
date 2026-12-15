@@ -24,6 +24,14 @@ try {
 
 export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
 
+export async function readiness(id?: string) {
+  const response = await fetch('/api/table/readiness' + (id ? '/' + id : ''), {
+    method: id ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + key }, cache: 'no-store',
+  });
+  if (!response.ok) throw Error(response.status === 404 ? 'Срок проверки истёк.' : 'Проверка недоступна.');
+  return response.json();
+}
+
 export async function libraryFetch(path: string, init: RequestInit = {}) {
   if (mode !== 'gm' || !/^\/api\/table\/library(?:[/?]|$)/.test(path)) throw Error('Откройте окно мастера.');
   const headers = new Headers(init.headers);

@@ -8,6 +8,7 @@ import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import { openGames } from './campaigns.ts';
+import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '../src/table/marks.ts';
 import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
@@ -97,7 +98,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   const gmKey = secret();
   const games = openGames(app, file, gmKey);
   let campaign = games.initial;
-  let { save, read, insert, maps } = games.active;
+  let { db, save, read, insert, maps } = games.active;
+  registerReadiness(app, () => ({ db, campaign }), gmKey);
   let undo: Undo | undefined;
   function image(data: string | null | undefined) {
     if (!data) return null;
@@ -118,7 +120,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     campaign = next;
     undo = undefined;
     if (switched) {
-      ({ save, read, insert, maps } = game);
+      ({ db, save, read, insert, maps } = game);
       displayKey = secret();
       const old = code;
       do { code = String(randomInt(10000)).padStart(4, '0'); } while (old === code);
