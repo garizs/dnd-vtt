@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": ["es2023", "dom", "dom.iterable"],
     "module": "preserve",
+    "jsx": "react-jsx",
     "moduleResolution": "bundler",
     "types": ["vite/client"]
   },

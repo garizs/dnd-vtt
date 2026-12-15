@@ -1,5 +1,5 @@
 /**
- * Spike (б): the table screen opened in Chrome/Edge on the PC and cast to the Android TV.
+ * Spike (б): the table window rendered on the PC and streamed to the TV.
  * - four grid columns with 40/56/80/112 px cells (on a 55" 1080p TV one inch ≈ 40 px, ТЗ раздел 11);
  * - text samples 24/32/48 px; a millisecond clock to photograph PC and TV together (cast latency);
  * - a token moving on its own (smoothness) and a token moved from a phone (/pwa.html → «Двинуть токен»);

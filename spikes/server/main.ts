@@ -14,7 +14,8 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import QRCode from 'qrcode';
 import type { WebSocket } from 'ws';
 import { lanAddresses } from './lan.ts';
-import { args, CERT_DIR, ensureDir, REPORTS_DIR, TILES_DIR, WEB_DIST } from './paths.ts';
+import { registerTable } from './table.ts';
+import { args, DATA, CERT_DIR, ensureDir, REPORTS_DIR, TILES_DIR, WEB_DIST } from './paths.ts';
 
 const a = args();
 const certFile = resolve(CERT_DIR, 'fullchain.pem');
@@ -41,7 +42,15 @@ await app.register(fastifyStatic, {
   maxAge: '7d',
   immutable: true,
 });
-await app.register(fastifyWebsocket);
+await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });
+
+const lan = lanAddresses();
+const local = `http://localhost:${port}`;
+const address = a.lan ?? lan[0]?.ip;
+const origin = certInfo
+  ? `https://${certInfo.domain}${port === 443 ? '' : ':' + port}`
+  : address ? `http://${address}:${port}` : local;
+const gmKey = registerTable(app, resolve(DATA, 'rehearsal.sqlite'), origin);
 
 // ---- WebSocket: ping echo + token-move relay from phones to /display ----
 type Role = 'display' | 'phone' | 'other';
@@ -107,8 +116,9 @@ app.get('/qr.svg', async (req, reply) => {
 });
 
 await app.listen({ port, host: '0.0.0.0' });
-const lan = lanAddresses();
 console.log('');
+console.log(`Репетиция · личная ссылка ГМа (не показывать игрокам): ${https ? origin : local}/gm#${gmKey}`);
+if (!address && !https) console.warn('Нет адреса LAN для QR. Укажите --lan <IPv4 компьютера>.');
 if (https && certInfo) {
   console.log(`HTTPS: https://${certInfo.domain}${port === 443 ? '' : `:${port}`}/  ${certInfo.staging ? '(STAGING-сертификат: браузер ругается, это нормально только для пробы)' : ''}`);
 } else {

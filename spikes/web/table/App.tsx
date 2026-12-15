@@ -1,0 +1,312 @@
+import { createRoot } from 'react-dom/client';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  CircleSlash2, Copy, Dices, Eye, EyeOff, ImagePlus, Maximize,
+  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, X,
+} from 'lucide-react';
+import { cols, rows, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
+import { planMove } from '../../src/table/movement.ts';
+import { MovePreview, Meter } from './Movement.tsx';
+import { Board, Avatar } from './Board.tsx';
+import { Editor, loadImage, MapEditor, Modal } from './Editor.tsx';
+import { mode, room, useTable, type Send } from './connection.ts';
+import { ru } from './ru.ts';
+import './style.css';
+import { GMInitiative, PhoneInitiative, DisplayInitiative } from './Initiative.tsx';
+import { GMShow, DisplayShow } from './Presentation.tsx';
+import { Broadcast, Intermission } from './Broadcast.tsx';
+import { RecoverPhone, TransferHero } from './Recovery.tsx';
+import { Locations } from './Locations.tsx';
+import { Soundtrack } from './Soundtrack.tsx';
+import { HealthButton } from './Health.tsx';
+import { useHealthPanel } from './HealthPanel.tsx';
+
+function Invite({ url }: { url: string }) {
+  const [qr, setQR] = useState('');
+  useEffect(() => { void QRCode.toDataURL(url, { width: 420, margin: 3 }).then(setQR); }, [url]);
+  return <div className="invitation">
+    <h2>{ru.invitation}</h2>
+    {url.includes('//localhost:') ? <p>{ru.noNetwork}</p> :
+      <>{qr && <img src={qr} alt={ru.qr} />}<p>{ru.qr}</p></>}
+    <strong>{url.slice(-4)}</strong><small>{new URL(url).host}/play</small>
+  </div>;
+}
+
+type TableProps = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
+const title = (view: View) => view.locationName ?? (view.map ? ru.custom : ru.scene);
+
+function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
+  if (view.presentation) return <DisplayShow view={view} images={images} />;
+  return <main className="display">
+    <div className="stage"><Board view={view} images={images} /></div>
+    {view.invite && <aside><Invite url={view.invite} /></aside>}
+    {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
+  </main>;
+}
+
+function Master({ view, images, send, disabled, error }: TableProps) {
+  const [id, select] = useState<string>();
+  const [at, place] = useState<Cell>();
+  const [modal, setModal] = useState<'add' | 'hero' | 'edit' | 'invite' | 'remove' | 'map'>();
+  const [dropped, setDropped] = useState<{ img: HTMLImageElement; name: string }>();
+  const [copy, setCopy] = useState<Token>();
+  const [map, setMap] = useState<HTMLImageElement>();
+  const [fileError, setFileError] = useState(false);
+  const current = view.tokens.find(t => t.id === id);
+  const preparing = view.activeId !== view.locationId;
+  const lockedHero = preparing && current?.kind === 'hero';
+  const hp = useHealthPanel(view, true, send, disabled, error);
+  const active = view.tokens.find(t => t.id === view.turn);
+  const plan = current ? planMove(view.tokens, current, view.turn, at) : undefined;
+  const preview = current && plan && at && !sameCell(current, at);
+  const first = current && !current.hidden && !current.defeated ? current
+    : view.tokens.find(t => t.kind === 'hero' && !t.defeated) ?? view.tokens.find(t => !t.hidden && !t.defeated);
+  useEffect(() => {
+    close();
+    setFileError(false);
+    choose(view.turn ?? undefined);
+  }, [view.locationId]);
+  useEffect(() => {
+    if (!modal && view.turn) choose(view.turn);
+    else if (current) place(undefined);
+  }, [view.turn]);
+  const empty = Array.from({ length: rows*cols }, (_, i) => ({ x: i%cols, y: Math.floor(i/cols) }))
+    .filter(p => !view.tokens.some(t => sameCell(t, p)));
+  const available = empty[0];
+  const heroLimit = view.tokens.filter(t => t.kind === 'hero').length >= maxHeroes;
+  function addAtCell(kind: 'add' | 'hero') {
+    const dest = (!current && at) || available;
+    if (!dest) return;
+    select(undefined);
+    place(dest);
+    setModal(kind);
+  }
+  const close = () => { setModal(undefined); setDropped(undefined); setCopy(undefined); };
+  function duplicate(original: Token) {
+    const base = original.name.replace(/ \d+$/, '').slice(0, 28);
+    let n = 2;
+    while (view.tokens.some(t => t.name === base + ' ' + n)) n++;
+    const distance = (p: Cell) => Math.abs(p.x - original.x) + Math.abs(p.y - original.y);
+    place(empty.sort((a, b) => distance(a) - distance(b))[0]);
+    select(undefined);
+    setCopy({ ...original, name: base + ' ' + n });
+    setModal('add');
+  }
+  async function drop(file: File, dest: Cell) {
+    setFileError(false);
+    try {
+      const img = await loadImage(file);
+      setDropped({ img, name: file.name.replace(/\.[^.]+$/, '').slice(0,32) });
+      select(undefined);
+      place(dest);
+      setModal('add');
+    } catch { setFileError(true); }
+  }
+  function choose(next?: string) { select(next); place(undefined); }
+  function move(dest: Cell, dragged?: string) {
+    const actor = dragged ? view.tokens.find(t => t.id === dragged) : current;
+    if (!actor) return place(dest);
+    choose(actor.id);
+    if (sameCell(actor, dest)) return;
+    if (view.turn) place(dest);
+    else send({ type: 'move', id: actor.id, from: { x: actor.x, y: actor.y }, turn: null, at: dest });
+  }
+  function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (modal || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
+        || e.defaultPrevented || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) return;
+      const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
+      if (current && !lockedHero && digit && (e.shiftKey || /^\d$/.test(e.key))) {
+        e.preventDefault();
+        hp.open(current, { digit, heal: e.shiftKey });
+        return;
+      }
+      if (e.key === 'Escape') choose();
+      if (current?.kind === 'mob' && ['h', 'р'].includes(e.key.toLowerCase())) toggle(current);
+      if (!lockedHero && current && e.key === 'Delete') setModal('remove');
+    }
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  });
+  async function chooseMap(file: File) {
+    setFileError(false);
+    try { setMap(await loadImage(file)); setModal('map'); }
+    catch { setFileError(true); }
+  }
+  const alert = error && <small role="alert">{error}</small>;
+  return <main className="gm">
+    <header className="top">
+      <div className="brand"><Dices /><h1>{ru.title}</h1><small>{ru.gm}</small></div>
+      <span className="spacer" />
+      {!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
+      <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}<b>{view.online?.length}</b></button>
+      <Broadcast view={view} send={send} disabled={disabled} error={error}>
+        {view.preview && <Display view={view.preview} images={images} />}
+      </Broadcast>
+    </header>
+    <section className="workspace">
+      <header className="scene" inert={view.paused}>
+        <Locations {...{ view, images, send, disabled, error }} /><span className="spacer" />
+        {view.map && <button title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
+          <RotateCcw />{view.blank ? 'Без фона' : ru.original}</button>}
+        <label className="button upload"><ImagePlus />{ru.loadMap}
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
+            const f = e.target.files?.[0]; if (f) void chooseMap(f); e.target.value = '';
+          }} /></label>
+      </header>
+      {fileError && <small role="alert">{ru.badImage}</small>}
+      <div className="table-area">
+        <div className="stage" inert={view.paused}><Board key={view.locationId} {...{ view, images, at, plan }}
+          selected={id} select={choose} target={move} drop={drop} /></div>
+        {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
+      </div>
+      {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
+        disabled={disabled} send={send} cancel={() => place(undefined)} /> :
+        <footer>{hp.undoButton ?? <span>{current?.health?.max && !lockedHero
+          ? 'Введите число. Enter — урон, Shift + Enter — лечение.' : current ? ru.gmHint : ru.cellHint}</span>}
+          <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
+        </footer>}
+    </section>
+    <aside className="panel" inert={view.paused}>
+      {active && view.initiative
+        ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused} />
+        : <div className="turn"><Swords /><small>{ru.free}</small>
+          {first && <button onClick={() => send({ type: 'turn', id: first.id }, () => choose(first.id))}>{ru.startCombat}</button>}
+        </div>}
+      <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b></header>
+      <div className="roster-add">
+        <button className="primary" disabled={!available} onClick={() => addAtCell('add')}>
+          <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</button>
+        <button disabled={!available || heroLimit || preparing} title={preparing ? ru.party : heroLimit ? ru.full : ru.createHero}
+          onClick={() => addAtCell('hero')}><Plus />{ru.hero}</button>
+      </div>
+      <div className="list">
+        {!view.tokens.length && <p>{ru.noOne}</p>}
+        {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
+          <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}>
+            <Avatar token={t} images={images} />
+            <span><strong>{t.name}</strong><small>{coord(t)}
+              {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
+              {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
+              {t.defeated && ' · Повержен'}
+            </small></span>
+          </button>
+          <HealthButton token={t} disabled={disabled || (preparing && t.kind === 'hero')}
+            open={() => { choose(t.id); hp.open(t); }} />
+          {t.kind === 'mob' && <button className="icon" title={t.hidden ? ru.show : ru.hide} onClick={() => toggle(t)}>
+            {t.hidden ? <EyeOff /> : <Eye />}</button>}
+        </div>)}
+      </div>
+      {current && <section className="details">
+        <header><h3>{current.name}</h3><span className="spacer" />
+          {current.kind === 'hero' && !preparing && <TransferHero key={current.id} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
+            online={!!view.online?.includes(current.id)} error={error} />}
+          {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available} onClick={() => duplicate(current)}><Copy /></button>}
+          <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
+        <div className="health-actions">
+          <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
+          <button className={'defeat-button' + (current.health?.current === 0 ? ' at-zero' : '')}
+            data-testid="defeat" disabled={disabled || lockedHero} aria-pressed={!!current.defeated}
+            title={lockedHero ? ru.party : current.defeated ? 'Вернуть участника в очередь' : 'Отметить поверженным и пропускать ход'}
+            onClick={() => send({ type: 'defeat', id: current.id, defeated: !current.defeated })}>
+            {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? 'Вернуть в бой' : 'Повержен'}
+          </button>
+        </div>
+        {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
+          : plan && <Meter actor={current} plan={plan} />}
+        {current.stats?.note && <p>{current.stats.note}</p>}
+        <div className="actions">
+          {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
+            : !current.defeated && <button onClick={() => send({ type: 'turn', id: current.id }, () => place(undefined))}>
+              <Swords />{active === current ? ru.restart : ru.turn}</button>}
+          <button disabled={lockedHero} onClick={() => setModal('edit')} title={lockedHero ? ru.party : ru.edit}><Pencil />{ru.edit}</button>
+          <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
+        </div>
+      </section>}
+      {view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
+    </aside>
+    {hp.dialog}
+    {modal === 'invite' && <Modal title={ru.players} close={close}>
+      {view.invite && <Invite url={view.invite} />}
+      <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
+        {view.invite ? ru.stop : ru.start}</button>
+    </Modal>}
+    {modal === 'map' && map && <MapEditor send={send} img={map} close={close} preparing={preparing || !!view.curtain} />}
+    {modal === 'hero' && at && <Modal title={ru.createHero} close={close}>
+      <p>{ru.heroHint}</p>
+      <Editor heroAt={at} disabled={disabled} send={send} done={newId => { choose(newId); close(); }} />
+      {alert}
+    </Modal>}
+    {(modal === 'add' || modal === 'edit') && <Modal title={modal === 'add' ? ru.newMob : ru.edit} close={close}>
+      <Editor inCombat={!!active} token={copy ?? current} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
+        src={images.get((copy ?? current)?.portrait ?? '')} send={send} done={newId => { choose(newId ?? id); close(); }} />
+      {alert}
+    </Modal>}
+    {modal === 'remove' && current && <Modal title={ru.confirm} close={close}>
+      <p>{current.name} · {coord(current)} {current.kind === 'hero' && ru.kick}</p>
+      <button className="wide danger" onClick={() => send({ type: 'remove', id: current.id }, () => { choose(); close(); })}>{ru.remove}</button>
+    </Modal>}
+  </main>;
+}
+
+function Phone({ view, images, send, disabled, error }: TableProps) {
+  const me = view.tokens.find(t => t.id === view.self)!;
+  const active = view.tokens.find(t => t.id === view.turn);
+  const [editing, edit] = useState(false);
+  const [zoom, setZoom] = useState(true);
+  const [at, place] = useState<Cell>();
+  const hp = useHealthPanel(view, false, send, disabled, error);
+  const allowed = !me.defeated && (!active || active === me);
+  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated]);
+  const plan = planMove(view.tokens, me, view.turn, at);
+  return <main className="phone">
+    <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
+      <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
+    </button><HealthButton token={me} disabled={disabled} open={() => hp.open(me)} /></header>
+    {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled} />
+      : <div className="turn"><Swords />{ru.free}</div>}
+    <div className="scroller"><Board view={view} images={images} selected={me.id} at={at} zoom={zoom}
+      plan={allowed ? plan : undefined} target={p => { if (allowed) place(sameCell(p, me) ? undefined : p); }} /></div>
+    <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
+      <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
+    </footer>
+    {!me.defeated && <Meter actor={me} plan={plan} />}
+    {me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
+      : allowed ? at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
+      cancel={() => place(undefined)} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
+      : <p>{ru.waiting}</p>}
+    {hp.undoButton}
+    {hp.dialog}
+    {editing && <Modal title={ru.look} close={() => edit(false)}>
+      <Editor lockSpeed={!!active} token={me} src={images.get(me.portrait ?? '')} send={send} disabled={disabled} done={() => edit(false)} />
+      {error && <small role="alert">{error}</small>}
+    </Modal>}
+  </main>;
+}
+
+function App() {
+  const { view, send, status, busy, images, error, setError, pin } = useTable();
+  const offline = status === 'offline' || status === 'connecting';
+  const message = offline ? ru[status] : error;
+  const props = { images, send, disabled: busy || offline, error: message };
+  useEffect(() => { document.title = ru[mode] + ' · ' + ru.title; }, []);
+  return <>
+    {view ? <div inert={offline}>
+      {mode === 'gm' ? <Master view={view} {...props} />
+        : view.paused ? <Intermission phone={mode === 'play'} handout={!view.curtain} /> : mode === 'display'
+        ? <Display key={view.locationId} view={view} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}
+    </div> : <main className="entry">
+      <div className="brand"><Dices /><h1>{ru.title}</h1></div>
+      {mode === 'play' ? <>
+        <RecoverPhone send={send} disabled={props.disabled} pin={pin} />
+        <h2>{ru.look}</h2>{!room && <p>{ru.joinHint}</p>}
+        <Editor code={room} {...props} done={() => {}} />
+      </> : !offline && <p>{mode === 'gm' ? ru.openGM : ru.openTV}</p>}
+    </main>}
+    {message && <div className="toast" role="alert">{message}{!offline && <button className="icon" onClick={() => setError('')}><X /></button>}</div>}
+  </>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

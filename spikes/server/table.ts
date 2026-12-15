@@ -1,0 +1,379 @@
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import type { FastifyInstance } from 'fastify';
+import type { WebSocket } from 'ws';
+import {
+  advanceInitiative, editInitiative, startInitiative,
+} from '../src/table/initiative.ts';
+import { planMove } from '../src/table/movement.ts';
+import { changeHealth, startingHealth } from '../src/table/health.ts';
+import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
+
+import {
+  createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, resetMovement, spawnCell, syncParty, syncRoster, visibleIds,
+  type Campaign, type Scene,
+} from './locations.ts';
+
+type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
+const secret = () => randomBytes(24).toString('hex');
+const send = (socket: WebSocket, msg: Response) => socket.send(JSON.stringify(msg));
+
+function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string | undefined, preview = false): View {
+  // During preparation even a reconnecting device must receive no scene or new artwork.
+  if (!preview && campaign.curtain && seat.role !== 'gm') {
+    return { curtain: true, paused: true, tokens: [], map: null, turn: null };
+  }
+  // Opening on a handout must not also publish the map prepared behind it to phones.
+  if (campaign.presentation && seat.role !== 'gm') {
+    const show = seat.role === 'display' ? { presentation: campaign.presentation } : { paused: true };
+    return { ...show, tokens: [], map: null, turn: null };
+  }
+  const tokens = seat.role === 'gm' ? scene.tokens : scene.tokens.filter(t => !t.hidden).map(t => ({
+    ...(seat.role === 'play' && seat.id === t.id
+      ? { movement: t.movement, health: t.health, healthRevision: t.healthRevision }
+      : {}),
+    defeated: t.defeated,
+    id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
+  }));
+  const queue = scene.initiative;
+  return {
+    tokens, map: scene.map, locationId: scene.id, locationName: scene.name, blank: scene.blank,
+    invite: seat.role !== 'play' ? invite : undefined,
+    curtain: seat.role === 'gm' && campaign.curtain ? true : undefined,
+    presentation: seat.role === 'gm' ? campaign.presentation : undefined,
+    paused: !!campaign.presentation,
+    initiative: queue ? {
+      order: queue.order, round: queue.round, revision: scene.revision,
+      scores: seat.role === 'gm' ? queue.scores : undefined,
+    } : undefined,
+    turn: tokens.some(t => t.id === scene.turn) ? scene.turn : null,
+    self: seat.role === 'play' ? seat.id : undefined,
+  };
+}
+
+/** One rehearsal table. Launch keys and room code rotate on restart, player seats survive. */
+export function registerTable(app: FastifyInstance, file: string, origin: string | (() => string)) {
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, action TEXT, snapshot TEXT);
+    CREATE TABLE IF NOT EXISTS images (hash TEXT PRIMARY KEY, data TEXT);`);
+  const last = db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
+  const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
+  let campaign = loadCampaign(saved);
+  const migratedHealth = migrateHealth(campaign);
+  const save = db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)');
+  if (!saved || !('scenes' in saved) || migratedHealth) save.run(saved ? 'migrate' : 'start', JSON.stringify(campaign));
+  const read = db.prepare('SELECT data FROM images WHERE hash=?');
+  const insert = db.prepare('INSERT OR IGNORE INTO images VALUES (?, ?)');
+  function image(data: string | null | undefined) {
+    if (!data) return null;
+    const hash = createHash('sha256').update(data).digest('hex');
+    insert.run(hash, data);
+    return hash;
+  }
+
+  const gmKey = secret();
+  const displayKey = secret();
+  const code = String(randomInt(10000)).padStart(4, '0');
+  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
+  const attempts = new Map<string, { since: number; count: number }>();
+  // A guest can volunteer its own socket. Only the GM can assign a hero to it.
+  // No room code, roster or personal data is disclosed to this guest.
+  const recoveries = new Map<WebSocket, { pin: string; expires: number }>();
+
+  function recoveryTarget(pin: string) {
+    for (const [socket, ticket] of recoveries) {
+      if (ticket.expires <= Date.now() || socket.readyState !== 1) recoveries.delete(socket);
+      else if (ticket.pin === pin) return socket;
+    }
+    return undefined;
+  }
+
+  function publish() {
+    const seats = [...clients.values()].map(c => c.seat);
+    const base = typeof origin === 'function' ? origin() : origin;
+    const invite = campaign.open && !campaign.presentation ? base + '/j/' + code : undefined;
+    for (const [socket, client] of clients) {
+      const { seat, sent } = client;
+      const scene = currentScene(campaign, seat.role === 'gm');
+      if (socket.readyState !== 1) continue;
+      if (seat.role === 'play' && !scene.tokens.some(t => t.id === seat.id)) {
+        clients.delete(socket);
+        send(socket, { type: 'reject', reason: 'login' });
+        continue;
+      }
+      const view = projectFor(campaign, scene, seat, invite);
+      if (seat.role === 'gm') {
+        // Render the exact same public projection the display will get after reopening.
+        view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
+        view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
+        view.activeId = campaign.activeId;
+        view.soundtrack = campaign.soundtrack;
+        view.displayKey = displayKey;
+        view.playUrl = base + '/play';
+        const owned = new Set(Object.values(campaign.owners));
+        view.gmHeroes = scene.tokens.filter(t => t.kind === 'hero' && !owned.has(t.id)).map(t => t.id);
+        view.displays = seats.filter(s => s.role === 'display').length;
+        view.online = [...new Set(seats.flatMap(s => s.role === 'play' && scene.tokens.some(t => t.id === s.id) ? [s.id] : []))];
+      }
+      const snapshot = JSON.stringify({ type: 'view', view } satisfies Response);
+      // Avoid even a redundant update when the GM changes a private field.
+      if (client.previous === snapshot) continue;
+      client.previous = snapshot;
+      // Only transfer artwork referenced by this seat's projection, once per connection.
+      for (const hash of [view.presentation?.image, view.map, ...view.tokens.map(t => t.portrait)]) {
+        if (!hash || sent.has(hash)) continue;
+        send(socket, { type: 'image', hash, data: String(read.get(hash)!.data) });
+        sent.add(hash);
+      }
+      socket.send(snapshot);
+    }
+  }
+
+  function handle(socket: WebSocket, ip: string, cmd: Command) {
+    const reject = (reason: Extract<Response, { type: 'reject' }>['reason']) =>
+      send(socket, { type: 'reject', reason });
+    let seat = clients.get(socket)?.seat;
+    if (cmd.type === 'recover' || cmd.type === 'cancelRecovery') {
+      if (seat) return reject('access');
+      if (cmd.type === 'cancelRecovery') {
+        recoveries.delete(socket);
+        return send(socket, { type: 'ack' });
+      }
+      let pin: string;
+      do { pin = String(randomInt(1_000_000)).padStart(6, '0'); } while (recoveryTarget(pin));
+      recoveries.set(socket, { pin, expires: Date.now() + recoveryLifetime });
+      return send(socket, { type: 'ack', pin });
+    }
+    const scene = currentScene(campaign, seat?.role === 'gm');
+    if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
+    const draft = structuredClone(campaign);
+    const next = currentScene(draft, seat?.role === 'gm');
+    let key: string | undefined;
+    let id: string | undefined;
+    let transfer: { target: WebSocket; id: string; key: string } | undefined;
+
+    if (cmd.type === 'login') {
+      if (seat) return reject('access');
+      const owner = campaign.owners[cmd.key];
+      if (cmd.key === gmKey) seat = { role: 'gm' };
+      else if (cmd.key === displayKey) seat = { role: 'display' };
+      else if (owner) seat = { role: 'play', id: owner };
+      else return reject('login');
+    } else if (cmd.type === 'join') {
+      if (seat) return reject('access');
+      if (campaign.presentation || campaign.curtain) return reject('paused');
+      let attempt = attempts.get(ip);
+      if (!attempt || Date.now() - attempt.since > 60000) {
+        attempt = { since: Date.now(), count: 0 };
+        attempts.set(ip, attempt);
+      }
+      if (attempt.count >= 10 || !campaign.open || cmd.code !== code) {
+        attempt.count++;
+        return reject('code');
+      }
+      if (scene.tokens.filter(t => t.kind === 'hero').length >= maxHeroes) return reject('full');
+      const at = spawnCell(scene);
+      if (!at) return reject('full');
+      id = randomUUID();
+      key = secret();
+      draft.owners[key] = id;
+      seat = { role: 'play', id };
+      next.tokens.push({ id, kind: 'hero', movement: { speed: cmd.speed, spent: 0 }, ...at, name: cmd.name, color: cmd.color, portrait: image(cmd.portrait) });
+    } else {
+      if (!seat || seat.role === 'display') return reject('access');
+      if (seat.role === 'play') {
+        if (campaign.curtain) return reject('paused');
+        if ((cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health')
+            || cmd.id !== seat.id) return reject('access');
+        if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
+      }
+      if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
+      if (cmd.type === 'createScene' || cmd.type === 'updateScene') {
+        const target = cmd.type === 'updateScene' ? draft.scenes.find(s => s.id === cmd.id) : undefined;
+        if (cmd.type === 'updateScene' && !target) return reject('sceneChanged');
+        if (draft.scenes.some(s => s !== target && s.name.toLowerCase() === cmd.name.toLowerCase())) return reject('duplicateScene');
+        if (target) {
+          target.name = cmd.name;
+          target.music = cmd.music;
+          if (cmd.map) target.map = image(cmd.map);
+        } else {
+          id = randomUUID();
+          createScene(draft, { id, name: cmd.name, music: cmd.music }, image(cmd.map));
+        }
+      } else if (cmd.type === 'selectScene' || cmd.type === 'showScene' || cmd.type === 'deleteScene') {
+        if (!draft.scenes.some(s => s.id === cmd.id)) return reject('sceneChanged');
+        if (cmd.type === 'deleteScene') {
+          if (cmd.id === draft.activeId) return reject('access');
+          draft.scenes = draft.scenes.filter(s => s.id !== cmd.id);
+          if (draft.selectedId === cmd.id) draft.selectedId = draft.activeId;
+        } else {
+          draft.selectedId = cmd.id;
+          if (cmd.type === 'showScene') draft.activeId = cmd.id;
+        }
+      } else if (cmd.type === 'transfer') {
+        if (!next.tokens.some(t => t.id === cmd.id && t.kind === 'hero')) return reject('access');
+        const target = recoveryTarget(cmd.pin);
+        if (!target) return reject('pin');
+        transfer = { target, id: cmd.id, key: secret() };
+        for (const k of Object.keys(draft.owners)) if (draft.owners[k] === cmd.id) delete draft.owners[k];
+        draft.owners[transfer.key] = cmd.id;
+      } else if (cmd.type === 'curtain') {
+        draft.curtain = cmd.closed;
+      } else if (cmd.type === 'present') {
+        if (scene.id !== campaign.activeId) return reject('sceneChanged');
+        const hash = image(cmd.image);
+        draft.presentation = hash ? { image: hash, caption: cmd.caption } : undefined;
+      } else if (cmd.type === 'advance') {
+        if (!next.turn || !next.initiative || cmd.id !== next.turn || cmd.revision !== next.revision) return reject('stale');
+        Object.assign(next, advanceInitiative(next.initiative, next.turn, defeatedIds(next)));
+        next.revision++;
+        resetMovement(next);
+      } else if (cmd.type === 'initiative') {
+        if (!next.initiative || cmd.revision !== next.revision) return reject('stale');
+        const edited = editInitiative(next.initiative, cmd.order, cmd.scores);
+        if (!edited) return reject('invalid');
+        next.initiative = edited;
+        next.revision++;
+      } else if (cmd.type === 'invite') draft.open = cmd.open;
+      else if (cmd.type === 'map') next.map = image(cmd.image);
+      else if (cmd.type === 'turn') {
+        const active = next.tokens.find(t => t.id === cmd.id && !t.hidden && !t.defeated);
+        if (cmd.id && !active) return reject('access');
+        next.turn = cmd.id;
+        if (!cmd.id) next.initiative = null;
+        else next.initiative ??= startInitiative(visibleIds(next), cmd.id);
+        next.revision++;
+        resetMovement(next);
+      } else if (cmd.type === 'addHero') {
+        if (scene.id !== campaign.activeId) return reject('party');
+        if (next.tokens.filter(t => t.kind === 'hero').length >= maxHeroes) return reject('full');
+        if (next.tokens.some(t => sameCell(t, cmd.at))) return reject('occupied');
+        id = randomUUID();
+        next.tokens.push({
+          id, kind: 'hero', ...cmd.at, name: cmd.name, color: cmd.color, portrait: image(cmd.portrait),
+          movement: { speed: cmd.speed, spent: 0 },
+        });
+      } else if (cmd.type === 'add') {
+        const { name, color, hidden, hp, ac, note, speed, count = 1 } = cmd;
+        if (cmd.start && (hidden || next.turn)) return reject('access');
+        if (next.tokens.length + count > cols * rows) return reject('full');
+        if (next.tokens.some(t => !!t.hidden === hidden && sameCell(t, cmd.at))) return reject('occupied');
+        const distance = (p: Cell) => Math.max(Math.abs(p.x - cmd.at.x), Math.abs(p.y - cmd.at.y));
+        const nearby = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) }))
+          .filter(p => !sameCell(p, cmd.at) && !next.tokens.some(t => sameCell(t, p)))
+          .sort((a, b) => distance(a) - distance(b));
+        if (nearby.length < count - 1) return reject('full');
+        const portrait = image(cmd.portrait);
+        for (let i = 0; i < count; i++) {
+          const newId = randomUUID();
+          id ??= newId;
+          const label = count > 1 ? name.slice(0, 29) + ' ' + (i + 1) : name;
+          next.tokens.push({
+            id: newId, kind: 'mob', ...(i ? nearby[i - 1]! : cmd.at), name: label, color,
+            movement: { speed, spent: 0 }, hidden, health: startingHealth(hp), stats: { ac, note }, portrait,
+          });
+        }
+        if (cmd.start) next.turn = id!;
+      } else {
+        const token = next.tokens.find(t => t.id === cmd.id);
+        if (!token) return reject('access');
+        if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
+        switch (cmd.type) {
+          case 'health': {
+            if ((token.healthRevision ?? 0) !== cmd.revision) return reject('stale');
+            const health = changeHealth(token.health, cmd.change);
+            if (!health && cmd.change.kind !== 'clear') return reject('invalid');
+            token.health = health;
+            token.healthRevision = cmd.revision + 1;
+            break;
+          }
+          case 'defeat':
+            if (!!token.defeated !== cmd.defeated) {
+              token.defeated = cmd.defeated || undefined;
+              if (!token.hidden) syncRoster(next, true);
+            }
+            break;
+          case 'move': {
+            if (token.defeated && seat.role !== 'gm') return reject('access');
+            if (cmd.override && seat.role !== 'gm') return reject('access');
+            if (cmd.turn !== next.turn || !sameCell(cmd.from, token)) return reject('stale');
+            if (sameCell(cmd.at, token)) return reject('invalid');
+            const plan = planMove(next.tokens, token, next.turn, cmd.at);
+            if (plan.reason && (!cmd.override || plan.reason === 'occupied')) return reject(plan.reason);
+            if (plan.mine) token.movement!.spent += plan.path?.cost ?? plan.remaining;
+            Object.assign(token, cmd.at);
+            break;
+          }
+          case 'hide':
+            if (token.kind !== 'mob') return reject('access');
+            if (next.tokens.some(t => t !== token && !!t.hidden === cmd.hidden && sameCell(t, token))) return reject('occupied');
+            token.hidden = cmd.hidden;
+            break;
+          case 'edit':
+            if (seat.role === 'play' && next.turn && cmd.speed !== token.movement!.speed) return reject('access');
+            token.movement!.speed = cmd.speed;
+            token.name = cmd.name;
+            token.color = cmd.color;
+            if (cmd.portrait !== undefined) token.portrait = image(cmd.portrait);
+            if (token.kind === 'mob' && cmd.stats) token.stats = cmd.stats;
+            break;
+          case 'remove':
+            next.tokens = next.tokens.filter(t => t !== token);
+            for (const k of Object.keys(draft.owners)) if (draft.owners[k] === token.id) delete draft.owners[k];
+            break;
+        }
+      }
+    }
+    if (cmd.type !== 'login') {
+      if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
+      const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
+        || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat')
+          && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
+      if (changesParty && !syncParty(draft, next)) return reject('full');
+      // Staging a scene, including behind the curtain, must not change what the group hears.
+      if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
+      save.run(cmd.type, JSON.stringify(draft));
+      campaign = draft;
+    }
+    // Change live sessions only after SQLite has accepted the new ownership.
+    if (transfer) {
+      const { target, key, id } = transfer;
+      recoveries.delete(target);
+      for (const [old, client] of clients) {
+        if (client.seat.role !== 'play' || client.seat.id !== id) continue;
+        clients.delete(old);
+        if (old.readyState === 1) send(old, { type: 'reject', reason: 'login' });
+      }
+      clients.set(target, { seat: { role: 'play', id }, sent: new Set() });
+      send(target, { type: 'ack', key, id });
+    }
+    recoveries.delete(socket);
+    if (!clients.has(socket)) clients.set(socket, { seat, sent: new Set() });
+    send(socket, { type: 'ack', key, id });
+    publish();
+  }
+
+  for (const path of ['/gm', '/play', '/display', '/j/:code']) {
+    app.get(path, async (_, reply) => reply.sendFile('table.html'));
+  }
+  app.get('/api/table', { websocket: true }, (socket, req) => {
+    socket.on('message', raw => {
+      let data: unknown;
+      try { data = JSON.parse(String(raw)); } catch { data = null; }
+      const result = command.safeParse(data);
+      if (!result.success) return send(socket, { type: 'reject', reason: 'invalid' });
+      try { handle(socket, req.ip, result.data); }
+      catch (err) {
+        app.log.error(err);
+        send(socket, { type: 'reject', reason: 'save' });
+      }
+    });
+    socket.on('close', () => {
+      recoveries.delete(socket);
+      if (clients.delete(socket)) publish();
+    });
+  });
+  app.addHook('onClose', async () => db.close());
+  return gmKey;
+}

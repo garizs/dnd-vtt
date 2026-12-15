@@ -1,0 +1,13 @@
+.recovery-entry { margin-block: 10px 20px; }
+.recovery-entry > button { margin: auto; min-height: 48px; }
+.recovery-phone, .recovery-transfer { display: grid; gap: 16px; min-width: 0; }
+dialog .recovery-phone p, dialog .recovery-transfer p { margin: 0; }
+.recovery-phone > button { min-height: 48px; }
+.recovery-code { display: grid; justify-items: center; gap: 8px; padding: 20px 8px; border: 1px solid #736343; border-radius: 12px; background: #f0c57c08; }
+.recovery-code output { color: var(--gold); font: 700 clamp(32px, 9vw, 46px)/1.3 ui-monospace, monospace; font-variant-numeric: tabular-nums; letter-spacing: .15em; padding-left: .15em; }
+.recovery-hero { display: block; font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
+.recovery-transfer input[name=pin] { text-align: center; letter-spacing: .2em; font: 600 25px/1.3 ui-monospace, monospace; font-variant-numeric: tabular-nums; min-height: 48px; }
+.recovery-transfer input[name=pin]::placeholder { color: #758582; font-weight: 400; }
+.recovery-link { display: flex; align-items: center; gap: 14px; }
+.recovery-link img { width: 34%; border-radius: 8px; }
+.recovery-link small { display: block; overflow-wrap: anywhere; margin-top: 6px; color: var(--gold); }

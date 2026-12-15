@@ -1,6 +1,6 @@
 import { networkInterfaces } from 'node:os';
 
-const VIRTUAL = /vEthernet|VirtualBox|VMware|WSL|Hyper-V|Loopback|Tailscale|ZeroTier|Radmin|Hamachi|docker|vpn|tap|tun|wg/i;
+const VIRTUAL = /vEthernet|VirtualBox|VMware|WSL|Hyper-V|Loopback|Tailscale|ZeroTier|Radmin|Hamachi|docker|^br-[0-9a-f]{12}$|vpn|tap|tun|wg/i;
 
 function isPrivate(ip: string): boolean {
   const [a, b] = ip.split('.').map(Number) as [number, number];

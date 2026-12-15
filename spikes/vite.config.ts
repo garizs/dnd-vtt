@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(web, 'index.html'),
+        table: resolve(web, 'table.html'),
         pwa: resolve(web, 'pwa.html'),
         display: resolve(web, 'display.html'),
         tiles: resolve(web, 'tiles.html'),
