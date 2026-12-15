@@ -146,6 +146,21 @@ describe('Universal VTT input validation', () => {
     expect(() => parse({ portals: Array(2_049).fill(null) })).toThrow(/portals/);
     expect(() => parse({ lights: Array(4_097).fill(null) })).toThrow(/lights/);
   });
+  it('bounds the number of portal comparisons even when each list fits', () => {
+    const portals = Array(2001).fill({ bounds: [p(0, 0), p(0, 1)], closed: true });
+    expect(() => parse({ portals, line_of_sight: [Array(2000).fill(p(0, 0))] })).toThrow(/много точек/);
+  });
+  it('rejects oversized metadata before parsing even an unknown field', () => {
+    const text = '{"extra":[' + '0,'.repeat(500_000) + '0]}';
+    expect(() => parseUvtt(text)).toThrow(/много элементов/);
+  });
+  it('rejects excessive raster allocation even if the grid agrees', () => {
+    const header = Buffer.from(image, 'base64');
+    header.writeUInt32BE(32_768, 16);
+    header.writeUInt32BE(32_768, 20);
+    const grid = { ...resolution, map_size: p(4096, 4096) };
+    expect(() => parse({ resolution: grid, image: header.toString('base64') })).toThrow(/разрешение/);
+  });
   it.each([
     '', 'https://example.com/map.png', `data:image/png;base64,${image}`, image.slice(0, -4),
     image.slice(0, 40) + '?' + image.slice(41), image + '===', 'UklGR' + 'A'.repeat(55),

@@ -7,6 +7,9 @@
 .phone .dice-open span { display: none; }
 .phone dialog:has(.dice-form) > header { justify-content: space-between; }
 .dice-form { display: grid; gap: 12px; }
+.dice-manual { display: flex; align-items: end; gap: 6px; }
+.dice-manual label { flex: 1; min-width: 0; }
+.dice-manual button { height: 46px; padding-block: 0; font-size: 22px; }
 .dice-form input { font-variant-numeric: tabular-nums; font-size: 20px; padding-block: 8px; }
 .dice-form input[aria-invalid=true] { border-color: #ffac98; }
 .dice-form small[role=alert] { margin: 0; }
@@ -35,7 +38,7 @@
 .dice-author svg { width: 12px; height: 12px; }
 .dice-result > div > small { overflow-wrap: anywhere; font-size: 13px; }
 .dice-breakdown { color: #e4eae5; font-size: 14px; overflow-wrap: anywhere; }
-.dice-breakdown s { color: #afaaa2; text-decoration-thickness: 2px; }
+.dice-breakdown s { color: #ffb4a5; text-decoration-thickness: 2px; }
 
 .dice-display {
   position: absolute; z-index: 4; bottom: 2.25vw; left: 2.25vw; max-width: 65vw;

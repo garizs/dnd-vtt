@@ -39,8 +39,10 @@ function History({ rolls }: { rolls: Roll[] }) {
         {roll.kind === 'digital' && <div className="dice-breakdown">
           {roll.groups.map(({ sign, values, dropped }, i) => <span key={i}>
             {sign < 0 ? ' − ' : i > 0 && ' + '}
-            {values.map((n, j) => <span key={j}>{j > 0 && ' · '}
+            {values.length > 1 && '['}
+            {values.map((n, j) => <span key={j}>{j > 0 && ', '}
               {dropped === j ? <s title="Не учитывается">{n}</s> : n}</span>)}
+            {values.length > 1 && ']'}
           </span>)}
         </div>}
       </div>
@@ -89,11 +91,17 @@ export function Dice({ view, send, disabled, error }: Props) {
             <PenLine />Вручную</button>
         </div>
         {manual ? <>
-          <label>Итог с учётом всех бонусов
-            <input value={amount} onChange={event => setAmount(event.target.value)}
-              data-testid="dice-total" inputMode="numeric" placeholder="Например, 17" aria-invalid={!!amount && !valid} />
-          </label>
-          {!!amount && !valid && <small role="alert">Введите целое число от −{physicalLimit} до {physicalLimit}.</small>}
+          <div className="dice-manual">
+            <label>Итог с учётом всех бонусов
+              <input value={amount} onChange={event => setAmount(event.target.value.replace('−', '-'))}
+                data-testid="dice-total" inputMode="numeric" placeholder="Например, 17" aria-invalid={!!amount && !valid} />
+            </label>
+            <button type="button" aria-label="Сменить знак результата" title="Сменить знак результата"
+              onClick={() => setAmount(amount.startsWith('-') ? amount.slice(1) : '-' + amount.replace(/^\+/, ''))}>
+              ±
+            </button>
+          </div>
+          {!!amount && amount !== '-' && !valid && <small role="alert">Введите целое число от −{physicalLimit} до {physicalLimit}.</small>}
         </> : <>
           <label>Формула
             <input value={formula} onChange={event => setFormula(event.target.value)}
@@ -135,8 +143,8 @@ export function DisplayRoll({ view }: { view: View }) {
   const [expired, setExpired] = useState<string>();
   const until = (latest?.at ?? 0) + 5500;
   useEffect(() => {
-    if (!latest || until <= Date.now()) return;
-    const timer = window.setTimeout(() => setExpired(latest.id), until - Date.now());
+    if (!latest) return;
+    const timer = window.setTimeout(() => setExpired(latest.id), Math.max(0, until - Date.now()));
     return () => window.clearTimeout(timer);
   }, [latest?.id, until]);
   if (!latest || latest.visibility !== 'public' || expired === latest.id || until <= Date.now()) return null;

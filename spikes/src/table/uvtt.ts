@@ -130,6 +130,13 @@ function cutWall({ from, to }: Span, portals: Span[], tolerance: number, walls: 
  * Throws a displayable error without echoing the user's JSON. */
 export function parseUvtt(text: string) {
   if (text.length > maxUvttBytes) throw Error('Файл Universal VTT превышает 160 МБ.');
+  // A large file should be mostly base64. These characters never occur in
+  // base64 and give an upper bound on JSON containers and list elements
+  // before JSON.parse can allocate millions of objects, even in unused fields.
+  const separators = /[[{,]/g;
+  for (let count = 0; separators.test(text); count++) {
+    if (count >= 500_000) throw Error('Слишком много элементов в файле Universal VTT.');
+  }
   let data: unknown;
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''));
@@ -161,8 +168,8 @@ export function parseUvtt(text: string) {
     const { bounds, closed } = read(portal, value, `portals[${i}]`);
     const from = local(bounds[0]), to = local(bounds[1]);
     if (from.x === to.x && from.y === to.y) throw Error(`У проёма №${i + 1} совпадают концы.`);
-    // Dungeondraft's Closed controls light occlusion. Keep the original flag
-    // so the GM can distinguish a window from an open door after import.
+    // Dungeondraft's Closed controls light occlusion. False can mean a
+    // window or an open door. Preserve it even if the GM corrects the kind.
     // https://megasploot.github.io/DungeondraftModdingAPI/reference/Portal/
     return { kind: closed ? 'door' : 'window', closed, from, to };
   });

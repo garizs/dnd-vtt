@@ -48,7 +48,18 @@ dialog:has(> .slots-editor) > header { justify-content: space-between; }
 }
 .slots-level span[aria-live] { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .slots-level strong { color: #ceccff; font-size: 18px; }
+@media (max-height: 840px) {
+  .slots-editor:has(.slots-level:nth-child(7)) { gap: 6px; }
+  .slots-level { padding-block: 2px; }
+}
 @media (max-width: 370px) {
+  .phone > header:has(.slots-button) .avatar { width: 34px; font-size: 19px; }
+  .phone > header:has(.slots-button) .health-button { padding-inline: 4px; }
+  .phone > header:has(.slots-button) .health-button:not(:has(.health-button-values)) {
+    flex-direction: column;
+    gap: 2px;
+  }
+  dialog:has(> .slots-editor) > header h2 { font-size: 21px; }
   .slots-limits { gap: 8px; }
   .slots-limits label { font-size: 12px; }
   .slots-level { gap: 3px; font-size: 14px; }
