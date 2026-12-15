@@ -23,6 +23,8 @@ import { Locations } from './Locations.tsx';
 import { Soundtrack } from './Soundtrack.tsx';
 import { HealthButton } from './Health.tsx';
 import { useHealthPanel } from './HealthPanel.tsx';
+import { Dice, DisplayRoll } from './Dice.tsx';
+import { Slots } from './Slots.tsx';
 import { useAreaTool } from './Areas.tsx';
 
 function Invite({ url }: { url: string }) {
@@ -45,6 +47,7 @@ function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
     <div className="stage"><Board view={view} images={images} /></div>
     {view.invite && <aside><Invite url={view.invite} /></aside>}
     {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
+    <DisplayRoll view={view} />
   </main>;
 }
 
@@ -155,6 +158,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     <header className="top">
       <div className="brand"><Dices /><h1>{ru.title}</h1><small>{ru.gm}</small></div>
       <span className="spacer" />
+      <Dice view={view} send={send} disabled={disabled || !!view.paused} error={error} />
       {!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
       <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}<b>{view.online?.length}</b></button>
       <Broadcast view={view} send={send} disabled={disabled} error={error}>
@@ -220,6 +224,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
                 {t.defeated && ' · Повержен'}
               </small></span>
             </button>
+            <Slots token={t} send={send} disabled={disabled || preparing || !!view.paused} error={error} />
             <HealthButton token={t} disabled={disabled || (preparing && t.kind === 'hero')}
               open={() => { choose(t.id); hp.open(t); }} />
             {t.kind === 'mob' && <button className="icon" title={t.hidden ? ru.show : ru.hide} onClick={() => toggle(t)}>
@@ -297,7 +302,11 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
-    </button><HealthButton token={me} disabled={disabled} open={() => hp.open(me)} /></header>
+    </button>
+      <Dice {...{ view, send, disabled, error }} />
+      <Slots token={me} {...{ send, disabled, error }} />
+      <HealthButton token={me} disabled={disabled} open={() => hp.open(me)} />
+    </header>
     {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{ru.free}</div>}
     <div className="scroller"><Board view={view} images={images} selected={me.id} at={destination} zoom={zoom}
