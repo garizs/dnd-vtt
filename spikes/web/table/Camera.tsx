@@ -1,0 +1,128 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Check, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'lucide-react';
+import { fullMap, maxZoom, panCamera, zoomCamera } from '../../src/table/camera.ts';
+import type { Camera, View } from '../../src/table/protocol.ts';
+import type { Send } from './connection.ts';
+import './camera.css';
+
+type Props = { view: View; send?: Send; disabled?: boolean; inert?: boolean; children: ReactNode };
+type Drag = { id: number; x: number; y: number; start: Camera };
+
+export function CameraStage({ view, send, disabled, inert, children }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [local, setLocal] = useState(fullMap);
+  const [hand, setHand] = useState(false);
+  const master = !!send;
+  const camera = master ? local : view.camera ?? fullMap;
+  const panning = hand && camera.zoom > 1;
+
+  // Use real board dimensions and native scrolling so TileLayer, cell hit tests
+  // and the token's drag distance all use the same CSS pixels.
+  useLayoutEffect(() => {
+    const stage = ref.current!;
+    const board = stage.firstElementChild!;
+    function centre() {
+      const frame = stage.getBoundingClientRect();
+      const map = board.getBoundingClientRect();
+      if (!map.width || !map.height) return;
+      const next = panCamera(camera, frame, map);
+      stage.scrollTo(next.x * map.width - frame.width / 2, next.y * map.height - frame.height / 2);
+      if (master && (next.x !== camera.x || next.y !== camera.y)) setLocal(next);
+    }
+    centre();
+    const observer = new ResizeObserver(centre);
+    observer.observe(stage);
+    observer.observe(board);
+    return () => observer.disconnect();
+  }, [master, camera.x, camera.y, camera.zoom]);
+
+  function zoom(factor: number, event?: WheelEvent) {
+    const stage = ref.current!;
+    const frame = stage.getBoundingClientRect();
+    const board = stage.firstElementChild!.getBoundingClientRect();
+    if (!board.width || !board.height) return;
+    const dx = event ? event.clientX - frame.left - frame.width / 2 : 0;
+    const dy = event ? event.clientY - frame.top - frame.height / 2 : 0;
+    const next = zoomCamera(local, frame, board, factor, dx, dy);
+    if (next.zoom === 1) setHand(false);
+    setLocal(next);
+  }
+  useLayoutEffect(() => {
+    const stage = ref.current!;
+    if (!master || inert) return;
+    function wheel(event: WheelEvent) {
+      if (event.ctrlKey || event.metaKey || event.buttons || !event.deltaY) return;
+      event.preventDefault();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1);
+      zoom(2 ** (-Math.max(-300, Math.min(300, delta)) / 300), event);
+    }
+    stage.addEventListener('wheel', wheel, { passive: false });
+    return () => stage.removeEventListener('wheel', wheel);
+  }, [master, inert, local]);
+
+  const stage = <div ref={ref} className="stage scroller camera-stage" inert={inert}
+    style={{ '--camera-zoom': camera.zoom } as CSSProperties} data-pan={panning}
+    onPointerDownCapture={event => {
+      if (!master || !event.isPrimary || camera.zoom === 1 ||
+          !(event.button === 1 || (event.button === 0 && (panning || event.shiftKey)))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: local };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+    onPointerMove={event => {
+      const from = drag.current;
+      if (!from || from.id !== event.pointerId) return;
+      const frame = event.currentTarget.getBoundingClientRect();
+      const board = event.currentTarget.firstElementChild!.getBoundingClientRect();
+      setLocal(panCamera(from.start, frame, board, event.clientX - from.x, event.clientY - from.y));
+    }}
+    onLostPointerCapture={() => { drag.current = null; }}>
+    {children}
+  </div>;
+  if (!send) return stage;
+
+  const blocked = disabled || inert || view.paused || view.curtain || !view.locationId ||
+    view.activeId !== view.locationId || view.cameraRevision == null;
+  const reason = view.curtain ? 'Сначала откройте показ игрокам'
+    : view.activeId !== view.locationId ? 'Доступно в текущей локации игроков' : undefined;
+  const shared = !reason && view.camera?.zoom === local.zoom && view.camera.x === local.x && view.camera.y === local.y;
+  function broadcast(next: Camera | null) {
+    if (!blocked && view.cameraRevision != null) send?.({ type: 'camera', camera: next, revision: view.cameraRevision });
+  }
+  return <div className="camera-master" inert={inert}>
+    <div className="camera-controls" role="group" aria-label="Камера карты">
+      <button type="button" data-testid="camera-out" title="Отдалить карту" disabled={local.zoom === 1}
+        onClick={() => zoom(1 / 1.5)}><Minus /></button>
+      <button type="button" className="camera-fit" data-testid="camera-fit" title="Вписать карту у мастера"
+        aria-label="Вписать карту у мастера" onClick={() => { setLocal(fullMap); setHand(false); }}>
+        <Maximize />{Math.round(local.zoom * 100)}%
+      </button>
+      <button type="button" data-testid="camera-in" title="Приблизить карту" disabled={local.zoom === maxZoom}
+        onClick={() => zoom(1.5)}><Plus /></button>
+      <button type="button" data-testid="camera-pan" aria-pressed={panning} disabled={local.zoom === 1}
+        title="Двигать карту мышью или стрелками · Shift или средняя кнопка без смены инструмента"
+        onClick={() => setHand(!hand)} onKeyDown={event => {
+          const dx = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0;
+          const dy = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
+          if (!dx && !dy) return;
+          event.preventDefault();
+          const frame = ref.current!.getBoundingClientRect();
+          const map = ref.current!.firstElementChild!.getBoundingClientRect();
+          setLocal(panCamera(local, frame, map, dx * frame.width / 5, dy * frame.height / 5));
+        }}><Hand /></button>
+      <span className="spacer" />
+      <button type="button" className="camera-send" data-testid="camera-send" disabled={blocked || local.zoom === 1 || shared}
+        title={reason ?? (shared ? 'Этот ракурс уже на экране стола' : 'Передать текущий ракурс на экран стола')}
+        onClick={() => broadcast(local)}>
+        {shared ? <Check /> : <MonitorUp />}Мой вид на ТВ
+      </button>
+      <button type="button" data-testid="camera-reset" disabled={blocked || !view.camera}
+        title={reason ?? 'Показать на ТВ всю карту, сохранив ракурс мастера'} onClick={() => broadcast(null)}>
+        <Monitor />Вся карта на ТВ
+      </button>
+    </div>
+    {stage}
+  </div>;
+}

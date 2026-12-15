@@ -9,6 +9,8 @@ import { castRequest } from './casting.ts';
 import { markChange, type MapMark, type PublicMark } from './marks.ts';
 import { groupCommand } from './groups.ts';
 import { initiativeInput, type CollectionView } from './collection.ts';
+import { maxZoom } from './camera.ts';
+import { maxSignalPoints } from './distance.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
@@ -74,10 +76,15 @@ const stats = z.object({
 });
 const id = z.uuid();
 const revision = z.int().nonnegative();
+const fraction = z.number().min(0).max(1);
+export const camera = z.strictObject({ x: fraction, y: fraction, zoom: z.number().min(1).max(maxZoom) });
+export type Camera = z.infer<typeof camera>;
 const location = z.object({ name: z.string().trim().min(1).max(48), music: youtubeTrack.nullable() });
 export type LocationInfo = z.infer<typeof location> & { id: string };
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
 export const command = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('camera'), camera: camera.nullable(), revision }),
+  z.object({ type: z.literal('signal'), points: z.array(cell).min(1).max(maxSignalPoints) }),
   z.object({ type: z.literal('collectInitiative'), revision }),
   z.object({ type: z.literal('finishInitiative'), call: id, revision, start: z.boolean() }),
   z.object({ type: z.literal('initiativeRoll'), call: id, id, previous: id.nullable(), roll: initiativeInput }),
@@ -186,6 +193,10 @@ export interface View {
   markRevision?: number;
   fog?: string;
   fogged?: boolean;
+  camera?: Camera;
+  cameraRevision?: number;
+  signal?: { id: string; points: Cell[]; from?: string };
+  alternating?: boolean;
   fogRevision?: number;
   casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {

@@ -1,0 +1,20 @@
+.camera-master { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; gap: 9px; }
+.camera-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.camera-controls button { min-height: 34px; padding: 6px 9px; gap: 6px; font-size: 13px; }
+.camera-controls svg { width: 17px; height: 17px; }
+.camera-controls .camera-fit { min-width: 80px; font-variant-numeric: tabular-nums; }
+.camera-controls [aria-pressed=true] { background: #393327; border-color: var(--gold); color: var(--gold); }
+.camera-controls .camera-send:enabled { color: var(--gold); }
+
+/* The scroller is also the tile viewport. Auto margins centre only the axes that fit. */
+.stage.scroller.camera-stage {
+  display: flex; align-items: flex-start; min-width: 0; max-width: none; max-height: none;
+  border-radius: 0; overflow: hidden; overflow-anchor: none;
+}
+.camera-stage.scroller > .board {
+  flex: none; margin: auto;
+  width: calc(min(100cqw, 100cqh * var(--cols) / var(--rows)) * var(--camera-zoom));
+}
+.camera-stage[data-pan=true] { touch-action: none; cursor: grab; }
+.camera-stage[data-pan=true]:active { cursor: grabbing; }
+.camera-stage[data-pan=true] > .board { pointer-events: none; }

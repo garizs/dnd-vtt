@@ -43,13 +43,14 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
   return <>
     <div className="map-tools" aria-busy={loading}>
       {(view.map || view.art) && <button type="button" data-testid="map-reset" disabled={locked}
+        aria-label={view.blank ? 'Убрать фон' : ru.resetMap}
         title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
-        <RotateCcw />{view.blank ? 'Без фона' : ru.original}
+        <RotateCcw /><span>{view.blank ? 'Без фона' : ru.original}</span>
       </button>}
       {view.art && <button type="button" data-testid="map-calibrate" title="Настроить сетку карты"
         disabled={locked} onClick={() => void open()}><Grid2X2 />Сетка</button>}
-      <label className="button upload" title="PNG, JPG, WebP или Universal VTT">
-        <ImagePlus />{loading ? 'Готовим карту…' : ru.loadMap}
+      <label className="button upload" title="Загрузить карту · PNG, JPG, WebP или Universal VTT">
+        <ImagePlus /><span>{loading ? 'Готовим карту…' : ru.loadMap}</span>
         <input type="file" disabled={locked} aria-label={ru.loadMap} data-testid="map-file"
           accept="image/png,image/jpeg,image/webp,.uvtt,.dd2vtt,.df2vtt" onChange={e => {
             const file = e.target.files?.[0];

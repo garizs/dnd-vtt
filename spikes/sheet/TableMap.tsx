@@ -5,6 +5,7 @@ import { areaCells } from '../src/table/areas.ts';
 import { feetPerCell, planMove } from '../src/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '../src/table/protocol.ts';
 import { Board } from '../web/table/Board.tsx';
+import { useSignals } from '../web/table/Signals.tsx';
 import type { AreaPlacement } from '../web/table/Areas.tsx';
 import type { Send } from '../web/table/connection.ts';
 import { PhoneInitiative } from '../web/table/Initiative.tsx';
@@ -76,6 +77,7 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
     </div>
     <footer>
       <span><span className="phone-location">{board.selected === me.id ? 'Ваша клетка' : title}</span> · {coord(me)}</span>
+      {board.signals?.controls}
       {placement && zoom && <button type="button" title="Сдвигать карту, сохраняя область" aria-pressed={pan}
         onClick={() => setPan(!pan)}>Сдвиг</button>}
       <button type="button" className="plain" onClick={() => { setZoom(!zoom); setPan(false); }}>
@@ -95,7 +97,8 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
   const [at, place] = useState<Cell>();
   const pending = view.pendingMove;
   const allowed = !me.defeated && (!view.initiative || view.turn === me.id);
-  const canChoose = allowed && !disabled && !pending;
+  const signals = useSignals(view, send, disabled);
+  const canChoose = allowed && !disabled && !pending && !signals.active;
   useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
   const destination = pending?.at ?? at;
   const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog) : undefined,
@@ -108,11 +111,12 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
     {view.turn && view.initiative
       ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
-    <MapBoard {...{ view, images, me, plan }} selected={me.id} at={allowed ? destination : undefined}
+    <MapBoard {...{ view, images, me }} signals={signals.board} plan={signals.active ? undefined : plan}
+      selected={me.id} at={allowed && !signals.active ? destination : undefined}
       target={canChoose ? select : undefined} hint={canChoose ? 'Выберите клетку касанием или стрелками.' : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
-    {plan?.mine && <Meter actor={me} plan={plan} />}
-    {pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
+    {plan?.mine && !signals.active && <Meter actor={me} plan={plan} />}
+    {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
       : !plan ? <p>{ru.waiting}</p>
       : at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send}

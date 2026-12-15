@@ -126,8 +126,8 @@ it('restores combat, selected mobs, positions and spent resources in SQLite afte
   const guard = ack(await gm.send({ ...mob, at: { x: 7, y: 6 } })).id!;
   const hidden = gm.view.tokens.find(t => t.hidden)!;
   ack(await gm.send({ type: 'turn', id }));
-  const initiative = gm.view.initiative!;
-  const initiativeRevision = initiative.revision;
+  const initiativeRevision = gm.view.initiative!.revision;
+  expect(gm.view.initiative!.canDelay).toBe(true);
   ack(await gm.send({ type: 'action', id: guard, revision: 0, initiativeRevision, change: { kind: 'reaction' } }));
   ack(await player.send({
     type: 'action', id, revision: token(player, id).actions!.revision, initiativeRevision, change: { kind: 'dash' },
@@ -135,6 +135,8 @@ it('restores combat, selected mobs, positions and spent resources in SQLite afte
   ack(await player.send({ type: 'move', id, turn: id, from, at }));
   const actor = token(player, id);
   expect(actor.movement!.spent).toBeGreaterThan(0);
+  const initiative = gm.view.initiative!;
+  expect(initiative.canDelay).toBe(false);
   const end: Command = {
     type: 'turn', id: null, revision: initiativeRevision, context: gm.view.locationId, remove: [guard, hidden.id],
   };

@@ -5,8 +5,8 @@ import { priorityQueue } from './priority-queue.ts';
 import { movementBudget } from './actions.ts';
 import { revealedCells } from './fog.ts';
 
-// PHB 2014 p. 192, Playing on a Grid. Each step including a diagonal costs one square.
-export const feetPerCell = 5;
+import { feetPerCell } from './distance.ts';
+export { feetPerCell } from './distance.ts';
 type Path = { readonly at: Cell; readonly cost: number; readonly cells: Cell[]; readonly previous?: Path };
 export type MovePlan = {
   // Both maps are lazy. Use reachable for the budget overlay. Reading paths

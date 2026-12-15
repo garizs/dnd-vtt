@@ -45,6 +45,10 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
     scene.fog = fillFog(board, false);
     scene.fogRevision = (scene.fogRevision ?? 0) + 1;
   }
+  if (replaced) {
+    delete scene.camera;
+    scene.cameraRevision = (scene.cameraRevision ?? 0) + 1;
+  }
   scene.map = map;
   scene.grid = grid;
   scene.asset = asset;

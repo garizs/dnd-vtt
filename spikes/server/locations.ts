@@ -12,6 +12,8 @@ import {
 
 type Board = {
   initiativeCall?: Collection;
+  camera?: View['camera'];
+  cameraRevision?: number;
   postponed?: { round: number; ids: string[] };
   marks?: MapMark[];
   markRevision?: number;

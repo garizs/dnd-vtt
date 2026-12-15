@@ -14,6 +14,7 @@ import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
+import { createSignals } from './signals.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
@@ -76,6 +77,8 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     markRevision: gm ? scene.markRevision ?? 0 : undefined,
     fog: scene.fog, fogRevision: gm ? scene.fogRevision ?? 0 : undefined,
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
+    camera: seat.role === 'play' ? undefined : scene.camera,
+    cameraRevision: gm ? scene.cameraRevision ?? 0 : undefined,
     rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat)
       ?.map(r => !gm && r.targetId && !visible.has(r.targetId) ? { ...r, targetId: undefined } : r),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
@@ -117,6 +120,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   let code = String(randomInt(10000)).padStart(4, '0');
   const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
   const attempts = new Map<string, { since: number; count: number }>();
+  const signals = createSignals(publish);
+  app.addHook('onClose', async () => signals.reset());
   // A guest can volunteer its own socket. Only the GM can assign a hero to it.
   // No room code, roster or personal data is disclosed to this guest.
   const recoveries = new Map<WebSocket, { pin: string; expires: number; profile?: HeroProfile }>();
@@ -124,6 +129,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     campaign = next;
     undo = undefined;
     if (switched) {
+      signals.reset();
       ({ db, save, read, insert, maps } = game);
       displayKey = secret();
       const old = code;
@@ -151,6 +157,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   }
 
   function publish() {
+    const signal = signals.current(campaign);
     const seats = [...clients.values()].map(c => c.seat);
     const base = typeof origin === 'function' ? origin() : origin;
     const invite = campaign.open && !campaign.presentation ? base + '/j/' + code : undefined;
@@ -164,10 +171,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         continue;
       }
       const view = projectFor(campaign, scene, seat, invite);
+      if (signal && view.locationId === campaign.activeId) view.signal = signal;
       if (seat.role === 'gm') {
         Object.assign(view, games.view(campaign));
         // Render the exact same public projection the display will get after reopening.
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
+        if (view.signal) view.preview.signal = view.signal;
         view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
         view.activeId = campaign.activeId;
         view.casts = scene.casts;
@@ -221,6 +230,17 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
     const board = scene.grid ?? defaultGrid;
     const { cols, rows } = board;
+    if (cmd.type === 'signal') {
+      if (!seat || seat.role === 'display') return reject('access');
+      if (cmd.context !== scene.id || scene.id !== campaign.activeId) return reject('sceneChanged');
+      if (campaign.curtain || campaign.presentation) return reject('paused');
+      const from = seat.role === 'play' ? seat.id : undefined;
+      if (from && !scene.tokens.some(t => t.id === from && !t.hidden && visibleCell(scene.fog, board, t))) return reject('paused');
+      const reason = signals.point(scene, cmd.points, from);
+      if (reason) return reject(reason);
+      send(socket, { type: 'ack' });
+      return publish();
+    }
     if (cmd.type === 'undo') {
       if (seat?.role !== 'gm') return reject('access');
       if (undo?.ticket.id !== cmd.id) return reject('stale');
@@ -309,6 +329,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (cmd.type === 'collectInitiative' || cmd.type === 'initiativeRoll' || cmd.type === 'finishInitiative' || cmd.type === 'delay') {
         const reason = collect(draft, next, seat, cmd);
         if (reason) return reject(reason);
+      } else if (cmd.type === 'camera') {
+        if (cmd.context !== scene.id || scene.id !== campaign.activeId) return reject('sceneChanged');
+        if (campaign.curtain) return reject('paused');
+        if (cmd.revision !== (next.cameraRevision ?? 0)) return reject('stale');
+        if (cmd.camera) next.camera = cmd.camera;
+        else delete next.camera;
+        next.cameraRevision = cmd.revision + 1;
       } else if (cmd.type === 'roll') {
         const reason = addRoll(draft, seat, cmd);
         if (reason) return reject(reason);

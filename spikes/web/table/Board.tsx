@@ -8,6 +8,7 @@ import { areaCells } from '../../src/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 import { FogLayer, type FogPlacement } from './Fog.tsx';
 import { MarksLayer, type MarkPlacement } from './Marks.tsx';
+import { SignalLayer, type BoardSignals } from './Signals.tsx';
 import { TileLayer } from './TileLayer.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
@@ -50,6 +51,10 @@ type Props = {
   placement?: AreaPlacement;
   fogPlacement?: FogPlacement;
   markPlacement?: MarkPlacement;
+  signals?: BoardSignals;
+};
+type Press = Cell & {
+  pointer: number; id?: string; threshold: number; moved: boolean; timer: number; events: AbortController;
 };
 // SVG keeps fractional cell boundaries aligned with tokens even on a dense grid.
 function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
@@ -60,12 +65,23 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement, fogPlacement, markPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement);
   const ref = useRef<HTMLDivElement>(null);
-  const start = useRef<Cell | null>(null);
+  const measuring = !!signals?.points;
+  const start = useRef<Press | null>(null);
+  const ping = useRef(signals?.ping);
+  function cancel() {
+    if (!start.current) return;
+    clearTimeout(start.current.timer);
+    start.current.events.abort();
+    start.current = null;
+  }
+  useLayoutEffect(() => { ping.current = signals?.ping; });
+  useLayoutEffect(() => cancel, [aiming, measuring, !!signals?.ping, zoom, view.locationId, view.mapRevision,
+    view.map, view.art?.id, view.fog, view.turn, cols, rows]);
   const self = view.tokens.find(t => t.id === view.self);
   const inCombat = !!view.initiative;
   const myTurn = view.turn === view.self;
@@ -110,35 +126,65 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     const y = Math.floor((e.clientY - rect.top) * rows / rect.height);
     if (x >= 0 && y >= 0 && x < cols && y < rows) return { x, y };
   }
-  return <div className={'board' + (zoom ? ' enlarged' : '')} ref={ref}
+  return <div className={'board' + (zoom ? ' enlarged' : '') + (measuring ? ' measuring' : '')} ref={ref}
     style={{ '--cols': cols, '--rows': rows } as CSSProperties}
     // Mark the board as a touch target. Otherwise Chromium redirects taps on
     // the last row of a dense overview to the nearby zoom button.
     onClick={mode === 'play' ? () => {} : undefined}
+    onContextMenu={e => { if (signals && !aiming) e.preventDefault(); }}
+    onDragStart={cancel}
     onDragOver={e => { if (drop) e.preventDefault(); }}
     onDrop={e => {
       e.preventDefault();
       const file = e.dataTransfer.files[0];
       const dest = cell(e);
-      if (!aiming && file && dest) drop?.(file, dest);
+      if (!aiming && !measuring && file && dest) drop?.(file, dest);
     }}
     onPointerDown={e => {
-      if (!aiming && target && e.isPrimary && e.button === 0) start.current = { x: e.clientX, y: e.clientY };
-    }}
-    onPointerCancel={() => { start.current = null; }}
-    onPointerUp={e => {
-      if (!e.isPrimary || e.button !== 0) return;
-      const from = start.current;
-      start.current = null;
-      if (aiming || !from || !target) return;
+      if (aiming || !e.isPrimary || e.button !== 0 || (!target && !signals)) return;
       const dest = cell(e);
       if (!dest) return;
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
-      const threshold = id && mode === 'gm' ? Math.min(7, ref.current!.clientWidth / cols / 2) : 7;
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > threshold) {
-        if (id && mode === 'gm') target(dest, id);
-      } else if (id && mode === 'gm') select?.(id);
-      else target(dest);
+      const threshold = id && !measuring && mode === 'gm' ? Math.min(7, ref.current!.getBoundingClientRect().width / cols / 2) : 7;
+      const events = new AbortController();
+      const opts = { signal: events.signal };
+      // Scroll does not cross the sheet's shadow root. Watch both viewports,
+      // and cancel a hold as soon as a second finger starts a pinch.
+      window.addEventListener('scroll', cancel, { ...opts, capture: true });
+      ref.current!.parentElement?.addEventListener('scroll', cancel, opts);
+      window.addEventListener('pointerdown', cancel, { ...opts, capture: true });
+      window.addEventListener('blur', cancel, opts);
+      document.addEventListener('visibilitychange', cancel, opts);
+      const timer = window.setTimeout(() => {
+        // Consume the gesture even if the cell is private or the tool is locked.
+        cancel();
+        ping.current?.(dest);
+      }, 550);
+      start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId, id, threshold, events, timer, moved: false };
+    }}
+    onPointerCancel={cancel}
+    onPointerLeave={cancel}
+    onLostPointerCapture={cancel}
+    onPointerMoveCapture={e => {
+      const from = start.current;
+      if (!from || from.moved || from.pointer !== e.pointerId) return;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > from.threshold) {
+        clearTimeout(from.timer);
+        from.moved = true;
+      }
+    }}
+    onPointerUp={e => {
+      const from = start.current;
+      if (!from || from.pointer !== e.pointerId) return;
+      cancel();
+      if (aiming || e.button !== 0) return;
+      const dest = cell(e);
+      if (!dest) return;
+      if (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) > from.threshold) {
+        if (from.id && !measuring && mode === 'gm') target?.(dest, from.id);
+      } else if (measuring) signals?.add(dest);
+      else if (from.id && mode === 'gm') select?.(from.id);
+      else target?.(dest);
     }}>
     {view.art && view.grid ? <TileLayer view={view} />
       : view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
@@ -166,11 +212,11 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
       onPointerDown={e => {
-        if (mode === 'gm' && !aiming && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+        if (mode === 'gm' && !aiming && !measuring && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={e => {
         const el = e.currentTarget;
-        if (mode !== 'gm' || !start.current || !el.hasPointerCapture(e.pointerId)) return;
+        if (mode !== 'gm' || measuring || !start.current?.moved || !el.hasPointerCapture(e.pointerId)) return;
         el.style.transform = `translate(${e.clientX-start.current.x}px,${e.clientY-start.current.y}px)`;
       }}
       onLostPointerCapture={e => { e.currentTarget.style.transform = ''; }}>
@@ -178,6 +224,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <span className="tag" style={label(t)}>{t.name}</span>
     </div>)}
     <MarksLayer view={view} placement={markPlacement} />
+    {view.signal && <SignalLayer key={view.signal.id} view={view} />}
+    {signals?.points && <SignalLayer view={view} draft={signals.points} />}
     {placement && <AimArea {...placement} />}
   </div>;
 }

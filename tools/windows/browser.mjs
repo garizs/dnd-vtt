@@ -86,14 +86,33 @@ try {
   const row = gm.locator('.list .row').filter({ hasText: hero.name });
   const slots = row.getByTestId('slots-button');
   await slots.filter({ hasText: '5/6' }).waitFor();
-  await row.locator('.person').click();
-  await gm.getByText('Передать ход', { exact: true }).click();
+  await gm.getByTestId('camera-in').click();
+  await gm.getByTestId('camera-send').click();
+  await tv.waitForFunction(() => document.querySelector('.camera-stage')?.style.getPropertyValue('--camera-zoom') === '1.5');
+  await gm.getByTestId('camera-reset').click();
+  await tv.waitForFunction(() => document.querySelector('.camera-stage')?.style.getPropertyValue('--camera-zoom') === '1');
+  await gm.getByTestId('camera-fit').click();
+  await gm.getByTestId('collect-open').click();
+  await player.getByTestId('sheet-score-enter').tap();
+  await player.getByTestId('player-score-roll').tap();
+  const total = await player.getByTestId('player-score-value').innerText();
+  await gm.getByTestId('collect-result').filter({ hasText: total }).waitFor();
+  await player.locator('.bottomnav').getByText('Магия').tap();
+  await gm.getByTestId('collect-start').click();
+  await gm.getByTestId('collect-confirm').click();
   await tv.locator('[data-initiative-role=current]').getByText(hero.name).waitFor();
   await player.getByTestId('sheet-enter').tap();
   const map = player.getByTestId('table-map');
   await map.getByText('Ваш ход').waitFor();
   await map.getByRole('button', { name: 'Вся карта' }).tap();
   await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
+  await map.getByTestId('ruler-open').tap();
+  await tapCell(player, 2, 4);
+  await tapCell(player, 5, 4);
+  assert.equal(await map.getByTestId('ruler-distance').innerText(), '15 фт');
+  await map.getByTestId('ruler-send').tap();
+  await tv.getByTestId('signal-route').waitFor();
+  await tv.getByTitle('Мира · C5').waitFor();
   await tapCell(player, 3, 4);
   await map.getByText('Переместить · D5').tap();
   await tv.getByTitle('Мира · D5').waitFor();
@@ -126,7 +145,7 @@ try {
   await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
   assert(!frames.some(s => s.includes(hero.notes)));
   assert.deepEqual(issues, []);
-  console.log('OK: Chromium, offline assets, GM + TV, JSON import, code, turn, move, upcast, target, slot, GM approval, ZIP restore');
+  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore');
 } catch (error) {
   throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
 } finally {

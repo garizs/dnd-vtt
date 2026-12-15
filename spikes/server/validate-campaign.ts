@@ -6,6 +6,7 @@ import { groupCollision, groupCommand, mobGroups } from '../src/table/groups.ts'
 import { healthLimit } from '../src/table/health.ts';
 import { editInitiative } from '../src/table/initiative.ts';
 import { initiativeResult } from '../src/table/collection.ts';
+import { camera } from '../src/table/protocol.ts';
 import { markChange } from '../src/table/marks.ts';
 import { heroProfile, profileId } from '../src/table/profile.ts';
 import { area, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '../src/table/protocol.ts';
@@ -70,6 +71,7 @@ const token = z.strictObject({
 const scene = z.strictObject({
   id, name: name(48), blank: z.boolean(), music, revision,
   asset: hash.optional(), map: hash.nullable(), grid: grid.strict().optional(), mapRevision: revision.optional(),
+  camera: camera.optional(), cameraRevision: revision.optional(),
   fog: z.string().max(Math.ceil(cells / 4)).optional(), fogRevision: revision.optional(),
   marks: list(markChange.shape.mark.unwrap(), cells).optional(), markRevision: revision.optional(),
   area: area.strict().extend({ origin: area.shape.origin.strict() }).optional(), areaRevision: revision.optional(),

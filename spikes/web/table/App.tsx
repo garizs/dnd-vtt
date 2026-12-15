@@ -11,6 +11,8 @@ import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
 import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
+import { CameraStage } from './Camera.tsx';
+import { useSignals } from './Signals.tsx';
 import { Editor, loadImage, Modal } from './Editor.tsx';
 import { MapTools } from './MapTools.tsx';
 import { mode, room, useTable, type Send } from './connection.ts';
@@ -62,7 +64,7 @@ const title = (view: View) => view.locationName ?? (view.map ? ru.custom : ru.sc
 function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
   if (view.presentation) return <DisplayShow view={view} images={images} />;
   return <main className="display">
-    <div className="stage"><Board view={view} images={images} /></div>
+    <CameraStage view={view}><Board view={view} images={images} /></CameraStage>
     {view.invite && <aside><Invite url={view.invite} /></aside>}
     {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
     <DisplayRoll view={view} />
@@ -85,7 +87,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const area = useAreaTool(view, send, disabled);
   const fog = useFogTool(view, send, disabled || !!area.placement);
   const marks = useMarkTool(view, send, disabled || !!area.placement || !!fog.placement);
-  const drawing = !!(area.placement || fog.placement || marks.placement);
+  const placing = !!(area.placement || fog.placement || marks.placement);
+  const signals = useSignals(view, send, disabled || placing);
+  const drawing = placing || signals.active;
   const actor = drawing ? undefined : pending ? active : current;
   const destination = drawing ? undefined : pending?.at ?? at;
   const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true, view.grid) : undefined;
@@ -160,10 +164,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.ctrlKey && e.code === 'KeyZ' && !e.altKey && !e.shiftKey && !e.repeat && !e.defaultPrevented
-          && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement) && !document.querySelector('dialog[open]')
+          && !marks.placement && !area.placement && !modal && !disabled && !view.paused && (view.undo || fog.placement || signals.active) && !document.querySelector('dialog[open]')
           && !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) {
         e.preventDefault();
-        if (fog.placement) fog.undo();
+        if (signals.active) signals.undo();
+        else if (fog.placement) fog.undo();
         else undoLast();
         return;
       }
@@ -182,6 +187,15 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         return;
       }
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (signals.active) {
+        if (e.key === 'Escape' || e.code === 'KeyR') signals.close();
+        return;
+      }
+      if (e.code === 'KeyR') {
+        e.preventDefault();
+        signals.open();
+        return;
+      }
       if (e.code === 'KeyM') {
         e.preventDefault();
         marks.open();
@@ -229,19 +243,22 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
-        {!fog.placement && !area.placement && marks.controls}
-        {!marks.placement && fog.controls}
-        {!marks.placement && !fog.placement && area.controls}
+        {!placing && signals.controls}
+        {!signals.active && !fog.placement && !area.placement && marks.controls}
+        {!signals.active && !marks.placement && fog.controls}
+        {!signals.active && !marks.placement && !fog.placement && area.controls}
         <MapTools {...{ view, send, error }} disabled={disabled || drawing} />
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
-        <div className="stage" inert={view.paused || !!pending}><Board key={view.locationId} {...{ view, images, plan }}
+        <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
+          <Board {...{ view, images, plan }} signals={signals.board}
           at={destination} selected={actor?.id} select={choose} target={move} drop={drop}
-          placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} /></div>
+          placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} />
+        </CameraStage>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
-      {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
+      {signals.active ? signals.panel : preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} cancel={() => place(undefined)} /> :
         <footer>{drawing ? <span>{marks.placement ? 'Метки' : fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
           : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
@@ -357,6 +374,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   const [zoom, setZoom] = useState(true);
   const [at, place] = useState<Cell>();
   const hp = useHealthPanel(view, false, send, disabled, error);
+  const signals = useSignals(view, send, disabled);
   const pending = view.pendingMove;
   const allowed = !me.defeated && (!view.initiative || active === me);
   useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request]);
@@ -373,13 +391,15 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     {view.initiativeCall && !me.defeated ? <PlayerScore view={view} send={send} disabled={disabled} />
       : active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
-    <div className="scroller"><Board view={view} images={images} selected={me.id} at={destination} zoom={zoom}
-      plan={allowed ? plan : undefined} target={allowed && !pending ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>
+    <div className="scroller"><Board view={view} images={images} selected={me.id} at={signals.active ? undefined : destination}
+      signals={signals.board} zoom={zoom} plan={allowed && !signals.active ? plan : undefined}
+      target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>
     <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
+      {signals.controls}
       <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
     </footer>
-    {!me.defeated && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
-    {pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
+    {!me.defeated && !signals.active && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
+    {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
       : allowed ? at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
       cancel={() => place(undefined)} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
