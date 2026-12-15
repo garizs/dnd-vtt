@@ -23,6 +23,7 @@ import { Locations } from './Locations.tsx';
 import { Soundtrack } from './Soundtrack.tsx';
 import { HealthButton } from './Health.tsx';
 import { useHealthPanel } from './HealthPanel.tsx';
+import { useAreaTool } from './Areas.tsx';
 
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
@@ -61,8 +62,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const hp = useHealthPanel(view, true, send, disabled, error);
   const active = view.tokens.find(t => t.id === view.turn);
   const { pendingMove: pending, awaitingLocation } = view;
-  const actor = pending ? active : current;
-  const destination = pending?.at ?? at;
+  const area = useAreaTool(view, send, disabled);
+  const actor = area.placement ? undefined : pending ? active : current;
+  const destination = area.placement ? undefined : pending?.at ?? at;
   const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true) : undefined;
   const preview = !pending && current && plan && at && !sameCell(current, at);
   const first = current && !current.hidden && !current.defeated ? current
@@ -124,7 +126,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (modal || pending || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
-        || e.defaultPrevented || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) return;
+        || e.defaultPrevented) return;
+      if (area.placement) {
+        if (e.key === 'Escape') area.close();
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
       const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
       if (current && !lockedHero && digit && (e.shiftKey || /^\d$/.test(e.key))) {
         e.preventDefault();
@@ -161,6 +168,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
         <span className="spacer" />
+        {area.controls}
         {view.map && <button title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
           <RotateCcw />{view.blank ? 'Без фона' : ru.original}</button>}
         <label className="button upload"><ImagePlus />{ru.loadMap}
@@ -171,18 +179,18 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
         <div className="stage" inert={view.paused || !!pending}><Board key={view.locationId} {...{ view, images, plan }}
-          at={destination} selected={actor?.id} select={choose} target={move} drop={drop} /></div>
+          at={destination} selected={actor?.id} select={choose} target={move} drop={drop} placement={area.placement} /></div>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
       {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} cancel={() => place(undefined)} /> :
-        <footer>{hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
+        <footer>{area.placement ? <span>Примерка · Esc — отменить</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
           : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
           : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
-    <aside className="panel" inert={view.paused}>
+    {area.panel ?? <aside className="panel" inert={view.paused}>
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
         : <div className="turn"><Swords /><small>{ru.free}</small>
@@ -249,7 +257,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         </section>}
         {view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
       </>}
-    </aside>
+    </aside>}
     {hp.dialog}
     {modal === 'invite' && <Modal title={ru.players} close={close}>
       {view.invite && <Invite url={view.invite} />}

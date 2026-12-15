@@ -11,6 +11,7 @@ import { WEB_DIST, DATA, ensureDir, args } from './paths.ts';
 import { lanAddresses } from './lan.ts';
 import { registerTable } from './table.ts';
 import { checkSpent, rehearseActions, rehearseSecondRound, tapCell } from './actions-e2e.ts';
+import { rehearseAreas } from './areas-e2e.ts';
 import { checkReinforcement, checkReturnedHealth, rehearseHealth, returnToCombat } from './health-e2e.ts';
 import { rehearseLocations } from './locations-e2e.ts';
 import { rehearseOpportunities } from './opportunities-e2e.ts';
@@ -329,6 +330,7 @@ try {
   await checkSpent(previous, 'action', true);
   assert.equal(await previous.getByTestId('action-disengage').getAttribute('aria-pressed'), 'true');
   await checkReturnedHealth(gm, tv, phone);
+  await rehearseAreas(gm, tv, previous, [phone, other], capture);
   assert.deepEqual(errors, []);
   console.log('Репетиция пройдена. Снимки экранов в', screenshots);
 } finally {

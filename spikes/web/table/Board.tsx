@@ -4,6 +4,8 @@ import { cols, rows, coord, type Token, type View, type Cell } from '../../src/t
 import type { MovePlan } from '../../src/table/movement.ts';
 import { paint } from './landscape.ts';
 import { mode } from './connection.ts';
+import { areaCells } from '../../src/table/areas.ts';
+import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
 let background: HTMLCanvasElement | undefined;
@@ -42,11 +44,12 @@ type Props = {
   zoom?: boolean;
   plan?: MovePlan;
   drop?: (file: File, dest: Cell) => void;
+  placement?: AreaPlacement;
 };
 function position(p: Cell) {
   return { left: p.x * 100 / cols + '%', top: p.y * 100 / rows + '%' };
 }
-export function Board({ view, images, selected, at, select, target, zoom, drop, plan }: Props) {
+export function Board({ view, images, selected, at, select, target, zoom, drop, plan, placement }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
@@ -63,6 +66,9 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   }, [zoom, self?.x, self?.y, myTurn]);
   const points = plan?.path?.cells.map(p => (p.x*100+50)+','+(p.y*100+50)).join(' ');
   const occupied = new Set(view.tokens.map(coord));
+  const template = placement ? placement.preview : view.area;
+  const cells = placement?.cells ?? (template ? areaCells(template) : []);
+  const covered = new Set(cells.map(coord));
   function label(t: Token) {
     const left = occupied.has(coord({ x: t.x - 1, y: t.y }));
     const right = occupied.has(coord({ x: t.x + 1, y: t.y }));
@@ -83,11 +89,11 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       e.preventDefault();
       const file = e.dataTransfer.files[0];
       const dest = cell(e);
-      if (file && dest) drop?.(file, dest);
+      if (!placement && file && dest) drop?.(file, dest);
     }}
     onPointerDown={e => { start.current = { x: e.clientX, y: e.clientY }; }}
     onPointerUp={e => {
-      if (!start.current || e.button !== 0 || !target) return;
+      if (placement || !start.current || e.button !== 0 || !target) return;
       const dest = cell(e);
       if (!dest) return;
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
@@ -99,6 +105,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     }}>
     {view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <div className="grid" />
+    {template && <AreaLayer template={template} cells={cells} draft={!!placement} />}
     {plan && <svg className="path" viewBox={`0 0 ${cols * 100} ${rows * 100}`} aria-hidden="true">
       {plan.mine && Array.from({ length: cols*rows }, (_, i) => {
         const x = i % cols, y = Math.floor(i / cols);
@@ -119,7 +126,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <span>{plan?.reason ? '×' : coord(at)}</span>
     </div>}
     {view.tokens.map(t => <div key={t.id} data-id={t.id} title={t.name + ' · ' + coord(t)}
-      className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : ''].join(' ')}
+      className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
+        covered.has(coord(t)) ? 'area-hit' : ''].join(' ')}
       style={position(t)}
       onPointerDown={e => { if (mode === 'gm') e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerMove={e => {
@@ -131,5 +139,6 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <Avatar token={t} images={images} />
       <span className="tag" style={label(t)}>{t.name}</span>
     </div>)}
+    {placement && <AimArea {...placement} />}
   </div>;
 }

@@ -1,0 +1,43 @@
+.area-toolbar { display: flex; align-items: center; gap: 2px; }
+.area-toolbar button { padding-inline: 11px; gap: 7px; white-space: nowrap; }
+.area-toolbar:has(.icon) button:first-child { color: #ffd0ad; border-color: #8f6152; }
+.area-toolbar button[aria-pressed=true], .area-shapes button[aria-pressed=true] {
+  background: #393327; color: var(--gold); border-color: var(--gold);
+}
+.area-editor { gap: 14px; }
+.area-editor p, .area-editor small { font-size: 13px; line-height: 1.45; }
+.area-editor .area-private {
+  display: flex; align-items: center; gap: 7px; color: var(--gold); margin-top: -7px;
+}
+.area-private svg { width: 16px; height: 16px; }
+.area-shapes, .area-fields { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.area-shapes { gap: 4px; }
+.area-shapes button { flex-direction: column; gap: 5px; padding: 9px 0; font-size: 12px; }
+.area-shapes svg { width: 22px; height: 22px; }
+.area-origin { display: grid; grid-template-columns: 1.2fr 1fr 1fr; align-items: end; gap: 8px; }
+.area-origin strong { align-self: center; font-size: 14px; }
+.area-editor label { min-width: 0; font-size: 13px; white-space: nowrap; }
+.area-editor input { min-height: 38px; padding: 6px 9px; }
+.area-editor input[aria-invalid=true] { border-color: #ff957a; }
+.area-count { padding-top: 13px; border-top: 1px solid var(--edge); }
+.area-count b { margin-left: 4px; }
+.area-targets { flex: 1; overflow-y: auto; min-height: 60px; overscroll-behavior: contain; }
+.area-targets > div { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--edge); }
+.area-targets span { flex: 1; overflow-wrap: anywhere; }
+.area-targets small:first-child { min-width: 28px; color: #ffc5a7; }
+.area-targets small:last-child { display: flex; align-items: center; gap: 5px; }
+.area-targets svg { width: 15px; height: 15px; }
+.area-editor .actions button { padding-inline: 10px; }
+.area-editor .primary { flex: 1; }
+.area-layer, .area-aim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.area-layer { overflow: hidden; pointer-events: none; }
+.area-cell { fill: #ff693e62; stroke: #ffd5ae9e; stroke-width: .022; }
+.area-aim { z-index: 6; touch-action: none; cursor: crosshair; }
+.area-hit::after {
+  content: ''; position: absolute; top: 4%; left: 4%; width: 20%; aspect-ratio: 1;
+  pointer-events: none; background: #ff7145; border: max(1px, .15cqw) solid #fff4e0;
+  box-shadow: 0 0 0 max(1px, .12cqw) #371918; transform: rotate(45deg);
+}
+@media (max-height: 800px) {
+  .panel.area-editor { gap: 11px; padding-block: 15px; }
+}
