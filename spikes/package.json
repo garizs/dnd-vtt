@@ -10,7 +10,7 @@
     "lab": "pnpm run build && node server/main.ts",
     "serve": "node server/main.ts",
     "test:table": "pnpm run build && node server/table-e2e.ts",
-    "test:sheet": "pnpm run build && node server/sheet-e2e.ts",
+    "test:sheet": "pnpm run build && node server/sheet-e2e.ts && node server/abilities-e2e.ts",
     "cert": "node server/cert.ts",
     "tiles": "node server/make-tiles.ts",
     "grid": "node server/grid-cli.ts",

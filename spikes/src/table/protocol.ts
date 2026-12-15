@@ -3,7 +3,8 @@ import { actionChange, type Actions } from './actions.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
-import { heroProfile, type HeroProfile } from './profile.ts';
+import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
+import { actRequest, type TurnActs } from './abilities.ts';
 import { castRequest } from './casting.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
@@ -95,8 +96,21 @@ export const command = z.discriminatedUnion('type', [
     hidden: z.boolean(), count: z.int().min(1).max(maxGroup).optional(), start: z.boolean().optional(),
   }),
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
-  z.object({ type: z.literal('health'), id, revision, change: healthChange }),
+  z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional() }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
+  z.object({
+    type: z.literal('act'), id, operation: id, revision, initiativeRevision: revision.nullable(),
+    actionRevision: revision, slotRevision: revision, request: actRequest,
+  }),
+  z.object({
+    type: z.literal('adjust'), id, revision,
+    change: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('counter'), resource: profileId, delta: z.union([z.literal(1), z.literal(-1)]) }),
+      z.strictObject({ kind: z.literal('pact'), delta: z.union([z.literal(1), z.literal(-1)]) }),
+      z.strictObject({ kind: z.literal('endConcentration') }),
+      z.strictObject({ kind: z.literal('endRage') }),
+    ]),
+  }),
   z.object({
     type: z.literal('cast'), id, operation: id, revision, initiativeRevision: revision.nullable(),
     actionRevision: revision, slotRevision: revision, request: castRequest,
@@ -140,6 +154,8 @@ export type Stats = z.infer<typeof stats>;
 export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   movement?: { speed: number; spent: number };
   actions?: Actions;
+  turnActs?: TurnActs;
+  raging?: boolean;
   turnSpells?: { economy: HeroProfile['spells'][number]['economy']; level: number }[];
   reach?: number;
   health?: Health;
@@ -157,10 +173,12 @@ export interface View {
   fogged?: boolean;
   fogRevision?: number;
   casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
-  sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration'> & {
+  sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
     revision: number;
     operation?: string;
     turnSpells?: Token['turnSpells'];
+    turnActs?: TurnActs;
+    raging?: boolean;
   };
   art?: { id: string };
   mapRevision?: number;

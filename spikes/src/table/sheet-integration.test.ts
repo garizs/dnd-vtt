@@ -55,6 +55,74 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
 
+it('spends cards and bonus strikes once, against a confirmed profile, without exposing private counters', async () => {
+  const { app, player, gm, tv, code } = await setup();
+  const other = await connect(app);
+  const a = join(code);
+  const res = a.profile.resources[0]!.id;
+  a.profile.attacks.push({ id: 'unarmed', toHit: 6, critFrom: 20, damage: '1d6+3', offHand: false });
+  a.profile.abilities.push({ id: 'flurry-of-blows#0', key: 'flurry-of-blows', economy: 'bonus',
+    cost: { res, n: 1 }, grants: 2, addsAction: false, perTurn: null });
+  const id = ack(await player.send(a)).id!;
+  ack(await other.send(join(code, 'other-hero')));
+  ack(await gm.send({ type: 'turn', id }));
+  const act = (request: Extract<Command, { type: 'act' }>['request']) => ({
+    ...cast(player), type: 'act' as const, request,
+  });
+  const attack = act({ kind: 'attack', attackId: 'unarmed' });
+  const effects = { kind: 'abilities' as const, cards: [{ id: 'flurry-of-blows#0' }] };
+  for (const sender of [other, tv, gm]) expect(await sender.send(attack)).toEqual(rejected('access'));
+  const early = act(effects);
+  expect(await player.send(early)).toEqual(rejected('access'));
+  expect(player.view.sheet?.resources[0]?.used).toBe(0);
+  ack(await player.send(attack));
+  expect(await player.send(early)).toEqual(rejected('stale'));
+  const use = act(effects);
+  ack(await player.send(use));
+  const snapshots = player.traffic.length;
+  ack(await player.send(use));
+  expect(player.traffic.length).toBe(snapshots + 1);
+  expect(player.view.sheet).toMatchObject({ revision: 2, operation: use.operation,
+    turnActs: { attacks: 1, pool: { left: 2 } }, resources: [{ used: 1 }] });
+  expect(token(player).actions).toMatchObject({ action: 'used', bonus: true });
+  ack(await player.send(act(attack.request)));
+  expect(player.view.sheet?.turnActs?.pool?.left).toBe(1);
+  ack(await player.send({ type: 'advance', id, revision: player.view.initiative!.revision }));
+  expect(player.view.sheet?.turnActs).toBeUndefined();
+  expect(player.view.sheet?.resources[0]?.used).toBe(1);
+  for (const client of [tv, other]) privateTraffic(client, res, use.operation, 'flurry-of-blows', '"turnActs"');
+});
+
+it('rejects stale or foreign counter corrections, projects death saves only to the owner and restores them on undo', async () => {
+  const { player, gm, tv, code } = await setup();
+  const id = ack(await player.send(join(code))).id!;
+  const context = player.view.locationId!;
+  const spend = { type: 'adjust' as const, context, id, revision: 0, change: { kind: 'pact' as const, delta: 1 as const } };
+  expect(await gm.send(spend)).toEqual(rejected('access'));
+  ack(await player.send(spend));
+  expect(await player.send(spend)).toEqual(rejected('stale'));
+  expect(await player.send({ ...spend, revision: 1 })).toEqual(rejected('range'));
+  ack(await player.send({ ...spend, revision: 1, change: {
+    kind: 'counter', resource: player.view.sheet!.resources[0]!.id, delta: 1,
+  } }));
+  ack(await player.send(cast(player)));
+  expect(player.view.sheet?.concentration).toBeTruthy();
+  ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'damage', amount: 20 } }));
+  expect(player.view.sheet).toMatchObject({ deathSaves: { ok: 0, fail: 0 }, concentration: null });
+  const set = { type: 'health' as const, id, revision: 1, deathSaves: { ok: 1, fail: 2 },
+    change: { kind: 'set' as const, max: 24, current: 0, temp: 0 } };
+  expect(await player.send({ ...set, change: { ...set.change, current: 2 } })).toEqual(rejected('invalid'));
+  ack(await player.send(set));
+  const before = player.view.sheet!.revision;
+  ack(await gm.send({ type: 'health', id, revision: 2, change: { kind: 'heal', amount: 2 } }));
+  expect(player.view.sheet?.deathSaves).toBeUndefined();
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(player.view.sheet?.revision).toBeGreaterThan(before + 1);
+  expect(player.view.sheet?.deathSaves).toEqual({ ok: 1, fail: 2 });
+  expect(token(player).health?.current).toBe(0);
+  privateTraffic(tv, '"deathSaves"', '"concentration"', '"resources"');
+});
+
 it('binds two same-name heroes separately, refuses duplicate imports and authorizes only the seat owner', async () => {
   const { app, gm, tv, player, code } = await setup();
   const other = await connect(app);
@@ -73,7 +141,7 @@ it('binds two same-name heroes separately, refuses duplicate imports and authori
   for (const [owner, own, foreign] of [[player, a, b], [other, b, a]] as const) {
     expect(owner.view.sheet).toEqual({
       characterId: own.profile.characterId, revision: 0, pact: own.profile.pact,
-      resources: own.profile.resources, concentration: null,
+      resources: own.profile.resources, concentration: null, raging: false,
     });
     expect(token(owner)).toMatchObject({
       health: own.profile.hp, movement: { speed: 35, spent: 0 },

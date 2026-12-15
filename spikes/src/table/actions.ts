@@ -13,6 +13,8 @@ export const actionChange = z.discriminatedUnion('kind', [
 export type ActionChange = z.infer<typeof actionChange>;
 export type Actions = {
   action: 'used' | 'dash' | 'disengage' | null;
+  // Action Surge can combine Dash with Disengage or a second Dash.
+  dashes?: number;
   bonus: boolean;
   reaction: boolean;
   prone: boolean;
@@ -35,14 +37,17 @@ export function reviseActions(token: Token) {
 export function beginTurn(token: Token) {
   const { prone, revision } = actionsOf(token);
   token.actions = { action: null, bonus: false, reaction: false, prone, revision: revision + 1 };
+  delete token.turnActs;
+  delete token.turnSpells;
   token.movement!.spent = 0;
 }
 
 // PHB 2014 pp. 7, 190–192. Stand using half the speed (round down), even
 // after a Dash. Dash adds the current speed and follows changes to it.
 export const standCost = (speed: number) => Math.floor(speed / 2);
+const dashCount = (state: Actions) => state.dashes ?? Number(state.action === 'dash');
 export const movementBudget = (token: Token) =>
-  token.movement!.speed * (token.actions?.action === 'dash' ? 2 : 1);
+  token.movement!.speed * (1 + dashCount(actionsOf(token)));
 
 export function canStandUp(token: Token) {
   const { speed, spent } = token.movement!;
@@ -61,10 +66,28 @@ export function applyAction(
   switch (change.kind) {
     case 'action':
     case 'dash':
-    case 'disengage':
-      if (!mine || state.action) return 'access';
-      state.action = change.kind === 'action' ? 'used' : change.kind;
+    case 'disengage': {
+      if (!mine) return 'access';
+      // PHB 2014 p. 72. Every new main action ends the previous Attack
+      // sequence. Replace the object so a failed spell can discard its draft.
+      const acts = { ...token.turnActs };
+      if (state.action) {
+        if (!acts.extraActions) return 'access';
+        acts.extraActions--;
+      }
+      if (token.turnActs) {
+        delete acts.attacking;
+        delete acts.attacks;
+        token.turnActs = acts;
+      }
+      const dashes = dashCount(state) + Number(change.kind === 'dash');
+      // Movement checks use 'disengage' until the end of the turn, even
+      // after another action. Keep the normal one-action representation.
+      if (change.kind === 'disengage' || state.action === 'disengage') state.action = 'disengage';
+      else state.action = dashes ? 'dash' : 'used';
+      if (dashes > Number(state.action === 'dash')) state.dashes = dashes;
       break;
+    }
     case 'bonus':
       if (!mine || state.bonus) return 'access';
       state.bonus = true;
@@ -86,14 +109,23 @@ export function applyAction(
     case 'restoreAction':
       if (!gm || !state.action) return 'access';
       state.action = null;
+      delete state.dashes;
+      if (token.turnActs) {
+        delete token.turnActs.attacks;
+        delete token.turnActs.attacking;
+      }
+      if (token.turnSpells) token.turnSpells = token.turnSpells.filter(s => s.economy !== 'action');
       break;
     case 'restoreBonus':
       if (!gm || !state.bonus) return 'access';
       state.bonus = false;
+      if (token.turnActs) delete token.turnActs.pool;
+      if (token.turnSpells) token.turnSpells = token.turnSpells.filter(s => s.economy !== 'bonus');
       break;
     case 'restoreReaction':
       if (!gm || !state.reaction) return 'access';
       state.reaction = false;
+      if (token.turnSpells) token.turnSpells = token.turnSpells.filter(s => s.economy !== 'reaction');
       break;
     case 'upright':
       if (!gm || !state.prone) return 'access';

@@ -33,6 +33,10 @@ const economy = z.enum(['action', 'bonus', 'reaction', 'free', 'none', 'passive'
 const points = z.int().min(0).max(healthLimit);
 const counter = z.int().min(0).max(9999);
 const times = z.int().min(1).max(99);
+// PHB 2014 p. 197. Stabilization resets the successes and failures.
+const marks = z.int().min(0).max(3);
+export const deathSaves = z.strictObject({ ok: marks, fail: marks, stable: z.boolean().optional() })
+  .refine(s => !(s.fail === 3 && (s.stable || s.ok === 3)));
 const resource = z.strictObject({
   id, max: counter, used: counter, reset: z.enum(['short', 'long']), unlimited: z.boolean(),
 }).refine(r => r.unlimited || r.used <= r.max);
@@ -56,6 +60,8 @@ const attack = z.strictObject({
 });
 const ability = z.strictObject({
   id, economy, perTurn: times.nullable(), addsAction: z.boolean(),
+  // Earlier v1 profiles only provided the card ID (usually key#index).
+  key: id.optional(), grants: z.int().min(0).max(99).optional(),
   cost: z.union([z.strictObject({ res: id, n: counter }), z.strictObject({ slot })]).nullable(),
 });
 const spell = z.strictObject({
@@ -73,6 +79,7 @@ const profile = z.strictObject({
   level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
   speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
   hp: z.strictObject({ current: points, max: points.min(1), temp: points }).refine(hp => hp.current <= hp.max),
+  deathSaves: deathSaves.optional(),
   slots, pact: pact.nullable(), resources: list(resource, 128).refine(uniqueIds),
   checks: z.record(stat, bonus), saves: z.record(stat, bonus), skills: z.record(skill, bonus),
   attacksPerAction: times, attacks: list(attack, 64).refine(uniqueIds), abilities: list(ability, 256).refine(uniqueIds),

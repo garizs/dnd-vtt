@@ -15,6 +15,21 @@ export const castRequest = z.strictObject({
 export type CastRequest = z.infer<typeof castRequest>;
 type Spell = HeroProfile['spells'][number];
 
+// PHB 2014 p. 165. Abilities and spells spend the same live slots. A pact
+// slot is always spent at its own level, even for a lower-level effect.
+export function spendSlot(profile: HeroProfile, token: Token, minimum: number, source: number | 'pact'): number | 'access' {
+  if (source === 'pact') {
+    const pact = profile.pact;
+    if (!pact || pact.used >= pact.max || pact.level < minimum) return 'access';
+    pact.used++;
+    return pact.level;
+  }
+  if (source < minimum || !token.slots) return 'access';
+  // The table's current counts supersede the initial sheet snapshot.
+  if (applySlots(token, token.slots.revision, { kind: 'spend', level: source })) return 'access';
+  return source;
+}
+
 // PHB 2014 pp. 201–202. A ritual uses the base level. A granted spell
 // spends its own counter and may have a fixed casting level. Cantrips cost
 // no slot. A rejected source never falls back to another available one.
@@ -30,22 +45,9 @@ function spendSource(profile: HeroProfile, token: Token, spell: Spell, { ritual,
   }
   if (!source) return 'invalid';
 
-  // PHB 2014 p. 165, Multiclassing. Either slot pool may fund a spell
-  // from another class, including an upcast at the pact slot's level.
-  if (source === 'pact') {
-    const pact = profile.pact;
-    if (!pact || pact.used >= pact.max || pact.level < spell.level) return 'access';
-    pact.used++;
-    return pact.level;
-  }
+  if (source === 'pact') return spendSlot(profile, token, spell.level, source);
   const ordinary = ordinarySource.exec(source);
-  if (ordinary) {
-    const level = Number(ordinary[1]);
-    if (level < spell.level || !token.slots) return 'access';
-    // The table's current counts supersede the initial sheet snapshot.
-    if (applySlots(token, token.slots.revision, { kind: 'spend', level })) return 'access';
-    return level;
-  }
+  if (ordinary) return spendSlot(profile, token, spell.level, Number(ordinary[1]));
 
   // SRD 5.1 pp. 53–54. Only the designated wizard spell gets the free
   // base-level cast. Each signature spell has its own single use per rest.
@@ -70,13 +72,14 @@ function conflictsWithBonus(token: Token, spell: Spell) {
 export function applySpell(
   profile: HeroProfile, token: Token, turn: string | null, request: CastRequest,
 ): 'access' | 'invalid' | 'range' | undefined {
-  if (token.kind !== 'hero' || token.defeated) return 'access';
+  // PHB 2014 p. 48. Rage forbids spellcasting and concentration.
+  if (token.kind !== 'hero' || token.defeated || token.raging) return 'access';
   const spell = profile.spells.find(s =>
     s.id === request.spellId && s.classId === request.classId && s.resourceId === request.resourceId);
   if (!spell || (request.ritual ? !spell.ritual : spell.ritualOnly)) return 'access';
 
-  // Only stage the action. applyAction replaces actions for these three
-  // choices, so an unavailable source leaves the live turn unchanged.
+  // applyAction replaces actions and turnActs for these three choices, so
+  // an unavailable source also preserves any Action Surge or Extra Attack.
   const draft = { ...token };
   const { economy, level } = spell;
   if (turn !== null) {
@@ -91,6 +94,7 @@ export function applySpell(
   if (typeof castLevel !== 'number') return castLevel;
   if (turn !== null) {
     token.actions = draft.actions;
+    if (draft.turnActs) token.turnActs = draft.turnActs;
     if (token.id === turn) token.turnSpells = [...(token.turnSpells ?? []), { economy, level }];
   }
   // PHB 2014 pp. 203–204. Another concentration spell replaces the old

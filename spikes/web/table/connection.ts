@@ -56,6 +56,8 @@ export function useTable(enabled = true, character = '') {
   const images = useRef(new Map<string, string>());
   const socket = useRef<WebSocket | null>(null);
   const after = useRef<Parameters<Send>[1]>(undefined);
+  // React may batch two clicks before "busy" has rendered. Reserve the socket synchronously.
+  const sending = useRef(false);
   useEffect(() => {
     if (!enabled) {
       setView(undefined);
@@ -74,6 +76,7 @@ export function useTable(enabled = true, character = '') {
     let timer: number;
     function connect() {
       clearTimeout(timer);
+      sending.current = false;
       setPin(undefined);
       setBusy(false);
       after.current = undefined;
@@ -98,6 +101,7 @@ export function useTable(enabled = true, character = '') {
             setStatus('ready');
             break;
           case 'reject':
+            sending.current = false;
             if (message.reason === 'login') {
               remember('');
               setView(undefined);
@@ -109,12 +113,14 @@ export function useTable(enabled = true, character = '') {
             after.current = undefined;
             break;
           case 'ack':
+            sending.current = false;
             setPin(message.pin);
             if (message.key) remember(message.key);
-            after.current?.(message.id);
+            const onSuccess = after.current;
             after.current = undefined;
             setBusy(false);
             setError('');
+            onSuccess?.(message.id);
         }
       };
       ws.onclose = () => {
@@ -157,7 +163,8 @@ export function useTable(enabled = true, character = '') {
     };
   }, [enabled, character]);
   const send: Send = (cmd, onSuccess) => {
-    if (busy || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
+    if (busy || sending.current || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
+    sending.current = true;
     setError('');
     if (cmd.type === 'recover' || cmd.type === 'cancelRecovery') setPin(undefined);
     setBusy(true);

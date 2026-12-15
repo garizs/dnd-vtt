@@ -14,6 +14,7 @@ import { checkPendingMove, moveToken, playerMovement, resolveMove } from './oppo
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { applySlots } from '../src/table/slots.ts';
 import { applySpell } from '../src/table/casting.ts';
+import { applyAct } from '../src/table/abilities.ts';
 import { fillFog, revealedCells, validateFog, visibleCell } from '../src/table/fog.ts';
 import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
@@ -53,11 +54,13 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   }
   const queue = scene.initiative;
   const binding = seat.role === 'play' && campaign.sheets?.[seat.id];
+  const own = seat.role === 'play' && binding ? scene.tokens.find(t => t.id === seat.id) : undefined;
   return {
     sheet: binding ? {
       characterId: binding.profile.characterId, revision: binding.revision, operation: binding.operation,
       pact: binding.profile.pact, resources: binding.profile.resources, concentration: binding.profile.concentration,
-      turnSpells: scene.tokens.find(t => seat.role === 'play' && t.id === seat.id)?.turnSpells,
+      deathSaves: own?.health?.current === 0 ? binding.profile.deathSaves : undefined,
+      turnSpells: own?.turnSpells, turnActs: own?.turnActs, raging: !!own?.raging,
     } : undefined,
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: open ? null : scene.map, grid: open && scene.map ? grid : scene.grid,
@@ -243,6 +246,10 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         // owner requires the GM's explicit transfer to a volunteering device.
         if (Object.values(draft.sheets ?? {}).some(s => s.profile.characterId === profile.characterId)) return reject('duplicateHero');
         draft.sheets ??= {};
+        if (!profile.hp.current) {
+          profile.deathSaves ??= { ok: 0, fail: 0 };
+          profile.concentration = null;
+        } else delete profile.deathSaves;
         draft.sheets[id] = { profile, revision: 0 };
       }
       next.tokens.push({
@@ -260,7 +267,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!hero || !visibleCell(scene.fog, board, hero)) return reject('paused');
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
-              && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast') return reject('access');
+              && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast'
+              && cmd.type !== 'act' && cmd.type !== 'adjust') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
@@ -431,6 +439,27 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!token) return reject('access');
         if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
         switch (cmd.type) {
+          case 'adjust': {
+            const binding = draft.sheets?.[cmd.id];
+            if (!cmd.context || seat.role !== 'play' || !binding) return reject('access');
+            if (binding.revision !== cmd.revision) return reject('stale');
+            const change = cmd.change;
+            if (change.kind === 'endConcentration') {
+              if (!binding.profile.concentration) return reject('access');
+              binding.profile.concentration = null;
+            } else if (change.kind === 'endRage') {
+              if (!token.raging) return reject('access');
+              delete token.raging;
+            } else {
+              const row = change.kind === 'pact' ? binding.profile.pact
+                : binding.profile.resources.find(r => r.id === change.resource && !r.unlimited);
+              if (!row || row.used + change.delta < 0 || row.used + change.delta > row.max) return reject('range');
+              row.used += change.delta;
+            }
+            binding.revision++;
+            break;
+          }
+          case 'act':
           case 'cast': {
             if (!cmd.context || seat.role !== 'play') return reject('access');
             const binding = draft.sheets?.[cmd.id];
@@ -439,7 +468,15 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (binding.revision !== cmd.revision || cmd.actionRevision !== actionsOf(token).revision
                 || cmd.slotRevision !== token.slots?.revision
                 || cmd.initiativeRevision !== (next.initiative ? next.revision : null)) return reject('stale');
-            if (next.pendingMove?.id === token.id || (next.casts?.length ?? 0) >= 32) return reject('pending');
+            if (next.pendingMove?.id === token.id) return reject('pending');
+            if (cmd.type === 'act') {
+              const reason = applyAct(binding.profile, token, next.turn, cmd.request);
+              if (reason) return reject(reason);
+              binding.operation = cmd.operation;
+              binding.revision++;
+              break;
+            }
+            if ((next.casts?.length ?? 0) >= 32) return reject('pending');
             if ((cmd.area && cmd.targets.length) || new Set(cmd.targets).size !== cmd.targets.length) return reject('invalid');
             if (cmd.targets.some(id => !next.tokens.some(t =>
               t.id === id && !t.hidden && visibleCell(next.fog, board, t)))) return reject('access');
@@ -480,6 +517,25 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if ((token.healthRevision ?? 0) !== cmd.revision) return reject('stale');
             const health = changeHealth(token.health, cmd.change);
             if (!health && cmd.change.kind !== 'clear') return reject('invalid');
+            const binding = draft.sheets?.[token.id];
+            if (cmd.deathSaves && (!binding || health?.current !== 0 || cmd.change.kind !== 'set')) return reject('invalid');
+            if (binding && health) {
+              // Damage at zero, unconsciousness and concentration. PHB 2014 pp. 197, 203, 292.
+              const p = binding.profile;
+              if (health.current === 0) {
+                delete token.raging;
+                p.concentration = null;
+                if (cmd.deathSaves) p.deathSaves = cmd.deathSaves;
+                else if (cmd.change.kind === 'damage' && token.health) {
+                  const lost = Math.max(0, cmd.change.amount - token.health.temp);
+                  const instant = lost - token.health.current >= health.max;
+                  const old = p.deathSaves;
+                  const prev = old && !old.stable && old.ok < 3 ? old : { ok: 0, fail: 0 };
+                  p.deathSaves = { ok: prev.ok, fail: instant ? 3 : Math.min(3, prev.fail + (token.health.current ? 0 : 1)) };
+                } else p.deathSaves ??= { ok: 0, fail: 0 };
+              } else delete p.deathSaves;
+              if (!health.current || !token.health?.current) binding.revision++;
+            }
             token.health = health;
             token.healthRevision = cmd.revision + 1;
             break;
@@ -487,6 +543,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           case 'defeat':
             if (!!token.defeated !== cmd.defeated) {
               token.defeated = cmd.defeated || undefined;
+              if (cmd.defeated) delete token.raging;
               if (!token.hidden) syncRoster(next, true);
             }
             break;
@@ -526,7 +583,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (['join', 'addHero', 'add', 'hide', 'remove'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
-            || cmd.type === 'slots' || cmd.type === 'cast')
+            || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) checkPendingMove(location);

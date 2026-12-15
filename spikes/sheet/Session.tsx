@@ -11,6 +11,7 @@ import { useTable, type Send } from '../web/table/connection.ts';
 import { TableMap } from './TableMap.tsx';
 import { Spell } from './Spell.tsx';
 import { Rolls } from './Rolls.tsx';
+import { Abilities } from './Abilities.tsx';
 import './session.css';
 
 const invite = new URLSearchParams(location.search).get('code')?.match(/^\d{4}$/)?.[0] ?? '';
@@ -118,23 +119,33 @@ function Combat(props: TableCombatProps) {
   </section>;
 }
 
-function Turn() {
+function Turn({ sheet, c }: TableCombatProps) {
   const { view, disabled, send } = useSession();
   const token = view?.tokens.find(t => t.id === view.self);
   if (!view?.initiative || !token) return null;
   const actions = actionsOf(token);
   const mine = view.turn === token.id;
+  const extra = c.turn?.extraActions ?? 0;
+  const action = extra > 0 ? null : actions.action;
   const buttons = [
-    ['action', 'Действие', actions.action], ['bonus', 'Бонус', actions.bonus],
-    ['reaction', 'Реакция', actions.reaction], ['dash', 'Рывок', actions.action],
-    ['disengage', 'Отход', actions.action], [actions.prone ? 'stand' : 'prone', actions.prone ? 'Встать' : 'Лечь', false],
+    ['action', 'Действие', action], ['bonus', 'Бонус', actions.bonus],
+    ['reaction', 'Реакция', actions.reaction], ['dash', 'Рывок', action],
+    ['disengage', 'Отход', action], [actions.prone ? 'stand' : 'prone', actions.prone ? 'Встать' : 'Лечь', false],
   ] as const;
-  return <div className="session-turn">{buttons.map(([kind, label, used]) => <button key={kind}
+  return <><div className="session-turn">{buttons.map(([kind, label, used]) => <button key={kind}
     disabled={disabled || token.defeated || !!used || view.pendingMove?.id === token.id || (!mine && kind !== 'reaction')}
     onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
       initiativeRevision: view.initiative!.revision, change: { kind } })}>
     {label}{used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
-  </button>)}</div>;
+  </button>)}</div>
+    {mine && <div role="status" className="tip" data-testid="sheet-turn-acts">
+      {[
+        c.turn?.attacks ? 'Атаки ' + c.turn.attacks + ' из ' + sheet.attacksPerAction : '',
+        c.turn?.pool ? c.turn.pool.label + ' · осталось ' + c.turn.pool.left : '',
+        extra ? 'Доп. действий ' + extra : '',
+      ].filter(Boolean).join(' · ')}
+    </div>}
+  </>;
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -151,6 +162,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
   const me = confirmed?.tokens.find(t => t.id === confirmed.self);
   useEffect(() => {
+    if (!active) return;
     if (view?.sheet) {
       setLast(view);
       setResume(view.sheet.characterId);
@@ -160,11 +172,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setResume('');
       remember('');
     }
-  }, [view, status, resume]);
+  }, [view, status, resume, active]);
   const projection = useMemo(() => {
     if (local && confirmed?.sheet && confirmed.self && me) {
       try {
-        return { current: projectResources(local, { ...confirmed.sheet, self: confirmed.self, turn: confirmed.turn, token: me }) };
+        return { current: projectResources(local, {
+          ...confirmed.sheet, self: confirmed.self, turn: confirmed.turn, inCombat: !!confirmed.initiative, token: me,
+        }) };
       } catch (e) { return { conflict: (e as Error).message }; }
     }
     return {};
@@ -202,6 +216,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send,
     connect: () => { setSeat(selected?.id ?? ''); enable(true); }, leave }}>
     {active && hero && selected?.id === hero && <Rolls key={hero} />}
+    {active && hero && selected?.id === hero && <Abilities key={'acts-' + hero} />}
     <TableProvider value={{
       Combat, Invitation,
       ...(bound ? { Turn, Spell, project: (c: Character) => current?.id === c.id ? current : c } : {}),
@@ -212,19 +227,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 function changeResource(before: Character, after: Character, view: View, send: Send) {
   const token = view.tokens.find(t => t.id === view.self)!;
   const id = token.id;
-  if (after.hp.current !== before.hp.current || after.hp.temp !== before.hp.temp) {
+  const revision = view.sheet!.revision;
+  // A rest or a compound ability must never be reduced to its first changed field.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const diff = (Object.keys({ ...before, ...after }) as (keyof Character)[]).filter(k => !same(before[k], after[k]));
+  if (!diff.length) return;
+  const only = (...keys: (keyof Character)[]) => diff.every(k => keys.includes(k));
+  const atZero = after.hp.current === 0;
+  if ((diff.includes('hp') || diff.includes('deathSaves')) && after.hp.maxOverride === before.hp.maxOverride
+      && only('hp', 'deathSaves', 'concentration', 'concentrationSlot', 'toggles')
+      && (atZero ? !after.concentration && !after.toggles.rage &&
+        same({ ...before.toggles, rage: false }, { ...after.toggles, rage: false })
+        : only('hp', 'deathSaves') && (!diff.includes('deathSaves') || before.hp.current === 0))) {
     return send({ type: 'health', id, revision: token.healthRevision ?? 0,
+      deathSaves: atZero ? after.deathSaves : undefined,
       change: { kind: 'set', max: token.health!.max, current: after.hp.current, temp: after.hp.temp } });
   }
-  const level = after.slotsUsed.findIndex((v, i) => v !== before.slotsUsed[i]);
-  if (level >= 0 && Math.abs(after.slotsUsed[level] - before.slotsUsed[level]) === 1) {
-    const kind = before.slotsUsed[level] < after.slotsUsed[level] ? 'spend' : 'restore';
-    return send({ type: 'slots', id, revision: token.slots!.revision, change: { kind, level: level + 1 } });
+  if (only('concentration', 'concentrationSlot') && before.concentration && !after.concentration) {
+    return send({ type: 'adjust', id, revision, change: { kind: 'endConcentration' } });
   }
-  if (view.initiative) {
-    const kind = (['action', 'bonus', 'reaction'] as const).find(k => !before.turn?.[k] && after.turn?.[k]);
-    if (kind) return send({ type: 'action', id, revision: actionsOf(token).revision,
-      initiativeRevision: view.initiative.revision, change: { kind } });
+  if (only('toggles') && before.toggles.rage && same({ ...before.toggles, rage: false }, after.toggles)) {
+    return send({ type: 'adjust', id, revision, change: { kind: 'endRage' } });
+  }
+  if (only('slotsUsed') && after.slotsUsed.length === before.slotsUsed.length) {
+    const levels = after.slotsUsed.flatMap((v, i) => v !== before.slotsUsed[i] ? [i] : []);
+    if (levels.length === 1) {
+      const i = levels[0]!;
+      const delta = after.slotsUsed[i]! - before.slotsUsed[i]!;
+      if (Math.abs(delta) === 1) return send({ type: 'slots', id, revision: token.slots!.revision,
+        change: { kind: delta > 0 ? 'spend' : 'restore', level: i + 1 } });
+    }
+  }
+  if (only('pactUsed')) {
+    const delta = after.pactUsed - before.pactUsed;
+    if (delta === 1 || delta === -1) return send({ type: 'adjust', id, revision, change: { kind: 'pact', delta } });
+  }
+  if (only('used')) {
+    const changed = Object.keys({ ...before.used, ...after.used }).filter(k => before.used[k] !== after.used[k]);
+    if (changed.length === 1) {
+      const resource = changed[0]!;
+      const delta = (after.used[resource] ?? 0) - (before.used[resource] ?? 0);
+      if (delta === 1 || delta === -1) return send({ type: 'adjust', id, revision, change: { kind: 'counter', resource, delta } });
+    }
   }
   throw Error('Для этой правки сначала сохраните итоги и выйдите из сессии.');
 }

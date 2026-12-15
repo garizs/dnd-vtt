@@ -30,6 +30,10 @@ export function rememberEdit(before: Campaign, cmd: Command): Undo | undefined {
 export function restoreEdit(current: Campaign, undo: Undo): Campaign {
   const restored = structuredClone(undo.before);
   restored.owners = { ...current.owners };
+  for (const [id, binding] of Object.entries(restored.sheets ?? {})) {
+    const after = current.sheets?.[id];
+    if (after && binding.revision !== after.revision) binding.revision = Math.max(binding.revision, after.revision) + 1;
+  }
   for (const scene of restored.scenes) {
     const now = current.scenes.find(s => s.id === scene.id);
     if (scene.pendingMove && scene.pendingMove.request !== now?.pendingMove?.request) {

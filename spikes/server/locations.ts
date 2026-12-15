@@ -93,7 +93,7 @@ export function currentScene(campaign: Campaign, gm = false) {
 
 export function createScene(campaign: Campaign, info: LocationInfo, map: string | null) {
   const tokens = currentScene(campaign, true).tokens.filter(t => t.kind === 'hero').map(t => ({
-    ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined, turnSpells: undefined,
+    ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined, turnSpells: undefined, turnActs: undefined, raging: undefined,
   }));
   const scene: Scene = { ...info, tokens, blank: true, map, turn: null, initiative: null, revision: 0 };
   // A new location starts with the default grid even when the party came from a bigger map.
@@ -128,6 +128,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
         copy.color = hero.color;
         copy.reach = hero.reach;
         copy.health = hero.health;
+        if (!hero.health?.current || hero.defeated) delete copy.raging;
         copy.slots = hero.slots;
         copy.healthRevision = hero.healthRevision;
         copy.defeated = hero.defeated;
@@ -138,7 +139,8 @@ export function syncParty(campaign: Campaign, source: Scene) {
       } else {
         const cell = spawnCell(scene);
         if (!cell) return false;
-        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 }, actions: undefined, turnSpells: undefined });
+        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 },
+          actions: undefined, turnSpells: undefined, turnActs: undefined, raging: undefined });
       }
     }
     syncRoster(scene, availabilityChanged);
@@ -151,7 +153,10 @@ export const defeatedIds = (scene: Scene) => new Set(scene.tokens.filter(t => t.
 
 /** Called on an actual turn boundary, including a new round with one participant. */
 export function startTurnOrEndCombat(scene: Scene) {
-  for (const token of scene.tokens) delete token.turnSpells;
+  for (const token of scene.tokens) {
+    delete token.turnSpells;
+    delete token.turnActs;
+  }
   if (scene.turn) {
     beginTurn(scene.tokens.find(t => t.id === scene.turn)!);
     return;
@@ -159,6 +164,7 @@ export function startTurnOrEndCombat(scene: Scene) {
   // A reaction spent in the previous encounter must not carry into the next.
   for (const token of scene.tokens) {
     delete token.actions;
+    delete token.raging;
     token.movement!.spent = 0;
   }
 }
