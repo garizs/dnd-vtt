@@ -175,6 +175,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
 };
 export interface View {
+  campaign?: { id: string; name: string; rules: string; version: number };
+  campaigns?: { id: string; name: string }[];
   marks?: (MapMark | PublicMark)[];
   markRevision?: number;
   fog?: string;

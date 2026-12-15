@@ -53,6 +53,7 @@ const physical = z.strictObject({
 });
 export const rollCommand = z.object({
   type: z.literal('roll'),
+  targetId: z.uuid().optional(),
   visibility: z.enum(['public', 'gm']),
   roll: z.discriminatedUnion('kind', [digital, physical]),
 });
@@ -61,6 +62,7 @@ export type RollCommand = z.infer<typeof rollCommand>;
 type Group = { sign: number; values: number[]; dropped?: number };
 type DigitalResult = z.infer<typeof digital> & { total: number; groups: Group[]; natural?: number };
 export type Roll = {
+  targetId?: string;
   id: string; authorId?: string; author: string; visibility: RollCommand['visibility']; at: number;
 } & (DigitalResult | z.infer<typeof physical>);
 

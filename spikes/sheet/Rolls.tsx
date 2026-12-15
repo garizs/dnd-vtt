@@ -3,12 +3,14 @@ import { installTableRolls, type TableRollResult } from '@sheet/table/rolls';
 import { useStore } from '@sheet/state/store';
 import { parseFormula } from '../src/table/dice.ts';
 import { useSession } from './Session.tsx';
+import { SpellMap } from './TableMap.tsx';
 
 type Request = {
   formula: string;
   mode: TableRollResult['mode'];
   resolve: (result: TableRollResult) => void;
   locationId?: string;
+  targetId?: string;
   id?: string;
 };
 const modes = { normal: 'Обычный бросок', advantage: 'С преимуществом', disadvantage: 'С помехой' };
@@ -45,10 +47,12 @@ export function Rolls() {
     pending.resolve(roll);
   }, [pending, ready, view]);
   if (!pending) return null;
+  const target = view?.tokens.find(t => t.id === pending.targetId);
+  const invalid = !!pending.targetId && !target;
   function roll(visibility: 'gm' | 'public') {
-    if (!pending || disabled || pending.id) return;
+    if (!pending || disabled || pending.id || invalid) return;
     const { formula, mode } = pending;
-    send({ type: 'roll', roll: { kind: 'digital', formula, mode }, visibility }, id => {
+    send({ type: 'roll', roll: { kind: 'digital', formula, mode }, visibility, targetId: pending.targetId }, id => {
       setPending(p => p && { ...p, id });
     });
   }
@@ -56,10 +60,17 @@ export function Rolls() {
     onCancel={event => { if (busy) event.preventDefault(); else setPending(undefined); }}>
     <div>{modes[pending.mode]}</div>
     <strong>{pending.formula.replaceAll('d', 'к')}</strong>
+    {view && <details className="roll-target">
+      <summary data-testid="roll-target">{target ? 'Цель · ' + target.name : 'Выбрать цель на карте'}</summary>
+      <SpellMap view={view} images={session.images} disabled={disabled || !!pending.id}
+        value={{ targets: pending.targetId ? [pending.targetId] : [] }}
+        onChange={({ targets }) => setPending({ ...pending, targetId: targets.at(-1) })} />
+    </details>}
+    {invalid && <p role="alert">Цель скрыта. Измените или снимите выбор.</p>}
     {error && <p role="alert">{error}</p>}
-    <button className="primary" data-testid="sheet-roll-public" disabled={disabled || !!pending.id}
+    <button className="primary" data-testid="sheet-roll-public" disabled={disabled || invalid || !!pending.id}
       onClick={() => roll('public')}>Бросить для всех</button>
-    <button data-testid="sheet-roll-private" disabled={disabled || !!pending.id}
+    <button data-testid="sheet-roll-private" disabled={disabled || invalid || !!pending.id}
       onClick={() => roll('gm')}>Только мне и мастеру</button>
     <button className="ghost" disabled={busy} onClick={() => setPending(undefined)}>Отмена</button>
   </dialog>;

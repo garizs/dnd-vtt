@@ -23,7 +23,13 @@ function naturalClass(roll: Roll) {
   return '';
 }
 
-function History({ rolls }: { rolls: Roll[] }) {
+function participant(view: View, roll: Roll) {
+  const target = roll.targetId && view.tokens.find(t => t.id === roll.targetId);
+  return target ? roll.author + ' → ' + target.name : roll.author;
+}
+
+function History({ view }: { view: View }) {
+  const rolls = view.rolls ?? [];
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => { list.current?.scrollTo(0, 0); }, [rolls[0]?.id]);
   return <ol ref={list} className="dice-history" data-testid="dice-history" aria-label="Последние броски"
@@ -32,7 +38,7 @@ function History({ rolls }: { rolls: Roll[] }) {
       <strong className="dice-value">{roll.total}</strong>
       <div>
         <div className="dice-author">
-          <strong>{roll.author}</strong>
+          <strong>{participant(view, roll)}</strong>
           {roll.visibility === 'gm' && <small><LockKeyhole />Тайно</small>}
         </div>
         <small>{description(roll)}</small>
@@ -131,7 +137,7 @@ export function Dice({ view, send, disabled, error }: Props) {
           {action}{secret ? ' тайно' : ' открыто'}</button>
         {error && <small role="alert">{error}</small>}
       </form>
-      <History rolls={view.rolls ?? []} />
+      <History view={view} />
     </Modal>}
   </>;
 }
@@ -150,6 +156,6 @@ export function DisplayRoll({ view }: { view: View }) {
   if (!latest || latest.visibility !== 'public' || expired === latest.id || until <= Date.now()) return null;
   return <div className={'dice-display' + naturalClass(latest)} key={latest.id} data-testid="dice-display" role="status">
     <strong className="dice-value">{latest.total}</strong>
-    <div><strong>{latest.author}</strong><small>{description(latest)}</small></div>
+    <div><strong>{participant(view, latest)}</strong><small>{description(latest)}</small></div>
   </div>;
 }

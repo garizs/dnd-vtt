@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ImagePlus, Monitor, Pause, Replace } from 'lucide-react';
 import type { Token, View } from '../../src/table/protocol.ts';
 import { loadImage, Modal } from './Editor.tsx';
+import { Library } from './Library.tsx';
 import type { Send } from './connection.ts';
 import './presentation.css';
 
@@ -51,7 +52,7 @@ function forTV(image: HTMLImageElement): string {
   throw Error();
 }
 
-type Draft = { image: string; token?: { id: string; portrait: string } };
+type Draft = { image: string; name?: string; token?: { id: string; portrait: string } };
 type ShowProps = { view: View; images: Map<string, string> };
 type GMProps = ShowProps & { send: Send; disabled: boolean; selected?: Token; error: string };
 
@@ -75,7 +76,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
     request.current++;
     setLoading(false);
     setFileError(false);
-    setDraft({ image, token: { id: token.id, portrait: token.portrait! } });
+    setDraft({ image, name: token.name, token: { id: token.id, portrait: token.portrait! } });
   }
 
   function showEditor() {
@@ -106,7 +107,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
     setFileError(false);
     try {
       const image = forTV(await loadImage(file));
-      if (current === request.current) setDraft({ image });
+      if (current === request.current) setDraft({ image, name: file.name.replace(/\.[^.]+$/, '').slice(0, 80) });
     } catch {
       if (current === request.current) setFileError(true);
     } finally {
@@ -146,6 +147,17 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
             <p className="show-privacy">{text.privacy}</p>
           </section>
           <section className="show-settings">
+            <Library kind="handout" disabled={disabled || loading}
+              drafts={ready && draft ? () => [{
+                kind: 'handout', image: draft.image, name: caption.trim() || draft.name || '', note: '',
+              }] : undefined}
+              choose={item => {
+                if (item.kind === 'mob') return;
+                request.current++;
+                setFileError(false);
+                setDraft({ image: item.image, name: item.name });
+                setCaption('');
+              }} />
             <label className="button upload"><ImagePlus />{loading ? text.loading : text.upload}
               <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled || loading}
                 aria-label={text.upload} data-testid="presentation-file" onChange={event => {

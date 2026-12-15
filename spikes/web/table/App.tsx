@@ -31,6 +31,7 @@ import { useAreaTool } from './Areas.tsx';
 import { useFogTool } from './Fog.tsx';
 import { useMarkTool } from './Marks.tsx';
 import { Groups } from './Groups.tsx';
+import { Campaigns } from './Campaigns.tsx';
 
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
@@ -204,7 +205,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const alert = error && <small role="alert">{error}</small>;
   return <main className="gm">
     <header className="top">
-      <div className="brand"><Dices /><h1>{ru.title}</h1><small>{ru.gm}</small></div>
+      <div className="brand"><Dices /><h1>{ru.title}</h1><Campaigns view={view} disabled={disabled} /></div>
       <span className="spacer" />
       <button type="button" className="icon" data-testid="undo" onClick={undoLast}
         disabled={disabled || !view.undo || drawing || view.paused}
@@ -390,7 +391,7 @@ function App() {
   useEffect(() => { document.title = ru[mode] + ' · ' + ru.title; }, []);
   return <>
     {view ? <div inert={offline}>
-      {mode === 'gm' ? <Master view={view} {...props} />
+      {mode === 'gm' ? <Master key={view.campaign?.id} view={view} {...props} />
         : view.fogged ? <main className="entry"><h2>Миниатюра в тумане</h2><p>Мастер откроет вашу позицию на карте. Подключение сохранено.</p></main>
         : view.paused ? <Intermission phone={mode === 'play'} handout={!view.curtain} /> : mode === 'display'
         ? <Display key={view.locationId} view={view} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}

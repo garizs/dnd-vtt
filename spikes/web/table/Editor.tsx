@@ -1,18 +1,14 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Camera, Check, Minus, Plus, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Camera, Check, Minus, Plus } from 'lucide-react';
 import { colors, coord, defaultReach, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '../../src/table/protocol.ts';
+import type { LibraryInput, LibraryItem } from '../../src/table/library.ts';
 import { healthLimit } from '../../src/table/health.ts';
 import { mode, type Send } from './connection.ts';
+import { Library } from './Library.tsx';
+import { Modal } from './Modal.tsx';
 import { ru } from './ru.ts';
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} onCancel={event => { event.preventDefault(); close(); }} aria-label={title}>
-    <header><h2>{title}</h2><button className="icon" aria-label={ru.close} onClick={close}><X /></button></header>
-    {children}
-  </dialog>;
-}
+export { Modal };
 
 export async function loadImage(file: File) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 20 * 1024 * 1024) throw Error();
@@ -77,7 +73,13 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
   const [name, setName] = useState(dropped?.name ?? token?.name ?? '');
   const [color, setColor] = useState<Look['color']>(token?.color ?? colors[mob ? 4 : 0]);
   const [img, setImg] = useState<HTMLImageElement | undefined>(dropped?.img);
-  const [removed, setRemoved] = useState(false);
+  // Undefined inherits the live portrait. Null explicitly removes it on edit.
+  const [portrait, setPortrait] = useState<string | null>();
+  const current = portrait === undefined ? src : portrait;
+  const [speed, setSpeed] = useState(String(token?.movement?.speed ?? (mob ? exampleSpeed : '')));
+  const [reach, setReach] = useState(String(token?.reach ?? defaultReach));
+  const [ac, setAC] = useState(String(token?.stats?.ac ?? ''));
+  const [note, setNote] = useState(token?.stats?.note ?? '');
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -103,13 +105,42 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     } catch { setError(true); }
     finally { setLoading(false); }
   }
+  function selectedPortrait() {
+    return img ? canvas.current!.toDataURL('image/jpeg', .87) : current;
+  }
+  const canSaveMob = mob && speed !== '' && reach !== '';
+  function drafts() {
+    const image = selectedPortrait() ?? null;
+    const entries: LibraryInput[] = [];
+    if (canSaveMob) entries.push({
+      kind: 'mob', name, image, color, note, speed: Number(speed), reach: Number(reach),
+      ac: ac === '' ? null : Number(ac), hp: hp === '' ? null : Number(hp),
+    });
+    if (image) entries.push({ kind: 'portrait', name, image, note: '' });
+    return entries;
+  }
+  function apply(item: LibraryItem) {
+    if (item.kind === 'handout') return;
+    setError(false);
+    setImg(undefined);
+    setPortrait(item.image);
+    if (item.kind === 'mob' && mob) {
+      setName(item.name);
+      setColor(item.color);
+      setSpeed(String(item.speed));
+      setReach(String(item.reach));
+      setAC(String(item.ac ?? ''));
+      setNote(item.note);
+      if (at) setHP(String(item.hp ?? ''));
+    }
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const look = {
       name: name.trim(), color, speed: lockSpeed ? token!.movement!.speed : Number(data.get('speed')),
       reach: data.has('reach') ? Number(data.get('reach')) : undefined,
-      portrait: img ? canvas.current!.toDataURL('image/jpeg', .87) : removed ? null : at ? src : undefined,
+      portrait: img || at ? selectedPortrait() : portrait,
     };
     const stats = mob ? {
       ac: data.get('ac') ? Number(data.get('ac')) : null,
@@ -123,6 +154,9 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
   }
   return <form className="editor" onSubmit={submit}>
     {code !== undefined && <label>{ru.code}<input defaultValue={code} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required name="code" placeholder="0000" /></label>}
+    {mode === 'gm' && <Library kind={mob ? 'mob' : 'portrait'} editing={!!token && !at}
+      disabled={disabled || loading} choose={apply}
+      drafts={canSaveMob || img || current ? drafts : undefined} />}
     <div className="portraitRow">
       <div className="avatar crop" style={{ borderColor: color, color }}>
         {img ? <canvas ref={canvas} width="256" height="256"
@@ -142,27 +176,29 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
             const dy = e.clientY - pointer.current.y;
             pointer.current = { x: e.clientX, y: e.clientY };
             setOffset(p => ({ x: limit(p.x + dx*ratio, img.width), y: limit(p.y + dy*ratio, img.height) }));
-          }} /> : src && !removed ? <img alt="" src={src} /> : name.trim()[0]?.toUpperCase() || '?'}
+          }} /> : current ? <img alt="" src={current} /> : name.trim()[0]?.toUpperCase() || '?'}
       </div>
       <div>
-        <label className="button upload"><Camera />{img || src && !removed ? ru.change : ru.portrait}
+        <label className="button upload"><Camera />{img || current ? ru.change : ru.portrait}
           <input type="file" accept="image/png,image/jpeg,image/webp" disabled={loading}
             onChange={e => { const f = e.target.files?.[0]; if (f) void choose(f); e.target.value = ''; }} />
         </label>
-        {(img || src && !removed) && <button className="plain" type="button" onClick={() => { setImg(undefined); setRemoved(true); }}>{ru.clear}</button>}
+        {(img || current) && <button className="plain" type="button" onClick={() => { setImg(undefined); setPortrait(null); }}>{ru.clear}</button>}
         {img && <small>{ru.crop}</small>}
       </div>
     </div>
     {error && <small role="alert">{ru.badImage}</small>}
     {img && <label>{ru.zoom}<input type="range" min="1" max="4" step=".02" value={zoom}
       onChange={e => { setZoom(Number(e.target.value)); setOffset({ x: 0, y: 0 }); }} /></label>}
-    <label>{ru.name}<input required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
+    <label className="editor-name">{ru.name}<input required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
     <div className={mode === 'gm' ? 'pair' : ''}>
       <label>{ru.speed}<input name="speed" inputMode="numeric" type="number" min="0" max="999" required
-        readOnly={lockSpeed} defaultValue={token?.movement?.speed ?? (mob ? exampleSpeed : '')} placeholder={String(exampleSpeed)} /></label>
+        readOnly={lockSpeed} placeholder={String(exampleSpeed)} {...(mode === 'gm'
+          ? { value: speed, onChange: event => setSpeed(event.target.value) }
+          : { defaultValue: token?.movement?.speed ?? '' })} /></label>
       {at && <label>{ru.count}<input type="number" min="1" max={maxGroup} required value={count}
         onChange={e => setCount(e.target.value)} /></label>}
-      {mode === 'gm' && !at && <ReachField token={token} />}
+      {mode === 'gm' && !at && <ReachField value={reach} change={setReach} />}
       {lockSpeed && <small>{ru.speedLock}</small>}
     </div>
     <div><small>{ru.color}</small><div className="colors">
@@ -177,10 +213,10 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
           <input id={hpId} type="number" min="1" max={healthLimit} value={hp} placeholder="—" onChange={e => setHP(e.target.value)} />
           <button type="button" aria-label={'+ ' + ru.hp} onClick={() => setHP(String(Math.min(healthLimit, Number(hp)+1)))}><Plus /></button>
         </span></div>}
-        <label>{ru.ac}<input type="number" name="ac" min="0" max="999" defaultValue={token?.stats?.ac ?? ''} /></label>
-        {at && <ReachField token={token} />}
+        <label>{ru.ac}<input type="number" name="ac" min="0" max="999" value={ac} onChange={event => setAC(event.target.value)} /></label>
+        {at && <ReachField value={reach} change={setReach} />}
       </div>
-      <label>{ru.note}<textarea name="note" maxLength={400} rows={2} defaultValue={token?.stats?.note} /></label>
+      <label>{ru.note}<textarea name="note" maxLength={400} rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>
       </details>
       {at && !inCombat && <label className="check"><input type="checkbox" checked={start}
         onChange={e => setStart(e.target.checked)} />{ru.ambushStart}</label>}
@@ -193,9 +229,9 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
   </form>;
 }
 
-function ReachField({ token }: { token?: Token }) {
+function ReachField({ value, change }: { value: string; change: (value: string) => void }) {
   return <label>Досягаемость, фт
     <input name="reach" type="number" inputMode="numeric" min={0} max={999} required
-      defaultValue={token?.reach ?? defaultReach} />
+      value={value} onChange={event => change(event.target.value)} />
   </label>;
 }

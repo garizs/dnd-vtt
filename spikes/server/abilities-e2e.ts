@@ -108,12 +108,22 @@ try {
     assert.equal(actions.bonus, left !== undefined);
     assert.equal(ki, left === undefined ? 1 : 2);
     assert((await counters.innerText()).includes('Атаки ' + attacks + ' из 2'));
+    const targeting = attacks === 1 && left === undefined;
+    if (targeting) {
+      await phone.getByTestId('roll-target').tap();
+      await phone.getByTestId('spell-map').getByRole('button', { name: /Волк/ }).tap();
+      await phone.getByTestId('roll-target').filter({ hasText: 'Волк' }).tap();
+    }
     await phone.getByTestId('sheet-roll-private').tap();
     const toast = phone.locator('.roll .box');
     const result = toast.locator('.total:not(.counting)');
     await result.waitFor();
     const roll = owner.views.at(-1)?.rolls?.[0];
     assert(roll?.kind === 'digital' && roll.visibility === 'gm' && roll.authorId === self);
+    if (targeting) {
+      assert.equal(roll.targetId, owner.views.at(-1)?.tokens.find(t => t.name === 'Волк')?.id);
+      assert.equal(master.views.at(-1)?.rolls?.[0]?.targetId, roll.targetId);
+    }
     assert.equal(Number(await result.innerText()), roll.total);
     await toast.getByRole('button', { name: 'Закрыть' }).tap();
     await toast.waitFor({ state: 'hidden' });

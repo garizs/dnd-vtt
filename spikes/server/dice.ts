@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { rollDice, type Roll, type RollCommand } from '../src/table/dice.ts';
 import { currentScene, type Campaign } from './locations.ts';
+import { defaultGrid } from '../src/table/protocol.ts';
+import { visibleCell } from '../src/table/fog.ts';
 
 type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
 const publicLimit = 12;
@@ -15,17 +17,19 @@ export function visibleRolls(rolls: Roll[] | undefined, seat: Seat) {
   return seat.role === 'display' ? visible.slice(0, 1) : visible;
 }
 
-export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility }: RollCommand) {
+export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targetId }: RollCommand) {
   if (seat.role === 'display') return 'access';
   if (campaign.presentation || (campaign.curtain && (seat.role === 'play' || visibility === 'public'))) return 'paused';
   if (seat.role === 'gm' && visibility === 'public' && campaign.activeId !== campaign.selectedId) return 'sceneChanged';
   const scene = currentScene(campaign);
+  if (targetId && !scene.tokens.some(t => t.id === targetId && !t.hidden &&
+      visibleCell(scene.fog, scene.grid ?? defaultGrid, t))) return 'access';
   const hero = seat.role === 'play' ? scene.tokens.find(t => t.kind === 'hero' && t.id === seat.id) : undefined;
   if (seat.role === 'play' && !hero) return 'access';
   const result = roll.kind === 'physical' ? roll : rollDice(roll, sides => randomInt(1, sides + 1));
   if (!result) return 'invalid';
   const entry: Roll = {
-    ...result, id: randomUUID(), at: Date.now(), visibility, author: hero?.name ?? 'ГМ', authorId: hero?.id,
+    ...result, id: randomUUID(), at: Date.now(), visibility, author: hero?.name ?? 'ГМ', authorId: hero?.id, targetId,
   };
   // A secret must never evict a public entry (or someone else's secret).
   // Even an otherwise empty update would give away that a roll happened.

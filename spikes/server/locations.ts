@@ -39,6 +39,8 @@ type Room = {
 };
 export type Scene = LocationInfo & Board & { blank: boolean };
 export type Campaign = Room & {
+  name?: string;
+  rules?: string;
   scenes: Scene[];
   activeId: string;
   selectedId: string;

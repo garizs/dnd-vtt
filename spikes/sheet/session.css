@@ -33,3 +33,6 @@
 .session-roll::backdrop { background: #15111b88; }
 .session-roll strong { display: block; overflow-wrap: anywhere; font-size: 28px; margin: 12px auto; }
 .session-roll button { width: 100%; margin-top: 6px; min-height: 48px; }
+.session-roll .roll-target { text-align: left; }
+.session-roll .roll-target summary { cursor: pointer; padding: 12px 6px; font-weight: 600; color: var(--accent-text); }
+.session-roll:has(.roll-target[open]) { width: min(96vw, 460px); padding: 12px; max-height: 94dvh; overflow-y: auto; }

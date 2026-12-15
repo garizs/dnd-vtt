@@ -3,7 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Check, ListOrdered, Swords, Trash2 } fr
 import { coord, type Token, type View } from '../../src/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '../../src/table/initiative.ts';
 import { Avatar } from './Board.tsx';
-import { Modal } from './Editor.tsx';
+import { Modal } from './Modal.tsx';
 import type { Send } from './connection.ts';
 import './initiative.css';
 

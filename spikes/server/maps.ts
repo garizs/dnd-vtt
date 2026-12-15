@@ -60,7 +60,7 @@ export function validGrid(maps: MapTiles, asset: string, grid: Grid) {
 }
 
 export function registerMaps(
-  app: FastifyInstance, maps: MapTiles, state: () => Campaign, gmKey: string, displayKey: string,
+  app: FastifyInstance, currentMaps: () => MapTiles, state: () => Campaign, gmKey: string, screenKey: () => string,
   legacy: (hash: string) => string,
 ) {
   const master = (req: FastifyRequest) => req.headers.authorization === 'Bearer ' + gmKey;
@@ -76,7 +76,9 @@ export function registerMaps(
     }, async (req, reply) => {
       if (!Buffer.isBuffer(req.body)) return reply.code(415).send();
       try {
+        const maps = currentMaps();
         const result = await maps.import(req.body, uvtt);
+        if (maps !== currentMaps()) return reply.code(409).send();
         return source(result.id, result, result.preview);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Не удалось прочитать карту.';
@@ -88,16 +90,22 @@ export function registerMaps(
     reply.header('Cache-Control', 'no-store');
     if (!master(req)) return reply.code(403).send();
     const scene = currentScene(state(), true);
+    const maps = currentMaps();
     const id = scene.asset, info = id && maps.info(id);
     if (!id || !info) return reply.code(404).send();
-    return { ...source(id, info, await maps.preview(id)), initial: scene.grid };
+    const preview = await maps.preview(id);
+    if (maps !== currentMaps()) return reply.code(409).send();
+    return { ...source(id, info, preview), initial: scene.grid };
   });
   type Tile = { id: string; level: string; col: string; row: string };
   app.get<{ Params: Tile }>('/api/table/tiles/:id/:level/:col/:row', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id, level, col, row } = req.params;
+    const maps = currentMaps();
+    const displayKey = screenKey();
     const key = /^Bearer ([0-9a-f]{48})$/.exec(req.headers.authorization ?? '')?.[1];
     function permitted() {
+      if (maps !== currentMaps() || displayKey !== screenKey()) return;
       const current = state();
       if (!key || (key !== gmKey && key !== displayKey && !current.owners[key])) return;
       if (key !== gmKey && (current.curtain || current.presentation)) return;

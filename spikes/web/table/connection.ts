@@ -24,6 +24,39 @@ try {
 
 export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
 
+export async function libraryFetch(path: string, init: RequestInit = {}) {
+  if (mode !== 'gm' || !/^\/api\/table\/library(?:[/?]|$)/.test(path)) throw Error('Откройте окно мастера.');
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + key);
+  return fetch(path, { ...init, headers, cache: 'no-store', redirect: 'error' });
+}
+
+type CampaignAction = { kind: 'create' | 'edit'; name: string; rules: string } | { kind: 'select'; id: string }
+  | { kind: 'import'; file: File } | { kind: 'export' };
+
+export async function campaignAction(view: View, action: CampaignAction): Promise<void> {
+  if (!view.campaign || mode !== 'gm') throw Error('Откройте окно мастера.');
+  const headers = new Headers({ Authorization: 'Bearer ' + key, 'If-Match': String(view.campaign.version) });
+  const binary = action.kind === 'import';
+  headers.set('Content-Type', binary ? 'application/zip' : 'application/json');
+  const suffix = binary ? '/import' : action.kind === 'export' ? '/export' : '';
+  const response = await fetch('/api/table/campaigns' + suffix, {
+    method: 'POST', headers, cache: 'no-store', body: binary ? action.file : JSON.stringify(action),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw Error(response.status === 413 ? 'Архив больше 256 МиБ.' : data.message || 'Не удалось изменить кампанию.');
+  }
+  if (action.kind === 'export') {
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.download = view.campaign.name.replace(/[\\/:*?"<>|]/g, '-') + '.zip';
+    link.href = url;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 type Source = CalibrationSource & { id: string };
 async function readMap(url: string, file?: File): Promise<Source> {
   const headers = new Headers({ Authorization: 'Bearer ' + key });

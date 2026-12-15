@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
@@ -8,7 +7,7 @@ import {
 import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
-import { MapTiles } from './map-tiles.ts';
+import { openGames } from './campaigns.ts';
 import { applyMark, publicMarks } from '../src/table/marks.ts';
 import { applyGroup } from '../src/table/groups.ts';
 import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
@@ -23,7 +22,7 @@ import { fillFog, revealedCells, validateFog, visibleCell } from '../src/table/f
 import { defaultGrid, inBounds, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
-  copyScene, createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, reorderScene, spawnCell,
+  copyScene, createScene, currentScene, defeatedIds, reorderScene, spawnCell,
   startTurnOrEndCombat, syncParty, syncRoster, visibleIds,
   type Campaign, type Scene,
 } from './locations.ts';
@@ -75,7 +74,8 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     markRevision: gm ? scene.markRevision ?? 0 : undefined,
     fog: scene.fog, fogRevision: gm ? scene.fogRevision ?? 0 : undefined,
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
-    rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat),
+    rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat)
+      ?.map(r => !gm && r.targetId && !visible.has(r.targetId) ? { ...r, targetId: undefined } : r),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
     areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
@@ -92,22 +92,13 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   };
 }
 
-/** One rehearsal table. Launch keys and room code rotate on restart, player seats survive. */
+/** One active campaign per host. The catalogue is private to the master. */
 export function registerTable(app: FastifyInstance, file: string, origin: string | (() => string)) {
-  const db = new DatabaseSync(file);
-  db.exec(`PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, action TEXT, snapshot TEXT);
-    CREATE TABLE IF NOT EXISTS images (hash TEXT PRIMARY KEY, data TEXT);`);
-  const last = db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
-  const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
-  let campaign = loadCampaign(saved);
+  const gmKey = secret();
+  const games = openGames(app, file, gmKey);
+  let campaign = games.initial;
+  let { save, read, insert, maps } = games.active;
   let undo: Undo | undefined;
-  for (const scene of campaign.scenes) checkPendingMove(scene);
-  const migratedHealth = migrateHealth(campaign);
-  const save = db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)');
-  if (!saved || !('scenes' in saved) || migratedHealth) save.run(saved ? 'migrate' : 'start', JSON.stringify(campaign));
-  const read = db.prepare('SELECT data FROM images WHERE hash=?');
-  const insert = db.prepare('INSERT OR IGNORE INTO images VALUES (?, ?)');
   function image(data: string | null | undefined) {
     if (!data) return null;
     const hash = createHash('sha256').update(data).digest('hex');
@@ -115,16 +106,35 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     return hash;
   }
 
-  const gmKey = secret();
-  const displayKey = secret();
-  const maps = new MapTiles(db);
-  registerMaps(app, maps, () => campaign, gmKey, displayKey, hash => String(read.get(hash)!.data));
-  const code = String(randomInt(10000)).padStart(4, '0');
+  let displayKey = secret();
+  registerMaps(app, () => maps, () => campaign, gmKey, () => displayKey, hash => String(read.get(hash)!.data));
+  let code = String(randomInt(10000)).padStart(4, '0');
   const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
   const attempts = new Map<string, { since: number; count: number }>();
   // A guest can volunteer its own socket. Only the GM can assign a hero to it.
   // No room code, roster or personal data is disclosed to this guest.
   const recoveries = new Map<WebSocket, { pin: string; expires: number; profile?: HeroProfile }>();
+  games.register(() => campaign, (game, next, switched) => {
+    campaign = next;
+    undo = undefined;
+    if (switched) {
+      ({ save, read, insert, maps } = game);
+      displayKey = secret();
+      const old = code;
+      do { code = String(randomInt(10000)).padStart(4, '0'); } while (old === code);
+      recoveries.clear();
+      attempts.clear();
+      for (const [socket, client] of clients) {
+        if (client.seat.role === 'gm') {
+          client.sent.clear();
+          continue;
+        }
+        clients.delete(socket);
+        if (socket.readyState === 1) send(socket, { type: 'reject', reason: 'login' });
+      }
+    }
+    publish();
+  });
 
   function recoveryTarget(pin: string) {
     for (const [socket, ticket] of recoveries) {
@@ -149,6 +159,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       }
       const view = projectFor(campaign, scene, seat, invite);
       if (seat.role === 'gm') {
+        Object.assign(view, games.view(campaign));
         // Render the exact same public projection the display will get after reopening.
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
         view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
@@ -677,6 +688,5 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (clients.delete(socket)) publish();
     });
   });
-  app.addHook('onClose', async () => db.close());
   return gmKey;
 }

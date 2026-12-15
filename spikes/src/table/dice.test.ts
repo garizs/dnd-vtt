@@ -7,6 +7,21 @@ const digital = (formula: string, mode: RollMode = 'normal') => ({ kind: 'digita
 const open = (roll: RollCommand['roll']): RollCommand => ({ type: 'roll', visibility: 'public', roll });
 const secret = (total: number): RollCommand => ({ type: 'roll', visibility: 'gm', roll: { kind: 'physical', total } });
 
+it('rejects a hidden target and removes its ID from public roll history when it disappears', async () => {
+  const { player, code, tv, gm } = await setup();
+  ack(await player.send({ type: 'join', name: 'Кира', code, speed: 30, color: colors[0] }));
+  const visible = gm.view.tokens.find(t => t.kind === 'mob' && !t.hidden)!;
+  const hidden = gm.view.tokens.find(t => t.hidden)!;
+  const request = open({ kind: 'physical', total: 11 });
+  expect(await player.send({ ...request, targetId: hidden.id })).toEqual({ type: 'reject', reason: 'access' });
+  expect(gm.view.rolls).toBeUndefined();
+  ack(await player.send({ ...request, targetId: visible.id }));
+  expect(tv.view.rolls?.[0]?.targetId).toBe(visible.id);
+  ack(await gm.send({ type: 'hide', id: visible.id, hidden: true }));
+  expect(gm.view.rolls?.[0]?.targetId).toBe(visible.id);
+  for (const client of [tv, player]) expect(JSON.stringify(client.view)).not.toContain(visible.id);
+});
+
 it('parses signed dice and modifiers, including short and Cyrillic notation (PHB 2014 pp. 6–7)', () => {
   const sides: number[] = [];
   const result = rollDice(digital(' 2D6 + к8 − d4 - 3 '), n => { sides.push(n); return n; });
