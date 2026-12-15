@@ -195,6 +195,16 @@ input::-webkit-inner-spin-button { appearance: none; }
 .colors span { background: currentColor; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
 .colors svg { color: #142223; stroke-width: 3; }
 .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+.mob-stats { grid-template-columns: 1fr 64px 136px; gap: 12px; }
+@media (max-height: 850px) {
+  dialog:has(.mob-stats) { padding-block: 16px; }
+  .editor:has(.mob-stats) { gap: 8px; }
+  .editor:has(.mob-stats) .crop { width: 84px; }
+}
+@media (max-width: 450px) {
+  .mob-stats { grid-template-columns: 1fr 64px; }
+  .mob-stats label:last-child { grid-column: 1 / -1; }
+}
 .counter { gap: 4px; }
 .initial-health { display: grid; gap: 6px; min-width: 0; }
 .counter input { text-align: center; padding-inline: 3px; }

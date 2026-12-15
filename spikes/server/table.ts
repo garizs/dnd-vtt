@@ -5,12 +5,13 @@ import type { WebSocket } from 'ws';
 import {
   advanceInitiative, editInitiative, startInitiative,
 } from '../src/table/initiative.ts';
-import { planMove } from '../src/table/movement.ts';
+import { actionsOf, applyAction, reviseActions } from '../src/table/actions.ts';
+import { checkPendingMove, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeHealth, startingHealth } from '../src/table/health.ts';
 import { cols, rows, command, sameCell, maxHeroes, recoveryLifetime, type Command, type Cell, type View, type Response } from '../src/table/protocol.ts';
 
 import {
-  createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, resetMovement, spawnCell, syncParty, syncRoster, visibleIds,
+  createScene, currentScene, defeatedIds, loadCampaign, migrateHealth, spawnCell, startTurnOrEndCombat, syncParty, syncRoster, visibleIds,
   type Campaign, type Scene,
 } from './locations.ts';
 
@@ -30,13 +31,14 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   }
   const tokens = seat.role === 'gm' ? scene.tokens : scene.tokens.filter(t => !t.hidden).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
-      ? { movement: t.movement, health: t.health, healthRevision: t.healthRevision }
+      ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision }
       : {}),
     defeated: t.defeated,
     id: t.id, x: t.x, y: t.y, name: t.name, kind: t.kind, color: t.color, portrait: t.portrait,
   }));
   const queue = scene.initiative;
   return {
+    ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id) : {}),
     tokens, map: scene.map, locationId: scene.id, locationName: scene.name, blank: scene.blank,
     invite: seat.role !== 'play' ? invite : undefined,
     curtain: seat.role === 'gm' && campaign.curtain ? true : undefined,
@@ -60,6 +62,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   const last = db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
   const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
   let campaign = loadCampaign(saved);
+  for (const scene of campaign.scenes) checkPendingMove(scene);
   const migratedHealth = migrateHealth(campaign);
   const save = db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)');
   if (!saved || !('scenes' in saved) || migratedHealth) save.run(saved ? 'migrate' : 'start', JSON.stringify(campaign));
@@ -108,6 +111,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
         view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
         view.activeId = campaign.activeId;
+        view.opportunities = campaign.opportunities !== false;
+        if (scene.pendingMove) {
+          const { request, id, at, cost, exits } = scene.pendingMove;
+          view.pendingMove = { request, id, at, cost, exits };
+        }
+        const active = currentScene(campaign);
+        view.awaitingLocation = active !== scene && active.pendingMove
+          ? active.id : campaign.scenes.find(s => s !== scene && s.pendingMove)?.id;
         view.soundtrack = campaign.soundtrack;
         view.displayKey = displayKey;
         view.playUrl = base + '/play';
@@ -184,12 +195,21 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       if (!seat || seat.role === 'display') return reject('access');
       if (seat.role === 'play') {
         if (campaign.curtain) return reject('paused');
-        if ((cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health')
+        if ((cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
+            && cmd.type !== 'action' && cmd.type !== 'cancelMove')
             || cmd.id !== seat.id) return reject('access');
         if (cmd.type === 'move' && scene.turn && scene.turn !== seat.id) return reject('access');
       }
       if (campaign.presentation && !['present', 'curtain', 'transfer'].includes(cmd.type)) return reject('paused');
-      if (cmd.type === 'createScene' || cmd.type === 'updateScene') {
+      if (next.pendingMove && (cmd.type === 'turn'
+          || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
+      if (cmd.type === 'opportunities') {
+        if (draft.scenes.some(s => s.pendingMove)) return reject('pending');
+        draft.opportunities = cmd.enabled;
+      } else if (cmd.type === 'resolveMove' || cmd.type === 'cancelMove') {
+        const reason = resolveMove(next, cmd);
+        if (reason) return reject(reason);
+      } else if (cmd.type === 'createScene' || cmd.type === 'updateScene') {
         const target = cmd.type === 'updateScene' ? draft.scenes.find(s => s.id === cmd.id) : undefined;
         if (cmd.type === 'updateScene' && !target) return reject('sceneChanged');
         if (draft.scenes.some(s => s !== target && s.name.toLowerCase() === cmd.name.toLowerCase())) return reject('duplicateScene');
@@ -225,10 +245,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         const hash = image(cmd.image);
         draft.presentation = hash ? { image: hash, caption: cmd.caption } : undefined;
       } else if (cmd.type === 'advance') {
+        // Reject non-active seats identically whether or not a private request exists.
         if (!next.turn || !next.initiative || cmd.id !== next.turn || cmd.revision !== next.revision) return reject('stale');
+        if (next.pendingMove) return reject('pending');
         Object.assign(next, advanceInitiative(next.initiative, next.turn, defeatedIds(next)));
         next.revision++;
-        resetMovement(next);
+        startTurnOrEndCombat(next);
       } else if (cmd.type === 'initiative') {
         if (!next.initiative || cmd.revision !== next.revision) return reject('stale');
         const edited = editInitiative(next.initiative, cmd.order, cmd.scores);
@@ -238,13 +260,17 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       } else if (cmd.type === 'invite') draft.open = cmd.open;
       else if (cmd.type === 'map') next.map = image(cmd.image);
       else if (cmd.type === 'turn') {
+        // A delayed handoff to someone who's already started must not restart their turn.
+        const revision = next.initiative ? next.revision : null;
+        if (cmd.revision !== undefined && cmd.revision !== revision) return reject('stale');
         const active = next.tokens.find(t => t.id === cmd.id && !t.hidden && !t.defeated);
         if (cmd.id && !active) return reject('access');
         next.turn = cmd.id;
         if (!cmd.id) next.initiative = null;
         else next.initiative ??= startInitiative(visibleIds(next), cmd.id);
         next.revision++;
-        resetMovement(next);
+        // Selecting the current participant here is the GM's explicit “Новый ход”.
+        startTurnOrEndCombat(next);
       } else if (cmd.type === 'addHero') {
         if (scene.id !== campaign.activeId) return reject('party');
         if (next.tokens.filter(t => t.kind === 'hero').length >= maxHeroes) return reject('full');
@@ -252,7 +278,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         id = randomUUID();
         next.tokens.push({
           id, kind: 'hero', ...cmd.at, name: cmd.name, color: cmd.color, portrait: image(cmd.portrait),
-          movement: { speed: cmd.speed, spent: 0 },
+          movement: { speed: cmd.speed, spent: 0 }, reach: cmd.reach,
         });
       } else if (cmd.type === 'add') {
         const { name, color, hidden, hp, ac, note, speed, count = 1 } = cmd;
@@ -271,15 +297,25 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           const label = count > 1 ? name.slice(0, 29) + ' ' + (i + 1) : name;
           next.tokens.push({
             id: newId, kind: 'mob', ...(i ? nearby[i - 1]! : cmd.at), name: label, color,
-            movement: { speed, spent: 0 }, hidden, health: startingHealth(hp), stats: { ac, note }, portrait,
+            movement: { speed, spent: 0 }, reach: cmd.reach, hidden, health: startingHealth(hp), stats: { ac, note }, portrait,
           });
         }
-        if (cmd.start) next.turn = id!;
+        if (cmd.start) {
+          next.turn = id!;
+          startTurnOrEndCombat(next);
+        }
       } else {
         const token = next.tokens.find(t => t.id === cmd.id);
         if (!token) return reject('access');
         if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move') return reject('party');
         switch (cmd.type) {
+          case 'action': {
+            if (!next.initiative) return reject('access');
+            if (cmd.initiativeRevision !== next.revision || cmd.revision !== actionsOf(token).revision) return reject('stale');
+            const reason = applyAction(token, next.turn, seat.role === 'gm', cmd.change);
+            if (reason) return reject(reason);
+            break;
+          }
           case 'health': {
             if ((token.healthRevision ?? 0) !== cmd.revision) return reject('stale');
             const health = changeHealth(token.health, cmd.change);
@@ -295,14 +331,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             }
             break;
           case 'move': {
-            if (token.defeated && seat.role !== 'gm') return reject('access');
-            if (cmd.override && seat.role !== 'gm') return reject('access');
-            if (cmd.turn !== next.turn || !sameCell(cmd.from, token)) return reject('stale');
-            if (sameCell(cmd.at, token)) return reject('invalid');
-            const plan = planMove(next.tokens, token, next.turn, cmd.at);
-            if (plan.reason && (!cmd.override || plan.reason === 'occupied')) return reject(plan.reason);
-            if (plan.mine) token.movement!.spent += plan.path?.cost ?? plan.remaining;
-            Object.assign(token, cmd.at);
+            const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false);
+            if (reason) return reject(reason);
             break;
           }
           case 'hide':
@@ -311,7 +341,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             token.hidden = cmd.hidden;
             break;
           case 'edit':
+            if (cmd.reach !== undefined) {
+              if (seat.role !== 'gm') return reject('access');
+              token.reach = cmd.reach;
+            }
             if (seat.role === 'play' && next.turn && cmd.speed !== token.movement!.speed) return reject('access');
+            if (next.turn && cmd.speed !== token.movement!.speed) reviseActions(token);
             token.movement!.speed = cmd.speed;
             token.name = cmd.name;
             token.color = cmd.color;
@@ -331,6 +366,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
+      for (const location of draft.scenes) checkPendingMove(location);
       // Staging a scene, including behind the curtain, must not change what the group hears.
       if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
       save.run(cmd.type, JSON.stringify(draft));

@@ -1,0 +1,43 @@
+.preview .move-risk,
+.move-pending div > span,
+.move-decision h3 {
+  display: flex; align-items: center; gap: 6px; color: var(--gold);
+}
+.preview .move-risk { width: 100%; font-weight: 600; }
+.move-risk svg { width: 16px; height: 16px; }
+.phone .preview:has(.move-risk), .move-pending { border-color: #86663b; background: #29251c; }
+.phone .preview:has(.move-risk) > div:first-child {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  width: 100%; gap: 4px 8px;
+}
+.phone .preview:has(.move-risk) strong { font-size: 16px; }
+.move-pending {
+  display: grid; gap: 8px; border: 1px solid #86663b; border-radius: 12px; padding: 10px;
+}
+.move-pending div { display: grid; grid-template-columns: 1fr auto; gap: 5px; align-items: center; }
+.move-pending div > span { grid-column: 1 / -1; font-weight: 600; }
+.move-pending strong { font-variant-numeric: tabular-nums; }
+.move-pending small { font-size: 12px; }
+
+.move-decision { display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 320px; }
+.move-decision p { font-size: 14px; }
+.move-route { display: flex; flex-wrap: wrap; gap: 3px 10px; justify-content: space-between; margin-top: 10px; }
+.move-route span, .move-exits strong { overflow-wrap: anywhere; }
+.move-route strong, .move-exits small { font-variant-numeric: tabular-nums; }
+.move-route strong { color: #a0ebd2; }
+.move-exits { flex: 1; overflow: auto; min-height: 74px; }
+.move-exits label {
+  cursor: pointer; padding: 10px; margin-bottom: 6px; color: inherit;
+  background: #131c1d; border: 1px solid var(--edge); border-radius: 10px;
+}
+.move-exits label:hover { border-color: #778280; }
+.move-exits label:has(:checked) { border-color: var(--gold); background: #302d24; }
+.move-exits label:has(:disabled) { cursor: default; color: var(--muted); }
+.move-exits label > span:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
+.move-exits .avatar { width: 36px; font-size: 18px; }
+.move-exits small { font-size: 13px; }
+.move-exits input { margin-left: auto; flex-shrink: 0; }
+@media (max-width: 1120px) {
+  .workspace .preview .actions { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .workspace .preview .actions button { font-size: 13px; padding-inline: 7px; gap: 6px; }
+}

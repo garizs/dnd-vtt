@@ -19,6 +19,9 @@
 .initiative-gm .initiative-next .avatar { width: 32px; font-size: 18px; margin-inline: 5px; }
 .initiative-gm .initiative-next strong { font-size: 15px; }
 .initiative-editor { display: grid; gap: 14px; }
+.initiative-opportunities { color: inherit; cursor: pointer; padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
+.initiative-opportunities input { flex-shrink: 0; }
+.initiative-opportunities small { display: block; font-size: 12px; }
 .initiative-editor p { margin: 0; font-size: 14px; }
 .initiative-conflict { display: grid; gap: 10px; padding: 12px; background: #3c2b26; border: 1px solid #94583d; border-radius: 9px; }
 .initiative-queue { list-style: none; padding: 0; margin: 0; max-height: 49dvh; overflow: auto; }

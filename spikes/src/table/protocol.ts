@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { actionChange, type Actions } from './actions.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
@@ -10,6 +11,11 @@ export const cell = z.object({
   y: z.int().min(0).lt(rows),
 });
 export type Cell = z.infer<typeof cell>;
+export type ReachExit = { id: string; from: Cell; to: Cell };
+export type PendingMove = { request: string; id: string; at: Cell; cost: number; exits?: ReachExit[] };
+// PHB 2014 p. 195 / SRD 5.1 p. 95. Individual reach may differ.
+export const defaultReach = 5;
+const reach = z.int().min(0).max(999).optional();
 export const coord = ({ x, y }: Cell) => String.fromCharCode(65 + x) + (y + 1);
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 
@@ -48,18 +54,26 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('transfer'), id, pin: z.string().regex(/^\d{6}$/) }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
   look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/) }),
-  look.extend({ type: z.literal('addHero'), at: cell }),
+  look.extend({ type: z.literal('addHero'), at: cell, reach }),
   look.extend({
-    type: z.literal('add'), ...stats.shape, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
+    type: z.literal('add'), ...stats.shape, reach, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
     hidden: z.boolean(), count: z.int().min(1).max(maxGroup).optional(), start: z.boolean().optional(),
   }),
-  look.extend({ type: z.literal('edit'), id, stats: stats.optional() }),
+  look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange }),
   z.object({ type: z.literal('defeat'), id, defeated: z.boolean() }),
-  z.object({ type: z.literal('move'), id, at: cell, from: cell, turn: id.nullable(), override: z.boolean().optional() }),
+  z.object({ type: z.literal('action'), id, revision, initiativeRevision: revision, change: actionChange }),
+  z.object({
+    type: z.literal('move'), id, at: cell, from: cell, turn: id.nullable(), override: z.boolean().optional(),
+    revision: revision.optional(), initiativeRevision: revision.optional(), relocate: z.boolean().optional(),
+    preview: z.object({ path: z.array(cell).max(cols * rows), cost: z.int().nonnegative(), risk: z.boolean() }).optional(),
+  }),
+  z.object({ type: z.literal('opportunities'), enabled: z.boolean() }),
+  z.object({ type: z.literal('cancelMove'), id, request: id }),
+  z.object({ type: z.literal('resolveMove'), request: id, reactions: z.array(id).max(cols * rows) }),
   z.object({ type: z.literal('hide'), id, hidden: z.boolean() }),
   z.object({ type: z.literal('remove'), id }),
-  z.object({ type: z.literal('turn'), id: id.nullable() }),
+  z.object({ type: z.literal('turn'), id: id.nullable(), revision: revision.nullable().optional() }),
   z.object({ type: z.literal('advance'), id, revision }),
   z.object({
     type: z.literal('initiative'), revision, order: z.array(id).min(1).max(cols * rows),
@@ -74,6 +88,8 @@ export type Look = z.infer<typeof look>;
 export type Stats = z.infer<typeof stats>;
 export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   movement?: { speed: number; spent: number };
+  actions?: Actions;
+  reach?: number;
   health?: Health;
   healthRevision?: number;
   defeated?: boolean;
@@ -93,6 +109,10 @@ export interface View {
   tokens: Token[];
   map: string | null;
   turn: string | null;
+  opportunities?: boolean;
+  riskyCells?: string[];
+  pendingMove?: PendingMove;
+  awaitingLocation?: string;
   initiative?: { order: string[]; round: number; scores?: Record<string, number>; revision: number };
   presentation?: { image: string; caption: string };
   curtain?: boolean;
@@ -108,6 +128,6 @@ export interface View {
 }
 export type Response =
   | { type: 'ack'; key?: string; id?: string; pin?: string }
-  | { type: 'reject'; reason: 'invalid' | 'paused' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateScene' | 'sceneChanged' | 'party' }
+  | { type: 'reject'; reason: 'invalid' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateScene' | 'sceneChanged' | 'party' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };

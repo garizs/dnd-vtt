@@ -7,7 +7,9 @@ import {
 } from 'lucide-react';
 import { cols, rows, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '../../src/table/protocol.ts';
 import { planMove } from '../../src/table/movement.ts';
-import { MovePreview, Meter } from './Movement.tsx';
+import { MovePreview } from './Movement.tsx';
+import { MoveDecision, PendingMove } from './Opportunities.tsx';
+import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
 import { Editor, loadImage, MapEditor, Modal } from './Editor.tsx';
 import { mode, room, useTable, type Send } from './connection.ts';
@@ -58,8 +60,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const lockedHero = preparing && current?.kind === 'hero';
   const hp = useHealthPanel(view, true, send, disabled, error);
   const active = view.tokens.find(t => t.id === view.turn);
-  const plan = current ? planMove(view.tokens, current, view.turn, at) : undefined;
-  const preview = current && plan && at && !sameCell(current, at);
+  const { pendingMove: pending, awaitingLocation } = view;
+  const actor = pending ? active : current;
+  const destination = pending?.at ?? at;
+  const plan = actor ? planMove(view.tokens, actor, view.turn, destination, true) : undefined;
+  const preview = !pending && current && plan && at && !sameCell(current, at);
   const first = current && !current.hidden && !current.defeated ? current
     : view.tokens.find(t => t.kind === 'hero' && !t.defeated) ?? view.tokens.find(t => !t.hidden && !t.defeated);
   useEffect(() => {
@@ -71,6 +76,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     if (!modal && view.turn) choose(view.turn);
     else if (current) place(undefined);
   }, [view.turn]);
+  useEffect(() => {
+    if (pending && !modal) choose(pending.id);
+  }, [pending?.request, modal]);
   const empty = Array.from({ length: rows*cols }, (_, i) => ({ x: i%cols, y: Math.floor(i/cols) }))
     .filter(p => !view.tokens.some(t => sameCell(t, p)));
   const available = empty[0];
@@ -115,7 +123,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (modal || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
+      if (modal || pending || view.paused || disabled || document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.repeat
         || e.defaultPrevented || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]'))) return;
       const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
       if (current && !lockedHero && digit && (e.shiftKey || /^\d$/.test(e.key))) {
@@ -148,7 +156,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     </header>
     <section className="workspace">
       <header className="scene" inert={view.paused}>
-        <Locations {...{ view, images, send, disabled, error }} /><span className="spacer" />
+        <Locations {...{ view, images, send, disabled, error }} />
+        {awaitingLocation && <button className="primary" data-testid="move-awaiting-location" disabled={disabled || view.paused}
+          title={view.locations?.find(location => location.id === awaitingLocation)?.name}
+          onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
+        <span className="spacer" />
         {view.map && <button title={view.blank ? 'Убрать фон' : ru.resetMap} onClick={() => send({ type: 'map', image: null })}>
           <RotateCcw />{view.blank ? 'Без фона' : ru.original}</button>}
         <label className="button upload"><ImagePlus />{ru.loadMap}
@@ -158,74 +170,85 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       </header>
       {fileError && <small role="alert">{ru.badImage}</small>}
       <div className="table-area">
-        <div className="stage" inert={view.paused}><Board key={view.locationId} {...{ view, images, at, plan }}
-          selected={id} select={choose} target={move} drop={drop} /></div>
+        <div className="stage" inert={view.paused || !!pending}><Board key={view.locationId} {...{ view, images, plan }}
+          at={destination} selected={actor?.id} select={choose} target={move} drop={drop} /></div>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}
       </div>
       {preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} cancel={() => place(undefined)} /> :
-        <footer>{hp.undoButton ?? <span>{current?.health?.max && !lockedHero
-          ? 'Введите число. Enter — урон, Shift + Enter — лечение.' : current ? ru.gmHint : ru.cellHint}</span>}
+        <footer>{hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
+          : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
+          : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
     <aside className="panel" inert={view.paused}>
       {active && view.initiative
-        ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused} />
+        ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
         : <div className="turn"><Swords /><small>{ru.free}</small>
-          {first && <button onClick={() => send({ type: 'turn', id: first.id }, () => choose(first.id))}>{ru.startCombat}</button>}
+          {first && <button onClick={() => send({ type: 'turn', id: first.id, revision: null }, () => choose(first.id))}>{ru.startCombat}</button>}
         </div>}
-      <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b></header>
-      <div className="roster-add">
-        <button className="primary" disabled={!available} onClick={() => addAtCell('add')}>
-          <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</button>
-        <button disabled={!available || heroLimit || preparing} title={preparing ? ru.party : heroLimit ? ru.full : ru.createHero}
-          onClick={() => addAtCell('hero')}><Plus />{ru.hero}</button>
-      </div>
-      <div className="list">
-        {!view.tokens.length && <p>{ru.noOne}</p>}
-        {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
-          <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}>
-            <Avatar token={t} images={images} />
-            <span><strong>{t.name}</strong><small>{coord(t)}
-              {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
-              {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
-              {t.defeated && ' · Повержен'}
-            </small></span>
-          </button>
-          <HealthButton token={t} disabled={disabled || (preparing && t.kind === 'hero')}
-            open={() => { choose(t.id); hp.open(t); }} />
-          {t.kind === 'mob' && <button className="icon" title={t.hidden ? ru.show : ru.hide} onClick={() => toggle(t)}>
-            {t.hidden ? <EyeOff /> : <Eye />}</button>}
-        </div>)}
-      </div>
-      {current && <section className="details">
-        <header><h3>{current.name}</h3><span className="spacer" />
-          {current.kind === 'hero' && !preparing && <TransferHero key={current.id} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
-            online={!!view.online?.includes(current.id)} error={error} />}
-          {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available} onClick={() => duplicate(current)}><Copy /></button>}
-          <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
-        <div className="health-actions">
-          <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
-          <button className={'defeat-button' + (current.health?.current === 0 ? ' at-zero' : '')}
-            data-testid="defeat" disabled={disabled || lockedHero} aria-pressed={!!current.defeated}
-            title={lockedHero ? ru.party : current.defeated ? 'Вернуть участника в очередь' : 'Отметить поверженным и пропускать ход'}
-            onClick={() => send({ type: 'defeat', id: current.id, defeated: !current.defeated })}>
-            {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? 'Вернуть в бой' : 'Повержен'}
-          </button>
+      {pending && active ? <MoveDecision key={pending.request} actor={active} pending={pending}
+        tokens={view.tokens} images={images} send={send} disabled={disabled}>
+        <HealthButton token={active} disabled={disabled || (preparing && active.kind === 'hero')} open={() => hp.open(active)} />
+        {!preparing && <TransferHero hero={active} send={send} disabled={disabled} playUrl={view.playUrl}
+          online={!!view.online?.includes(active.id)} error={error} />}
+      </MoveDecision> : <>
+        <header><h2>{ru.everyone}</h2><b>{view.tokens.length}</b></header>
+        <div className="roster-add">
+          <button className="primary" disabled={!available} onClick={() => addAtCell('add')}>
+            <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</button>
+          <button disabled={!available || heroLimit || preparing} title={preparing ? ru.party : heroLimit ? ru.full : ru.createHero}
+            onClick={() => addAtCell('hero')}><Plus />{ru.hero}</button>
         </div>
-        {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
-          : plan && <Meter actor={current} plan={plan} />}
-        {current.stats?.note && <p>{current.stats.note}</p>}
-        <div className="actions">
-          {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
-            : !current.defeated && <button onClick={() => send({ type: 'turn', id: current.id }, () => place(undefined))}>
-              <Swords />{active === current ? ru.restart : ru.turn}</button>}
-          <button disabled={lockedHero} onClick={() => setModal('edit')} title={lockedHero ? ru.party : ru.edit}><Pencil />{ru.edit}</button>
-          <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
+        <div className="list">
+          {!view.tokens.length && <p>{ru.noOne}</p>}
+          {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
+            <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}>
+              <Avatar token={t} images={images} />
+              <span><strong>{t.name}</strong><small>{coord(t)}
+                {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
+                {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
+                {t.defeated && ' · Повержен'}
+              </small></span>
+            </button>
+            <HealthButton token={t} disabled={disabled || (preparing && t.kind === 'hero')}
+              open={() => { choose(t.id); hp.open(t); }} />
+            {t.kind === 'mob' && <button className="icon" title={t.hidden ? ru.show : ru.hide} onClick={() => toggle(t)}>
+              {t.hidden ? <EyeOff /> : <Eye />}</button>}
+          </div>)}
         </div>
-      </section>}
-      {view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
+        {current && <section className="details">
+          <header><h3>{current.name}</h3><span className="spacer" />
+            {current.kind === 'hero' && !preparing && <TransferHero key={current.id} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
+              online={!!view.online?.includes(current.id)} error={error} />}
+            {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available} onClick={() => duplicate(current)}><Copy /></button>}
+            <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
+          <div className="health-actions">
+            <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
+            <button className={'defeat-button' + (current.health?.current === 0 ? ' at-zero' : '')}
+              data-testid="defeat" disabled={disabled || lockedHero} aria-pressed={!!current.defeated}
+              title={lockedHero ? ru.party : current.defeated ? 'Вернуть участника в очередь' : 'Отметить поверженным и пропускать ход'}
+              onClick={() => send({ type: 'defeat', id: current.id, defeated: !current.defeated })}>
+              {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? 'Вернуть в бой' : 'Повержен'}
+            </button>
+          </div>
+          {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
+            : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
+              send={send} disabled={disabled || lockedHero} error={error} gm />}
+          {current.stats?.note && <p>{current.stats.note}</p>}
+          <div className="actions">
+            {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
+              : !current.defeated && <button onClick={() => send({
+                type: 'turn', id: current.id, revision: view.initiative?.revision ?? null,
+              }, () => place(undefined))}>
+                <Swords />{active === current ? ru.restart : ru.turn}</button>}
+            <button disabled={lockedHero} onClick={() => setModal('edit')} title={lockedHero ? ru.party : ru.edit}><Pencil />{ru.edit}</button>
+            <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
+          </div>
+        </section>}
+        {view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
+      </>}
     </aside>
     {hp.dialog}
     {modal === 'invite' && <Modal title={ru.players} close={close}>
@@ -258,22 +281,25 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
   const [zoom, setZoom] = useState(true);
   const [at, place] = useState<Cell>();
   const hp = useHealthPanel(view, false, send, disabled, error);
+  const pending = view.pendingMove;
   const allowed = !me.defeated && (!active || active === me);
-  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated]);
-  const plan = planMove(view.tokens, me, view.turn, at);
+  useEffect(() => { place(undefined); }, [me.x, me.y, view.turn, me.defeated, pending?.request]);
+  const destination = pending?.at ?? at;
+  const plan = planMove(view.tokens, me, view.turn, destination);
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
     </button><HealthButton token={me} disabled={disabled} open={() => hp.open(me)} /></header>
-    {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled} />
+    {active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{ru.free}</div>}
-    <div className="scroller"><Board view={view} images={images} selected={me.id} at={at} zoom={zoom}
-      plan={allowed ? plan : undefined} target={p => { if (allowed) place(sameCell(p, me) ? undefined : p); }} /></div>
+    <div className="scroller"><Board view={view} images={images} selected={me.id} at={destination} zoom={zoom}
+      plan={allowed ? plan : undefined} target={allowed && !pending ? p => place(sameCell(p, me) ? undefined : p) : undefined} /></div>
     <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
       <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
     </footer>
-    {!me.defeated && <Meter actor={me} plan={plan} />}
-    {me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
+    {!me.defeated && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
+    {pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
+      : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
       : allowed ? at && !sameCell(at, me) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
       cancel={() => place(undefined)} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
       : <p>{ru.waiting}</p>}

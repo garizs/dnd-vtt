@@ -10,8 +10,10 @@ import sharp from 'sharp';
 import { WEB_DIST, DATA, ensureDir, args } from './paths.ts';
 import { lanAddresses } from './lan.ts';
 import { registerTable } from './table.ts';
+import { checkSpent, rehearseActions, rehearseSecondRound, tapCell } from './actions-e2e.ts';
 import { checkReinforcement, checkReturnedHealth, rehearseHealth, returnToCombat } from './health-e2e.ts';
 import { rehearseLocations } from './locations-e2e.ts';
+import { rehearseOpportunities } from './opportunities-e2e.ts';
 
 const lan = args().lan;
 const host = !lan ? '127.0.0.1' : lanAddresses().find(a => lan === true || a.ip === lan)?.ip;
@@ -42,11 +44,6 @@ async function screen(width: number, height: number, mobile = false) {
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
-}
-
-async function tapCell(page: Page, x: number, y: number) {
-  const board = (await page.locator('.board').boundingBox())!;
-  await page.touchscreen.tap(board.x + (x + .5) * board.width / 16, board.y + (y + .5) * board.height / 9);
 }
 
 try {
@@ -97,8 +94,7 @@ try {
   await other.getByLabel('Имя').fill('Гром');
   await other.getByText('Сохранить').tap();
   await tv.getByText('Гром').waitFor();
-  const mini = (await other.locator('.board').boundingBox())!;
-  await other.touchscreen.tap(mini.x + 4.5*mini.width/16, mini.y + 5.5*mini.height/9);
+  await tapCell(other, 4, 5);
   await other.getByText('Переместить · E6').tap();
   await tv.getByTitle('Гром · E6').waitFor();
   // Change the position from the PC while the phone has no network.
@@ -135,6 +131,7 @@ try {
   assert.equal(await phone.getByText('Переместить · I3').count(), 0);
   await capture(phone, 'phone-range');
   await phone.getByTitle('Отмена').tap();
+  await rehearseActions(gm, phone, other, tv, capture);
   await capture(gm, 'gm');
   await capture(tv, 'tv');
   // Record physical rolls and keep the current turn unchanged during sorting.
@@ -148,6 +145,8 @@ try {
   await gm.locator('.initiative-editor button[type=submit]').click();
   await tv.locator('[data-initiative-role=next]').getByText('Волк').waitFor();
   await phone.getByText('5 / 20 фт').waitFor();
+  await checkSpent(phone, 'action', true);
+  await checkSpent(other, 'reaction', true);
 
   await rehearseHealth(gm, phone, tv, capture);
   // Close the public screens, reconnect the display and recover a seat mid-turn.
@@ -197,6 +196,9 @@ try {
   await tv.getByTitle('Астрид · G3').waitFor();
   await phone.getByText('5 / 20 фт').waitFor();
   await phone.getByText('Ваш ход').waitFor();
+  await checkSpent(phone, 'action', true);
+  await checkSpent(phone, 'bonus', true);
+  await capture(phone, 'phone-transferred');
 
   // Show a portrait mid-turn. Keyboard shortcuts must not escape the modal.
   await gm.getByTestId('presentation-open').click();
@@ -222,6 +224,8 @@ try {
   await returnToCombat(gm, phone, tv);
   await tv.getByTitle('Астрид · G3').waitFor();
   await phone.getByText('5 / 20 фт').waitFor();
+  await checkSpent(phone, 'bonus', true);
+  await checkSpent(other, 'reaction', true);
   await gm.getByRole('button', { name: 'Инициатива', exact: true }).click();
   await phone.getByText('Завершить ход').tap();
   await tv.locator('[data-initiative-role=current]').getByText('Волк').waitFor();
@@ -232,12 +236,17 @@ try {
   await gm.locator('.scene h2').click();
   await gm.keyboard.press('Space');
   await other.getByText('Ваш ход').waitFor();
+  await checkSpent(other, 'reaction', false);
+  await phone.getByTestId('action-reaction').tap();
+  await checkSpent(phone, 'reaction', true);
   await other.getByText('Завершить ход').tap();
   await tv.locator('[data-initiative-role=current]').getByText('Дозорный').waitFor();
   await gm.getByText('Следующий ход', { exact: true }).click();
   await phone.getByText('Раунд 2').waitFor();
   await phone.getByText('20 / 20 фт').waitFor();
+  await rehearseSecondRound(gm, phone, tv, capture);
   await gm.getByTitle('Завершить бой').click();
+  await rehearseOpportunities(gm, tv, phone, other, capture);
   await gm.getByText('Добавить моба').click();
   await gm.getByLabel('Имя').fill('Тролль');
   await gm.locator('summary').click();
@@ -314,7 +323,11 @@ try {
   await previous.getByText('25 / 25 фт').waitFor();
   await gm.locator('.person').filter({ hasText: 'Мира' }).getByText('В сети', { exact: false }).waitFor();
   await checkReinforcement(gm, tv, previous, capture);
+  await previous.getByTestId('action-disengage').tap();
+  await checkSpent(previous, 'action', true);
   await rehearseLocations(gm, tv, [phone, other, previous], capture);
+  await checkSpent(previous, 'action', true);
+  assert.equal(await previous.getByTestId('action-disengage').getAttribute('aria-pressed'), 'true');
   await checkReturnedHealth(gm, tv, phone);
   assert.deepEqual(errors, []);
   console.log('Репетиция пройдена. Снимки экранов в', screenshots);

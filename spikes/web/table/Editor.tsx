@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Camera, Check, Minus, Plus, X } from 'lucide-react';
-import { colors, coord, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '../../src/table/protocol.ts';
+import { colors, coord, defaultReach, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '../../src/table/protocol.ts';
 import { healthLimit } from '../../src/table/health.ts';
-import type { Send } from './connection.ts';
+import { mode, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -108,6 +108,7 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     const data = new FormData(event.currentTarget);
     const look = {
       name: name.trim(), color, speed: lockSpeed ? token!.movement!.speed : Number(data.get('speed')),
+      reach: data.has('reach') ? Number(data.get('reach')) : undefined,
       portrait: img ? canvas.current!.toDataURL('image/jpeg', .87) : removed ? null : at ? src : undefined,
     };
     const stats = mob ? {
@@ -156,11 +157,12 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     {img && <label>{ru.zoom}<input type="range" min="1" max="4" step=".02" value={zoom}
       onChange={e => { setZoom(Number(e.target.value)); setOffset({ x: 0, y: 0 }); }} /></label>}
     <label>{ru.name}<input required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
-    <div className={at ? 'pair' : ''}>
+    <div className={mode === 'gm' ? 'pair' : ''}>
       <label>{ru.speed}<input name="speed" inputMode="numeric" type="number" min="0" max="999" required
         readOnly={lockSpeed} defaultValue={token?.movement?.speed ?? (mob ? exampleSpeed : '')} placeholder={String(exampleSpeed)} /></label>
       {at && <label>{ru.count}<input type="number" min="1" max={maxGroup} required value={count}
         onChange={e => setCount(e.target.value)} /></label>}
+      {mode === 'gm' && !at && <ReachField token={token} />}
       {lockSpeed && <small>{ru.speedLock}</small>}
     </div>
     <div><small>{ru.color}</small><div className="colors">
@@ -169,13 +171,14 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
     </div></div>
     {mob && <>
       <details open={!at}><summary>{at ? ru.details : 'КД и заметка'}</summary>
-      <div className={at ? 'pair' : ''}>
+      <div className={at ? 'pair mob-stats' : ''}>
         {at && <div className="initial-health"><label htmlFor={hpId}>Максимум HP</label><span className="counter">
           <button type="button" aria-label={'− ' + ru.hp} onClick={() => setHP(Number(hp) > 1 ? String(Number(hp)-1) : '')}><Minus /></button>
           <input id={hpId} type="number" min="1" max={healthLimit} value={hp} placeholder="—" onChange={e => setHP(e.target.value)} />
           <button type="button" aria-label={'+ ' + ru.hp} onClick={() => setHP(String(Math.min(healthLimit, Number(hp)+1)))}><Plus /></button>
         </span></div>}
         <label>{ru.ac}<input type="number" name="ac" min="0" max="999" defaultValue={token?.stats?.ac ?? ''} /></label>
+        {at && <ReachField token={token} />}
       </div>
       <label>{ru.note}<textarea name="note" maxLength={400} rows={2} defaultValue={token?.stats?.note} /></label>
       </details>
@@ -188,4 +191,11 @@ export function Editor({ token, inCombat, lockSpeed, dropped, at, heroAt, code, 
       {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}
     </button>
   </form>;
+}
+
+function ReachField({ token }: { token?: Token }) {
+  return <label>Досягаемость, фт
+    <input name="reach" type="number" inputMode="numeric" min={0} max={999} required
+      defaultValue={token?.reach ?? defaultReach} />
+  </label>;
 }

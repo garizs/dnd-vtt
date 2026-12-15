@@ -50,6 +50,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<Cell | null>(null);
   const self = view.tokens.find(t => t.id === view.self);
+  // The phone gives up some board height to show the active hero's controls.
+  const myTurn = view.turn === view.self;
   useEffect(() => {
     const board = ref.current;
     if (!zoom || !board || !self) return;
@@ -58,7 +60,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       left: (self.x+.5)*board.clientWidth/cols - scroller.clientWidth/2,
       top: (self.y+.5)*board.clientHeight/rows - scroller.clientHeight/2,
     });
-  }, [zoom, self?.x, self?.y]);
+  }, [zoom, self?.x, self?.y, myTurn]);
   const points = plan?.path?.cells.map(p => (p.x*100+50)+','+(p.y*100+50)).join(' ');
   const occupied = new Set(view.tokens.map(coord));
   function label(t: Token) {

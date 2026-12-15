@@ -88,6 +88,14 @@ function InitiativeEditor({ view, initiative, images, send, disabled, close }: P
   }
   return <Modal title={text.initiative} close={close}>
     <form className="initiative-editor" onSubmit={save}>
+      <label className="check initiative-opportunities">
+        {/* Preserve keyboard focus while waiting for the server so Escape can still dismiss the dialog. */}
+        <input type="checkbox" data-testid="opportunities-enabled" disabled={!!view.pendingMove || !!view.awaitingLocation}
+          aria-disabled={disabled || !!view.pendingMove || !!view.awaitingLocation}
+          checked={view.opportunities !== false}
+          onChange={event => { if (!disabled) send({ type: 'opportunities', enabled: event.target.checked }); }} />
+        <span>Атаки по возможности<small>Предупреждать о выходе из досягаемости. Настройка применяется сразу.</small></span>
+      </label>
       <p>{text.hint}</p>
       {conflict && <div className="initiative-conflict">
         <p role="alert">{text.conflict}</p>
@@ -154,7 +162,7 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
     <section className="turn initiative-gm" data-initiative="gm" aria-label={text.initiative}>
       <header><span data-initiative-role="round"><Swords />{text.round} {initiative.round}</span>
         <button className="icon" title={text.endCombat} disabled={disabled}
-          onClick={() => send({ type: 'turn', id: null })}><X /></button></header>
+          onClick={() => send({ type: 'turn', id: null, revision: initiative.revision })}><X /></button></header>
       <div className="initiative-pair">
         <Person token={active} images={images} label={text.current} role="current" />
         {next && <Person token={next} images={images} label={text.next} role="next" />}
@@ -163,7 +171,7 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
         <button className="primary wide" title={text.nextTurn + ' · Пробел'} disabled={disabled}
           onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
           <ArrowRight />{text.nextTurn}</button>
-        <button className="wide plain" onClick={() => setEditing(true)}><ListOrdered />{text.initiative}</button>
+        <button className="wide plain" disabled={disabled} onClick={() => setEditing(true)}><ListOrdered />{text.initiative}</button>
       </div>
     </section>
     {editing && <InitiativeEditor {...{ view, initiative, images, send, disabled }} close={() => setEditing(false)} />}

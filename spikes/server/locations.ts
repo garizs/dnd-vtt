@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { beginTurn, reviseActions } from '../src/table/actions.ts';
+import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '../src/table/health.ts';
 import { colors, cols, rows, exampleSpeed, sameCell, type LocationInfo, type Token, type View } from '../src/table/protocol.ts';
 import {
@@ -10,12 +12,14 @@ type Board = {
   map: string | null;
   turn: string | null;
   initiative: Initiative | null;
+  pendingMove?: PendingRoute;
   revision: number;
 };
 type Room = {
   edition: '2014';
   owners: Record<string, string>;
   open: boolean;
+  opportunities?: boolean;
   presentation?: View['presentation'];
   curtain?: boolean;
 };
@@ -78,7 +82,7 @@ export function currentScene(campaign: Campaign, gm = false) {
 
 export function createScene(campaign: Campaign, info: LocationInfo, map: string | null) {
   const tokens = currentScene(campaign, true).tokens.filter(t => t.kind === 'hero').map(t => ({
-    ...t, movement: { speed: t.movement!.speed, spent: 0 },
+    ...t, movement: { speed: t.movement!.speed, spent: 0 }, actions: undefined,
   }));
   campaign.scenes.push({ ...info, tokens, blank: true, map, turn: null, initiative: null, revision: 0 });
   campaign.selectedId = info.id;
@@ -91,7 +95,7 @@ export function spawnCell(scene: Scene) {
   }
 }
 
-// Positions and movement spent belong to a location. Identity, speed and health follow the party.
+// Positions and turn resources belong to a location. Identity, speed and health follow the party.
 export function syncParty(campaign: Campaign, source: Scene) {
   const heroes = source.tokens.filter(t => t.kind === 'hero');
   for (const scene of campaign.scenes) {
@@ -105,14 +109,18 @@ export function syncParty(campaign: Campaign, source: Scene) {
         copy.name = hero.name;
         copy.portrait = hero.portrait;
         copy.color = hero.color;
+        copy.reach = hero.reach;
         copy.health = hero.health;
         copy.healthRevision = hero.healthRevision;
         copy.defeated = hero.defeated;
-        copy.movement!.speed = hero.movement!.speed;
+        if (copy.movement!.speed !== hero.movement!.speed) {
+          copy.movement!.speed = hero.movement!.speed;
+          if (scene.turn) reviseActions(copy);
+        }
       } else {
         const cell = spawnCell(scene);
         if (!cell) return false;
-        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 } });
+        scene.tokens.push({ ...hero, ...cell, movement: { speed: hero.movement!.speed, spent: 0 }, actions: undefined });
       }
     }
     syncRoster(scene, availabilityChanged);
@@ -123,9 +131,17 @@ export function syncParty(campaign: Campaign, source: Scene) {
 export const visibleIds = (scene: Scene) => scene.tokens.filter(t => !t.hidden).map(t => t.id);
 export const defeatedIds = (scene: Scene) => new Set(scene.tokens.filter(t => t.defeated).map(t => t.id));
 
-export function resetMovement(scene: Scene) {
-  const actor = scene.tokens.find(t => t.id === scene.turn);
-  if (actor) actor.movement!.spent = 0;
+/** Called on an actual turn boundary, including a new round with one participant. */
+export function startTurnOrEndCombat(scene: Scene) {
+  if (scene.turn) {
+    beginTurn(scene.tokens.find(t => t.id === scene.turn)!);
+    return;
+  }
+  // A reaction spent in the previous encounter must not carry into the next.
+  for (const token of scene.tokens) {
+    delete token.actions;
+    token.movement!.spent = 0;
+  }
 }
 
 /** Keep the active participant and their budget through edits to the roster. */
@@ -145,6 +161,6 @@ export function syncRoster(scene: Scene, availabilityChanged = false) {
   scene.revision++;
   if (turn !== scene.turn) {
     scene.turn = turn;
-    resetMovement(scene);
+    startTurnOrEndCombat(scene);
   }
 }
