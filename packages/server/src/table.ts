@@ -58,6 +58,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && fullyVisible(t, grid, open)).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots,
+          inspiration: t.inspiration, inspirationRevision: t.inspirationRevision,
           fearSource: t.fearSource && scene.tokens.some(other => other.id === t.fearSource && !other.hidden
             && fullyVisible(other, grid, open)) ? t.fearSource : undefined }
       : {}),
@@ -148,12 +149,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         profile.deathSaves ??= { ok: 0, fail: 0 };
         profile.concentration = null;
       } else delete profile.deathSaves;
+      delete profile.inspiration; // The token owns live inspiration, including after a sheet update.
       draft.sheets[id] = { profile, revision: 0, build: buildTag(profile) };
     }
     next.tokens.push({
       id, kind: 'hero', movement: profile ? profileMovement(profile) : { speed: cmd.speed, spent: 0 },
       ...at, name: cmd.name, color: cmd.color,
       portrait: image(cmd.portrait), health: profile?.hp,
+      ...(cmd.profile?.inspiration && { inspiration: true }),
       slots: profile ? { revision: 0, levels: profile.slots.max.flatMap((max, i) =>
         max ? [{ level: i + 1, max, current: max - profile.slots.used[i]! }] : []) } : undefined,
     });
@@ -392,7 +395,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (cmd.type !== 'roll') {
           if (cmd.type !== 'move' && cmd.type !== 'edit' && cmd.type !== 'advance' && cmd.type !== 'health'
               && cmd.type !== 'action' && cmd.type !== 'cancelMove' && cmd.type !== 'slots' && cmd.type !== 'cast'
-              && cmd.type !== 'act' && cmd.type !== 'adjust' && cmd.type !== 'updateProfile'
+              && cmd.type !== 'act' && cmd.type !== 'adjust' && cmd.type !== 'updateProfile' && cmd.type !== 'inspiration'
               && cmd.type !== 'initiativeRoll') return reject('access');
           if (cmd.id !== seat.id) return reject('access');
         }
@@ -653,6 +656,15 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (!token) return reject('access');
         if (scene.id !== campaign.activeId && token.kind === 'hero' && cmd.type !== 'move' && cmd.type !== 'figure') return reject('party');
         switch (cmd.type) {
+          case 'inspiration': {
+            // PHB 2014 p. 125. A single flag, independent of whose turn it is.
+            if (token.kind !== 'hero' || (seat.role !== 'gm' && cmd.active)) return reject('access');
+            if ((token.inspirationRevision ?? 0) !== cmd.revision || !!token.inspiration === cmd.active) return reject('stale');
+            if (cmd.active) token.inspiration = true;
+            else delete token.inspiration;
+            token.inspirationRevision = cmd.revision + 1;
+            break;
+          }
           case 'updateProfile': {
             const binding = draft.sheets?.[cmd.id];
             if (!cmd.context || seat.role !== 'play' || !binding || cmd.profile.characterId !== binding.profile.characterId
@@ -846,7 +858,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
         || (cmd.type === 'action' && cmd.change.kind === 'conditions' && next.tokens.some(t => t.id === cmd.id && t.kind === 'hero'))
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
-            || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile')
+            || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile'
+            || cmd.type === 'inspiration')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) {

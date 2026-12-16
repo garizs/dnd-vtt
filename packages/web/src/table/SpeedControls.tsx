@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { actionsOf, movementBudget } from '@vtt/shared/table/actions.ts';
 import { sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { figure } from '@vtt/shared/table/footprint.ts';
+import { immobilizingConditions as effects } from '@vtt/shared/table/reveal.ts';
 import {
   canUseMode, effectiveSpeed, modeOf, movementMode, movementRate, movementSpeeds, speedsOf, spentByMode,
   type MovementConditions, type MovementMode,
@@ -10,16 +11,13 @@ import {
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Modal.tsx';
+import { MovementGuide } from './MovementGuide.tsx';
 import { ru } from './ru.ts';
 import './speed-controls.css';
 
 type Props = { actor: Token; view: View; send: Send; disabled: boolean; error?: string };
 const names = { walk: 'Ходьба', fly: 'Полёт', swim: 'Плавание', climb: 'Лазание', burrow: 'Копание' };
 const extraModes = movementMode.options.filter(mode => mode !== 'walk');
-const effects = [
-  ['grappled', 'Схвачен'], ['restrained', 'Опутан'], ['paralyzed', 'Парализован'],
-  ['stunned', 'Ошеломлён'], ['unconscious', 'Без сознания'], ['petrified', 'Окаменел'],
-] as const;
 const initiativeOf = (view: View) => view.initiative?.revision ?? view.initiativeRevision ?? 0;
 
 export function MovementModeSelect({ actor, view, send, disabled }: Props) {
@@ -148,12 +146,24 @@ function ConditionEditor({ actor, view, send, disabled, error, close }: Props & 
 }
 
 export function SpeedControls(props: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'conditions' | 'guide'>();
+  const guide = useRef<HTMLButtonElement>(null);
+  const mode = modeOf(props.actor);
+  useEffect(() => {
+    if (open === 'guide') return () => guide.current?.focus({ preventScroll: true });
+  }, [open]);
   return <>
-    <button type="button" className="speed-open" data-testid="speed-open" aria-haspopup="dialog"
-      disabled={props.disabled || !!props.view.pendingMove} onClick={() => setOpen(true)}>
-      <SlidersHorizontal />Скорости и состояния
-    </button>
-    {open && !props.view.paused && <ConditionEditor {...props} close={() => setOpen(false)} />}
+    <div className="speed-buttons">
+      <button type="button" className="speed-open" data-testid="speed-open" aria-haspopup="dialog"
+        disabled={props.disabled || !!props.view.pendingMove} onClick={() => setOpen('conditions')}>
+        <SlidersHorizontal />Скорости и состояния
+      </button>
+      <button type="button" ref={guide} data-testid="movement-guide" aria-haspopup="dialog"
+        title="Памятка мастера" onClick={() => setOpen('guide')}>
+        <BookOpen />Памятка
+      </button>
+    </div>
+    {open === 'conditions' && !props.view.paused && <ConditionEditor {...props} close={() => setOpen(undefined)} />}
+    {open === 'guide' && !props.view.paused && <MovementGuide mode={mode} label={names[mode]} close={() => setOpen(undefined)} />}
   </>;
 }

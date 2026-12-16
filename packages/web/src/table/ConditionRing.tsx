@@ -1,27 +1,60 @@
-import type { View } from '@vtt/shared/table/protocol.ts';
+import type { Token, View } from '@vtt/shared/table/protocol.ts';
+import { conditionText, exactHealth, type Enemy } from '@vtt/shared/table/reveal.ts';
 
-export type RingKind = 'prone' | 'effect' | 'both' | 'defeated';
-type Marker = { kind: RingKind; label: string };
+type RingKind = 'prone' | 'effect' | 'both' | 'defeated';
+export type Marker = {
+  kind?: RingKind;
+  label: string;
+  gauge?: { mode: 'bar' | 'exact'; percent: number };
+  restriction?: string;
+};
 
-// On the GM's board the raw roster includes secrets. Use the public
-// preview for this scene, exactly as in the separate display window.
-// A player's own actions and the GM's notes are never sources for rings.
-export function publicRings(view: Pick<View, 'locationId' | 'tokens' | 'preview'>) {
-  const rings = new Map<string, Marker>();
-  const projected = view.preview ?? view;
-  if (projected.locationId !== view.locationId) return rings;
-  for (const token of projected.tokens) {
-    if (token.hidden) continue;
-    const text = token.enemy?.conditions?.trim();
-    if (!text && !token.defeated) continue;
-    // enemyFor adds the explicit prone marker before the GM's free text.
-    // Do not guess individual conditions from a sentence or comma list.
-    const kind: RingKind = !text ? 'defeated' : text === 'Лёжа' ? 'prone'
-      : text.startsWith('Лёжа · ') ? 'both' : 'effect';
-    const label = [token.defeated && 'Повержен', text].filter(Boolean).join(' · ');
-    rings.set(token.id, { kind, label });
+const statuses = { whole: 'Цел', wounded: 'Ранен', defeated: 'Повержен' };
+
+function healthMarker(hp: Enemy['hp'] | Token['health']): Pick<Marker, 'label' | 'gauge'> | undefined {
+  if (!hp) return;
+  if ('mode' in hp && hp.mode === 'status') return { label: statuses[hp.value] };
+  if ('mode' in hp && hp.mode === 'bar') {
+    if (!Number.isFinite(hp.percent)) return;
+    const percent = Math.max(0, Math.min(100, hp.percent));
+    return { label: 'HP около ' + percent + '%', gauge: { mode: 'bar', percent } };
   }
-  return rings;
+  const exact = exactHealth(hp);
+  if (exact) return {
+    label: exact.current + '/' + exact.max + ' HP',
+    gauge: { mode: 'exact', percent: 100 * exact.current / exact.max },
+  };
+}
+
+// The GM window also hosts the TV preview. Only its private board has a
+// nested projection. The display and every other player's piece may use
+// only the already redacted enemy card, even if raw fields are present.
+export function boardMarkers(view: Pick<View, 'locationId' | 'tokens' | 'preview' | 'self'>) {
+  const markers = new Map<string, Marker>();
+  const preview = view.self ? undefined : view.preview;
+  const shared = preview && preview.locationId === view.locationId
+    ? new Map(preview.tokens.filter(t => !t.hidden).map(t => [t.id, t.enemy])) : undefined;
+  for (const token of view.tokens) {
+    if (!preview && token.hidden) continue;
+    const full = !!preview || (token.kind === 'hero' && token.id === view.self);
+    const enemy = token.kind === 'mob' ? (preview ? shared?.get(token.id) : token.enemy) : undefined;
+    const text = full ? conditionText(token) : enemy?.conditions?.trim();
+    const health = healthMarker(full ? token.health : enemy?.hp);
+    if (!text && !token.defeated && !health) continue;
+    // Only the explicit leading "Лёжа" marker has a dedicated shape.
+    const kind = !text ? token.defeated ? 'defeated' : undefined : text === 'Лёжа' ? 'prone'
+      : text.startsWith('Лёжа · ') ? 'both' : 'effect';
+    const label = [token.defeated && 'Повержен', text,
+      !(token.defeated && health?.label === 'Повержен') && health?.label].filter(Boolean).join(' · ');
+    const restricted: string[] = [];
+    if (preview) {
+      if (text && text !== enemy?.conditions) restricted.push('Состояния скрыты');
+      if (health && enemy?.hp?.mode !== 'exact') restricted.push(enemy?.hp?.mode === 'bar'
+        ? 'Только полоса HP' : enemy?.hp?.mode === 'status' ? 'Только статус HP' : 'HP скрыты');
+    }
+    markers.set(token.id, { kind, label, gauge: health?.gauge, restriction: restricted.join(' · ') });
+  }
+  return markers;
 }
 
 const mint = '#85f7df', lilac = '#ebbdff', ink = '#0b111b';

@@ -255,6 +255,8 @@ export function syncParty(campaign: Campaign, source: Scene) {
       if (!hero.health?.current || hero.defeated) delete copy.raging;
       copy.slots = hero.slots;
       copy.healthRevision = hero.healthRevision;
+      copy.inspiration = hero.inspiration;
+      copy.inspirationRevision = hero.inspirationRevision;
       copy.defeated = hero.defeated;
       const conditions = heroConditions(hero, copy);
       if (copy.movement!.speed !== hero.movement!.speed || !isDeepStrictEqual(copy.movement!.speeds, hero.movement!.speeds)

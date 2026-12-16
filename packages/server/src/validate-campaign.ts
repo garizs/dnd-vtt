@@ -53,8 +53,10 @@ const slots = z.strictObject({
 const extraLimit = 256;
 const actions = z.strictObject({
   action: z.enum(['used', 'dash', 'disengage']).nullable(), dashes: count.positive().max(1 + extraLimit).optional(),
+  interaction: flag, ready: z.enum(['pending', 'released']).optional(),
   bonus: z.boolean(), reaction: z.boolean(), prone: z.boolean(), revision,
-}).refine(a => !a.dashes || a.action === 'dash' || a.action === 'disengage');
+}).refine(a => !a.dashes || a.action === 'dash' || a.action === 'disengage')
+  .refine(a => !a.ready || (!!a.action && (a.ready !== 'released' || a.reaction)));
 const uses = count.positive().max(99);
 const turnActs = z.strictObject({
   attacks: uses.optional(), attacking: flag, extraActions: count.max(extraLimit).optional(),
@@ -65,6 +67,7 @@ const token = z.strictObject({
   ...cell.shape, id, kind: z.enum(['hero', 'mob']), name: name(32), color: z.enum(colors), portrait: hash.nullable(),
   movement: movementState, fearSource: id.optional(), reach: count.max(999).optional(),
   health: health.optional(), healthRevision: revision.optional(), defeated: flag, hidden: flag,
+  inspiration: flag, inspirationRevision: revision.optional(),
   reveal: reveal.optional(), revealRevision: revision.optional(), dossier: dossier.optional(),
   figure: figure.optional(), figureRevision: revision.optional(),
   stats: z.strictObject({ ac: count.max(999).nullable(), note: z.string().max(400), creature: creature.optional() }).optional(),
@@ -170,6 +173,7 @@ function checkRolls(rolls: Roll[]) {
 function sharedHero(t: Token) {
   const { id, name, color, portrait, reach, health, healthRevision, slots, defeated } = t;
   return { id, name, color, portrait, reach, health, healthRevision, slots, defeated,
+    inspiration: t.inspiration, inspirationRevision: t.inspirationRevision,
     speed: t.movement!.speed, speeds: t.movement!.speeds };
 }
 
@@ -197,6 +201,7 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
       check(!mobs.has(t.id) && !heroes.has(t.id), 'Идентификатор моба уже занят.');
       mobs.add(t.id);
       check(!t.slots, 'У моба не может быть ячеек героя.');
+      check(t.inspiration == null && t.inspirationRevision == null, 'У моба не может быть Вдохновения.');
     } else {
       party++;
       const original = heroes.get(t.id);

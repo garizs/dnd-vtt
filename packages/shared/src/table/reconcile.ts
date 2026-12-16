@@ -28,7 +28,7 @@ function canonical(value: unknown): string {
 const rows = (items: unknown[]) => items.map(canonical).sort();
 
 function build(profile: HeroProfile): string {
-  const { characterId, deathSaves, concentration, hp, slots, pact, resources, attacks, abilities, spells, ...stats } = profile;
+  const { characterId, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities, spells, ...stats } = profile;
   return canonical({
     ...stats, hp: hp.max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
     resources: rows(resources.map(({ used, ...definition }) => definition)),
@@ -75,7 +75,7 @@ export function updateBuild(
   // Validate the actual spend before configureSlots could clamp it away.
   const used = incoming.slots.max.map(() => 0);
   for (const row of slots.levels) used[row.level - 1] = row.max - row.current;
-  const { deathSaves, ...definition } = incoming;
+  const { deathSaves, inspiration, ...definition } = incoming;
   const merged = heroProfile.safeParse({
     ...definition, resources,
     hp: { ...health, max: incoming.hp.max },

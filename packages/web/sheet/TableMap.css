@@ -1,4 +1,5 @@
 @import '../src/table/style.css';
+@import '../src/table/token-health.css';
 @import '../src/table/speed-controls.css';
 @import '../src/table/initiative.css';
 @import '../src/table/enemy-card.css';

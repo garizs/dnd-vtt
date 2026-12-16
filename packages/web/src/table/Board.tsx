@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
 import { EnemyCard } from './EnemyCard.tsx';
-import { ConditionRing, publicRings, type RingKind } from './ConditionRing.tsx';
-import { CircleSlash2, EyeOff } from 'lucide-react';
+import { boardMarkers, ConditionRing, type Marker } from './ConditionRing.tsx';
+import { CircleSlash2, EyeOff, LockKeyhole } from 'lucide-react';
 import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '@vtt/shared/table/protocol.ts';
 import { contains, fits, footprint, sideNames, sideOf, sizeOf, span } from '@vtt/shared/table/footprint.ts';
 import type { MovePlan } from '@vtt/shared/table/movement.ts';
@@ -14,6 +14,7 @@ import { MarksLayer, type MarkPlacement } from './Marks.tsx';
 import { SignalLayer, type BoardSignals } from './Signals.tsx';
 import { TerrainLayer, type TerrainPlacement } from './Terrain.tsx';
 import { TileLayer } from './TileLayer.tsx';
+import './token-health.css';
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
 let background: HTMLCanvasElement | undefined;
@@ -32,12 +33,15 @@ const Landscape = memo(function Landscape() {
   return <canvas ref={canvas} width="1600" height="900" />;
 });
 
-export function Avatar({ token, images, ring }: { token: Token; images: Map<string, string>; ring?: RingKind }) {
+export function Avatar({ token, images, marker }: { token: Token; images: Map<string, string>; marker?: Marker }) {
   const number = token.kind === 'mob' && / (\d{1,3})$/.exec(token.name)?.[1];
   return <span className={'avatar ' + token.kind + (token.defeated ? ' defeated' : '')} style={{ color: token.color, borderColor: token.color }}>
     {token.portrait ? <img alt="" src={images.get(token.portrait)} /> : token.name[0]?.toUpperCase()}
     {token.defeated && <CircleSlash2 aria-label="Повержен" className="defeated-mark" />}
-    {ring && <ConditionRing kind={ring} facing={token.figure?.facing ?? 0} />}
+    {marker?.kind && <ConditionRing kind={marker.kind} facing={token.figure?.facing ?? 0} />}
+    {marker?.gauge && <span className="token-health" data-mode={marker.gauge.mode} aria-hidden="true">
+      <span style={{ width: marker.gauge.percent + '%' }} />
+    </span>}
     {number && <span className="badge">{number}</span>}
     {token.hidden && <EyeOff className="eye" />}
   </span>;
@@ -128,7 +132,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
     view.map, view.art?.id, view.fog, view.turn, cols, rows]);
   const self = view.tokens.find(t => t.id === view.self);
   const { occupied, box, center } = figureLayout(view.tokens);
-  const rings = publicRings(view);
+  const markers = boardMarkers(view);
   const focus = self && center(self, self);
   const inCombat = !!view.initiative;
   const myTurn = view.turn === view.self;
@@ -290,12 +294,12 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <span>{plan?.reason ? '×' : coord(at)}</span>
     </div>}
     {view.tokens.map(t => {
-      const ring = rings.get(t.id);
+      const marker = markers.get(t.id);
       const name = t.name + ' · ' + coord(t);
-      return <div key={t.id} data-id={t.id} title={ring ? name + ' · ' + ring.label : name}
+      return <div key={t.id} data-id={t.id} title={name}
         data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
-        aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', ring?.label].filter(Boolean).join(' · ')}
+        aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
         {...(inspect && t.kind === 'mob' ? {
           role: 'button', tabIndex: 0, 'aria-label': 'Карточка · ' + name,
           onKeyDown: (e: React.KeyboardEvent) => {
@@ -304,7 +308,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
             e.stopPropagation();
             setDetails(t.id);
           },
-        } : ring ? { role: 'img', 'aria-label': name } : {})}
+        } : marker ? { role: 'img', 'aria-label': name } : {})}
         className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
           covered.size && footprint(t).some(p => covered.has(coord(p))) ? 'area-hit' : ''].join(' ')}
         style={position(t, t)}
@@ -317,9 +321,14 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
           el.style.transform = `translate(${e.clientX-start.current.x}px,${e.clientY-start.current.y}px)`;
         }}
         onLostPointerCapture={e => { e.currentTarget.style.transform = ''; }}>
-        <Avatar token={t} images={images} ring={ring?.kind} />
+        <Avatar token={t} images={images} marker={marker} />
         <span className="figure-side" aria-hidden="true" />
-        <span className="tag" style={label(t)}>{t.name}</span>
+        {marker?.restriction && <LockKeyhole className="token-locked" aria-hidden="true" />}
+        <span className="tag" style={label(t)}>{t.name}
+          {view.preview && marker && <span className="token-summary">{marker.label}
+            {marker.restriction && <span>Для группы · {marker.restriction}</span>}
+          </span>}
+        </span>
       </div>;
     })}
     <MarksLayer view={view} placement={markPlacement} />

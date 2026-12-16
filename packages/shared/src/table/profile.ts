@@ -86,6 +86,7 @@ const profile = z.strictObject({
   }).optional(),
   hp: z.strictObject({ current: points, max: points.min(1), temp: points }).refine(hp => hp.current <= hp.max),
   deathSaves: deathSaves.optional(),
+  inspiration: z.boolean().optional(), // PHB 2014 p. 125. Only the initial binding imports the sheet's flag.
   slots, pact: pact.nullable(), resources: list(resource, 128).refine(uniqueIds),
   checks: z.record(stat, bonus), saves: z.record(stat, bonus), skills: z.record(skill, bonus),
   attacksPerAction: times, attacks: list(attack, 64).refine(uniqueIds), abilities: list(ability, 256).refine(uniqueIds),

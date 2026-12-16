@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   BookOpen, CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
-  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Swords, Trash2, Undo2, X,
+  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Star, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '@vtt/shared/table/protocol.ts';
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
@@ -433,6 +433,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
           <div className="health-actions">
             <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
+            {current.kind === 'hero' && <button className="inspiration" data-testid="gm-inspiration"
+              aria-pressed={!!current.inspiration} disabled={disabled || lockedHero || !!view.paused}
+              onClick={() => send({ type: 'inspiration', id: current.id, active: !current.inspiration,
+                revision: current.inspirationRevision ?? 0 })}>
+              <Star fill={current.inspiration ? 'currentColor' : 'none'} />
+              {current.inspiration ? ru.revokeInspiration : ru.grantInspiration}
+            </button>}
             <button className={'defeat-button' + (current.health?.current === 0 ? ' at-zero' : '')}
               data-testid="defeat" disabled={disabled || lockedHero} aria-pressed={!!current.defeated}
               title={lockedHero ? ru.party : current.defeated ? 'Вернуть участника в очередь' : 'Отметить поверженным и пропускать ход'}
@@ -517,6 +524,9 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       <Slots token={me} {...{ send, disabled, error }} />
       <HealthButton token={me} disabled={disabled} open={() => hp.open(me)} />
     </header>
+    {me.inspiration && <button className="inspiration" data-testid="spend-inspiration" title={ru.inspirationHint}
+      disabled={disabled} onClick={() => send({ type: 'inspiration', id: me.id, active: false,
+        revision: me.inspirationRevision ?? 0 })}><Star fill="currentColor" />{ru.spendInspiration}</button>}
     {view.initiativeCall && !me.defeated ? <PlayerScore view={view} send={send} disabled={disabled} />
       : active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}

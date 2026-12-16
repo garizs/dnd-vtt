@@ -133,7 +133,18 @@ await rehearseTable('map-tools-e2e', async ({
   const original = master.latest().tokens;
   async function sharedSignal(points: Cell[], text: string, from?: string) {
     const testId = points.length === 1 ? 'signal-ping' : 'signal-route';
-    await Promise.all(pages.map(page => page.getByTestId(testId).getByText(text, { exact: true }).waitFor()));
+    await Promise.all(pages.map(async page => {
+      const layer = page.getByTestId(testId);
+      await layer.getByText(text, { exact: true }).waitFor();
+      const arrow = layer.getByTestId('signal-arrow');
+      if (points.length === 1) {
+        const box = await arrow.boundingBox();
+        assert(box && box.width >= (page === tv ? 32 : 20) && box.height >= 20, 'Expected a visible ping arrow');
+        const size = await layer.locator('.signal-label').evaluate(el =>
+          parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize));
+        assert(size >= (page === tv ? 32 : 12), 'Ping caption is too small');
+      } else assert.equal(await arrow.count(), 0);
+    }));
     const signal = master.latest().signal;
     assert(signal?.id);
     assert.equal(signal.from, from);

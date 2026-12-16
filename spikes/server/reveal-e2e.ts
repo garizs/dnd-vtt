@@ -18,7 +18,7 @@ const texts = {
 const attack = { name: 'Янтарный звон', hit: 7, damage: '2d4+3', reach: 15 };
 
 await rehearseTable('reveal-e2e', async ({
-  gm, tv, phone, sheet, master, display, guest, owner, capture,
+  gm, tv, phone, sheet, master, display, guest, owner, mira, leader, capture,
 }) => {
   const pages = [phone, sheet, tv];
   const audience = [guest, owner, display];
@@ -74,6 +74,25 @@ await rehearseTable('reveal-e2e', async ({
   await field('save').click();
   await field('save').waitFor({ state: 'hidden' });
   assert.deepEqual(master.latest().tokens.find(t => t.id === id)?.dossier, texts);
+  await gm.getByTestId('speed-open').click();
+  await gm.getByTestId('condition-restrained').check();
+  await gm.getByTestId('condition-exhaustion').selectOption('2');
+  await gm.getByTestId('condition-fear').selectOption(leader.id);
+  await gm.getByTestId('speed-save').click();
+  await gm.getByTestId('speed-save').waitFor({ state: 'detached' });
+  const conditions = 'Опутан · Истощение · Испуг · ' + texts.conditions;
+  const token = (page: typeof gm) => page.locator('.board [data-id="' + id + '"]');
+  await token(gm).locator('.token-summary').filter({ hasText: conditions }).waitFor({ state: 'attached' });
+  await token(gm).locator('.token-locked').waitFor();
+  await token(gm).locator('.token-health[data-mode=exact]').waitFor();
+  await token(gm).hover();
+  await token(gm).locator('.token-summary').filter({ hasText: 'Состояния скрыты · HP скрыты' }).waitFor();
+  await capture(gm, 'gm-private-1366');
+  for (const page of [gm, ...pages]) {
+    const ownHP = page.locator('.board [data-id="' + mira + '"] .token-health');
+    if (page === sheet || page === gm) await ownHP.waitFor();
+    else assert.equal(await ownHP.count(), 0);
+  }
   assert.deepEqual(counts(), before, 'Editing a hidden creature notified a public client');
 
   const cursors = [...before];
@@ -109,12 +128,12 @@ await rehearseTable('reveal-e2e', async ({
   const enemy: Enemy = {};
   const card = (page: typeof gm) => page.getByTestId(page === tv ? 'enemy-tv' : 'enemy-card')
     .and(page.locator('[data-enemy-id="' + id + '"]'));
-  const token = (page: typeof gm) => page.locator('.board [data-id="' + id + '"]');
   async function reveal(key: string, on = true) {
     await press(key, on);
     if (Object.keys(enemy).length) shown.enemy = enemy;
     else delete shown.enemy;
     await check(shown);
+    assert.deepEqual(master.latest().preview?.tokens.find(t => t.id === id), shown);
   }
   async function damage(amount: number, current: number) {
     const hp = row.getByTestId('health-button');
@@ -144,6 +163,7 @@ await rehearseTable('reveal-e2e', async ({
   for (const page of pages) {
     await page.getByTitle('??? · H4').waitFor();
     assert.equal(await token(page).locator('img').count(), 0);
+    assert.equal(await token(page).locator('.condition-ring, .token-health, .token-locked').count(), 0);
     assert.equal(await page.getByTestId('reveal-toggle').count(), 0);
     if (page === tv) continue;
     await page.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
@@ -167,7 +187,10 @@ await rehearseTable('reveal-e2e', async ({
   await gm.getByText('Передать ход', { exact: true }).click();
   await check(shown);
   await tv.getByTestId('enemy-strip').waitFor();
-  for (const page of pages) await card(page).getByTestId('enemy-hp').filter({ hasText: /ранен/i }).waitFor();
+  for (const page of pages) {
+    await card(page).getByTestId('enemy-hp').filter({ hasText: /ранен/i }).waitFor();
+    assert.equal(await token(page).locator('.token-health').count(), 0);
+  }
   await capture(tv, 'tv-wounded-1920');
   enemy.hp = { mode: 'bar', percent: 80 };
   await reveal('health-bar');
@@ -175,14 +198,36 @@ await rehearseTable('reveal-e2e', async ({
     const bar = card(page).getByRole('meter');
     await bar.waitFor();
     assert.equal(await bar.getAttribute('aria-valuenow'), '80');
+    const fill = token(page).locator('.token-health[data-mode=bar] > span');
+    await fill.waitFor();
+    assert.equal(await fill.evaluate(el => el.style.width), '80%');
+    assert.equal(await fill.evaluate(el => el.ownerDocument.defaultView!.getComputedStyle(el.parentElement!).position), 'absolute');
+    assert.doesNotMatch((await token(page).getAttribute('aria-description'))!, /31\/40|Испуг|Опутан/);
   }
+  await capture(tv, 'tv-coarse-bar-1920');
+  // The GM has exact HP and knows the cause of fear. Its embedded broadcast
+  // frame must use only the coarse health projection, just like the real TV.
+  await gm.getByTestId('broadcast-preview').click();
+  const frame = gm.getByTestId('broadcast-preview-frame').contentFrame();
+  const piece = frame.locator('.board [data-id="' + id + '"]');
+  await piece.locator('.token-health[data-mode=bar]').waitFor();
+  assert.equal(await piece.getAttribute('aria-description'), await token(tv).getAttribute('aria-description'));
+  assert.equal(await frame.locator('.board .token-locked, .board .token-summary, .board .condition-ring').count(), 0);
+  assert.equal(await frame.locator('.board .token-health').count(), 1);
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('broadcast-dialog').waitFor({ state: 'detached' });
   const bar = counts();
   // 31/40 and 30/40 have the same coarse bar. No private damage notification.
   await damage(1, 30);
   assert.deepEqual(counts(), bar);
   enemy.hp = { mode: 'exact', current: 30, max: 40 };
   await reveal('health-exact');
-  for (const page of pages) await card(page).getByTestId('enemy-hp').filter({ hasText: /30\s*\/\s*40/ }).waitFor();
+  for (const page of pages) {
+    await card(page).getByTestId('enemy-hp').filter({ hasText: /30\s*\/\s*40/ }).waitFor();
+    const fill = token(page).locator('.token-health[data-mode=exact] > span');
+    await fill.waitFor();
+    assert.equal(await fill.evaluate(el => el.style.width), '75%');
+  }
 
   shown.portrait = portrait;
   await reveal('portrait');
@@ -199,8 +244,9 @@ await rehearseTable('reveal-e2e', async ({
   await reveal('ac');
   enemy.defenses = texts.defenses;
   await reveal('defenses');
-  enemy.conditions = texts.conditions;
+  enemy.conditions = conditions;
   await reveal('conditions');
+  await token(gm).locator('.token-locked').waitFor({ state: 'detached' });
   enemy.speeds = { walk: 35, fly: 55 };
   await reveal('speeds');
   enemy.features = texts.features;
@@ -209,6 +255,8 @@ await rehearseTable('reveal-e2e', async ({
   await reveal('attacks');
   for (const page of pages) {
     await page.getByTitle(name + ' · H4').waitFor();
+    await token(page).locator('.condition-ring[data-condition=effect]').waitFor();
+    assert((await token(page).getAttribute('aria-description'))?.includes(conditions));
     const detail = card(page);
     await detail.getByTestId('enemy-ac').filter({ hasText: '18' }).waitFor();
     await detail.getByTestId('enemy-speeds').filter({ hasText: '55' }).waitFor();
@@ -224,6 +272,11 @@ await rehearseTable('reveal-e2e', async ({
   }
   delete enemy.hp;
   await reveal('health-hidden');
+  await token(gm).locator('.token-locked').waitFor();
+  for (const page of pages) {
+    await token(page).locator('.token-health, .condition-ring').waitFor({ state: 'detached' });
+    assert.doesNotMatch((await token(page).getAttribute('aria-description'))!, /Опутан|Испуг|инеем|HP/);
+  }
   shown.name = '???';
   await reveal('name', false);
   shown.portrait = null;

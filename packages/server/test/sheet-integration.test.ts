@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
+import { buildTag, sameBuild } from '@vtt/shared/table/reconcile.ts';
 import { colors, cols, type Area, type Command } from '@vtt/shared/table/protocol.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
@@ -38,6 +39,67 @@ function join(code: string, characterId = 'hero-private-a') {
   };
   return { type: 'join' as const, code, color: colors[0], name: profile.name, speed: profile.speed, profile };
 }
+
+// PHB 2014 p. 125. One inspiration, no stacking, no turn restriction.
+it('imports inspiration once and prevents stale profiles, replays and other seats from changing it', async () => {
+  const { app, gm, player, tv, code } = await setup();
+  const other = await connect(app);
+  ack(await other.send(join(code, 'other-hero')));
+  const claim = join(code);
+  const plain = structuredClone(claim.profile);
+  claim.profile.inspiration = true;
+  const id = ack(await player.send(claim)).id!;
+  expect(token(player).inspiration).toBe(true);
+  expect(sameBuild(plain, claim.profile)).toBe(true);
+  expect(player.view.sheet!.build).toBe(buildTag(plain));
+  const spend = { type: 'inspiration', id, active: false, revision: 0, context: player.view.locationId } as const;
+  expect(await other.send(spend)).toEqual(rejected('access'));
+  expect(await tv.send(spend)).toEqual(rejected('access'));
+  ack(await player.send(spend));
+  expect(token(gm, id).inspiration).toBeUndefined();
+  expect(await player.send(spend)).toEqual(rejected('stale'));
+  const grant = { ...spend, active: true, revision: 1 };
+  expect(await player.send(grant)).toEqual(rejected('access'));
+  ack(await player.send({ type: 'updateProfile', id, profile: { ...claim.profile, level: 11 },
+    revision: 0, healthRevision: 0, slotRevision: 0, context: player.view.locationId }));
+  expect(token(player).inspiration).toBeUndefined();
+  ack(await gm.send(grant));
+  expect(await gm.send({ ...grant, revision: 2 })).toEqual(rejected('stale'));
+  expect(await player.send(spend)).toEqual(rejected('stale'));
+  expect(token(player).inspiration).toBe(true);
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(token(player).inspiration).toBeUndefined();
+  expect(await gm.send(grant)).toEqual(rejected('stale'));
+  for (const client of [other, tv]) expect(JSON.stringify(client.traffic)).not.toMatch(/"inspiration(Revision)?"/);
+});
+
+it('shares the inspiration flag between scenes, persists across restart and rejects a stale spend after re-award', async () => {
+  const path = database();
+  const { app, gm, player, code } = await setup(path);
+  const login = ack(await player.send(join(code)));
+  const id = login.id!;
+  const first = gm.view.activeId!;
+  const second = ack(await gm.send({ type: 'createScene', name: 'Утёс', music: null })).id!;
+  const grant = { type: 'inspiration', id, active: true, revision: 0 } as const;
+  expect(await gm.send(grant)).toEqual(rejected('party'));
+  ack(await gm.send({ type: 'showScene', id: second }));
+  ack(await gm.send(grant));
+  ack(await gm.send({ type: 'showScene', id: first }));
+  expect(token(player).inspiration).toBe(true);
+  await app.close();
+
+  const restored = await setup(path);
+  ack(await restored.player.send({ type: 'login', key: login.key! }));
+  expect(token(restored.player)).toMatchObject({ inspiration: true, inspirationRevision: 1 });
+  const spend = { ...grant, active: false, revision: 1 };
+  ack(await restored.player.send(spend));
+  ack(await restored.gm.send({ type: 'showScene', id: second }));
+  expect(token(restored.player).inspiration).toBeUndefined();
+  ack(await restored.gm.send({ ...grant, revision: 2 }));
+  expect(await restored.player.send(spend)).toEqual(rejected('stale'));
+  expect(token(restored.player).inspiration).toBe(true);
+  expect(JSON.stringify(restored.tv.traffic)).not.toMatch(/"inspiration(Revision)?"/);
+});
 
 it('binds alternate speeds, applies exhaustion once and keeps the sheet of origin authoritative for base speeds', async () => {
   // PHB 2014 pp. 7, 190–191, 291. Round 35/2 down to 17 ft.

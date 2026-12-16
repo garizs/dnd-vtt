@@ -1,0 +1,52 @@
+/* Keep the lower rim free for the TV caption, the faction and condition
+   badges. Container units follow the actual footprint, even a Tiny quarter. */
+.piece .token-health {
+  position: absolute;
+  top: 13%;
+  left: 22%;
+  width: 56%;
+  height: min(7cqw, 10px);
+  overflow: hidden;
+  border-radius: 10px;
+  background: #572630;
+  box-shadow: 0 0 0 min(3cqw, 1.5px) #0b111b;
+  forced-color-adjust: none;
+}
+.token-health > span { display: block; height: 100%; background: #8df2be; }
+/* The public gauge only has ten steps. Mark them when there is enough room. */
+@container (width >= 64px) {
+  .token-health[data-mode=bar]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(to right, transparent 0 calc(10% - 1px), #0b111ba6 calc(10% - 1px) 10%);
+  }
+}
+.piece .token-locked {
+  position: absolute;
+  left: 3%;
+  top: 3%;
+  width: min(29cqw, 26px);
+  height: min(29cqw, 26px);
+  padding: min(4cqw, 4px);
+  color: #ffdc93;
+  stroke-width: 2.6;
+  background: #11191d;
+  border-radius: 50%;
+}
+.workspace .piece .tag:has(.token-summary) {
+  max-width: 240px;
+  width: max-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 5px 9px;
+  background: #0e181b;
+}
+.token-summary, .token-summary span {
+  display: block;
+  margin-top: 3px;
+  color: #f4efdf;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.token-summary span { color: #ffdc93; }

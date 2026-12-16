@@ -1,0 +1,26 @@
+/* The arrow approaches the pulse diagonally. Its tip meets the outer ring
+   at radius / sqrt(2) on both axes. Cap the offset at extreme zoom. */
+.signal-anchor {
+  --offset: clamp(5px, 31.82cqw / var(--cols), min(10cqmin, 8vh));
+  --arrow: clamp(23px, 55cqw / var(--cols), 54px);
+  --sx: 1;
+  --sy: 1;
+  position: absolute; width: 0; height: 0;
+}
+.signal-anchor[data-west=true] { --sx: -1; }
+.signal-anchor[data-north=true] { --sy: -1; }
+.signal-anchor .signal-arrow {
+  width: var(--arrow); height: var(--arrow); transform-origin: 0 0;
+  transform: scale(var(--sx), var(--sy)) translate(var(--offset), var(--offset));
+  filter: drop-shadow(0 1px 2px #0009);
+}
+.signal-anchor .signal-label {
+  display: flex; width: max-content; gap: .25em; left: 0; top: 0;
+  margin-block: calc(var(--offset) + var(--arrow) + 3px);
+}
+.signal-anchor[data-west=true] .signal-label { left: auto; right: 0; }
+.signal-anchor[data-north=true] .signal-label { top: auto; bottom: 0; }
+.signal-anchor .signal-label > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.display .signal-label { font-size: var(--tv-text); }
+.display .signal-anchor { --arrow: clamp(1.35em, 55cqw / var(--cols), 2em); }
+.phone .signal-label { font-size: clamp(14px, 1.8cqw, 18px); }

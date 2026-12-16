@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Creature } from './bestiary.ts';
+import type { Health } from './health.ts';
 import type { Token } from './protocol.ts';
 
 // Missing settings mean a legacy token: display only name, avatar and defeat.
@@ -21,21 +22,49 @@ export type Enemy = Dossier & {
   attacks?: Creature['attacks'];
 };
 
+export const immobilizingConditions = [
+  ['grappled', 'Схвачен'], ['restrained', 'Опутан'], ['paralyzed', 'Парализован'],
+  ['stunned', 'Ошеломлён'], ['unconscious', 'Без сознания'], ['petrified', 'Окаменел'],
+] as const;
+
+// The only public description of a condition is its name. Neither a level,
+// a source reference nor the size of a dragged creature belongs on the card.
+export function conditionText(token: Token) {
+  const effects = token.movement?.conditions;
+  const names: string[] = [];
+  if (token.actions?.prone) names.push('Лёжа');
+  if (effects) {
+    for (const [key, name] of immobilizingConditions) if (effects[key]) names.push(name);
+    if (effects.exhaustion) names.push('Истощение');
+    if (effects.dragging) names.push('Тащит существо');
+  }
+  if (token.fearSource) names.push('Испуг');
+  if (token.kind === 'mob' && token.dossier?.conditions) names.push(token.dossier.conditions);
+  return names.join(' · ');
+}
+
+// Legacy zero HP can mean an unknown maximum. Avoid a misleading empty
+// gauge, and never copy a source object that could include temporary HP.
+export function exactHealth(hp?: Pick<Health, 'current' | 'max'>) {
+  if (!hp || !Number.isSafeInteger(hp.max) || hp.max <= 0 || !Number.isSafeInteger(hp.current)) return;
+  return { mode: 'exact' as const, current: Math.max(0, Math.min(hp.current, hp.max)), max: hp.max };
+}
+
 // Whitelist every field. Never send a source id, the GM's free-form note,
 // temporary HP, or the settings themselves. The bar is deliberately coarse.
 export function enemyFor(token: Token): Enemy | undefined {
   const r = token.reveal;
   if (token.kind !== 'mob' || !r) return;
   const result: Enemy = {};
-  const hp = token.health;
-  if (r.health === 'status' && (token.defeated || hp?.max)) {
+  const hp = exactHealth(token.health);
+  if (r.health === 'status' && (token.defeated || hp)) {
     result.hp = { mode: 'status', value: token.defeated ? 'defeated' :
       hp?.current === hp?.max ? 'whole' : 'wounded' };
-  } else if (r.health === 'bar' && hp?.max) {
+  } else if (r.health === 'bar' && hp) {
     result.hp = { mode: 'bar', percent: hp.current === hp.max ? 100 :
       hp.current === 0 ? 0 : Math.max(10, Math.min(90, 10 * Math.round(10 * hp.current / hp.max))) };
-  } else if (r.health === 'exact' && hp?.max) {
-    result.hp = { mode: 'exact', current: hp.current, max: hp.max };
+  } else if (r.health === 'exact' && hp) {
+    result.hp = hp;
   }
   const stats = token.stats;
   if (r.ac && stats?.ac != null) result.ac = stats.ac;
@@ -54,7 +83,7 @@ export function enemyFor(token: Token): Enemy | undefined {
   if (r.features && notes?.features) result.features = notes.features;
   if (r.defenses && notes?.defenses) result.defenses = notes.defenses;
   if (r.conditions) {
-    const text = [token.actions?.prone && 'Лёжа', notes?.conditions].filter(Boolean).join(' · ');
+    const text = conditionText(token);
     if (text) result.conditions = text;
   }
   return Object.keys(result).length ? result : undefined;

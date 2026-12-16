@@ -10,6 +10,7 @@ export const spentLimit = 9999;
 export const actionChange = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum([
     'action', 'bonus', 'reaction', 'dash', 'disengage', 'prone', 'stand',
+    'interact', 'restoreInteract', 'ready', 'release',
     'restoreAction', 'restoreBonus', 'restoreReaction', 'upright',
   ]) }),
   z.object({ kind: z.literal('movement'), spent: z.int().min(0).max(spentLimit) }),
@@ -26,6 +27,9 @@ export type Actions = {
   dashes?: number;
   bonus: boolean;
   reaction: boolean;
+  interaction?: boolean;
+  // A readied action can coexist with Dash or Disengage after Action Surge.
+  ready?: 'pending' | 'released';
   prone: boolean;
   revision: number;
 };
@@ -41,8 +45,8 @@ export function reviseActions(token: Token) {
   token.actions = { ...actions, revision: actions.revision + 1 };
 }
 
-// PHB 2014 pp. 189–191. A reaction returns at the start of this participant's
-// next turn. Being prone persists across turns.
+// PHB 2014 pp. 189–191, 193. Reactions and free interactions refresh
+// and Ready expires at the start of this participant's next turn.
 export function beginTurn(token: Token) {
   const { prone, revision } = actionsOf(token);
   token.actions = { action: null, bonus: false, reaction: false, prone, revision: revision + 1 };
@@ -74,9 +78,10 @@ export function applyAction(
   const movement = token.movement!;
   switch (change.kind) {
     case 'action':
+    case 'ready':
     case 'dash':
     case 'disengage': {
-      if (!mine) return 'access';
+      if (!mine || (change.kind === 'ready' && state.ready)) return 'access';
       // PHB 2014 p. 72. Every new main action ends the previous Attack
       // sequence. Replace the object so a failed spell can discard its draft.
       const acts = { ...token.turnActs };
@@ -95,14 +100,29 @@ export function applyAction(
       if (change.kind === 'disengage' || state.action === 'disengage') state.action = 'disengage';
       else state.action = dashes ? 'dash' : 'used';
       if (dashes > Number(state.action === 'dash')) state.dashes = dashes;
+      if (change.kind === 'ready') state.ready = 'pending';
       break;
     }
+    // PHB 2014 pp. 190, 193. A second interaction or an object that
+    // requires an action uses the ordinary Use an Object action instead.
+    case 'interact':
+      if (!mine || state.interaction) return 'access';
+      state.interaction = true;
+      break;
+    case 'restoreInteract':
+      if (!gm || !state.interaction) return 'access';
+      delete state.interaction;
+      break;
     case 'bonus':
       if (!mine || state.bonus) return 'access';
       state.bonus = true;
       break;
+    // PHB 2014 pp. 190, 193. The table decides when the trigger occurs.
+    // Any other reaction spends the same allowance without executing Ready.
+    case 'release':
     case 'reaction':
-      if (state.reaction) return 'access';
+      if (state.reaction || (change.kind === 'release' && state.ready !== 'pending')) return 'access';
+      if (change.kind === 'release') state.ready = 'released';
       state.reaction = true;
       break;
     case 'prone':
@@ -119,6 +139,7 @@ export function applyAction(
       if (!gm || !state.action) return 'access';
       state.action = null;
       delete state.dashes;
+      delete state.ready;
       if (token.turnActs) {
         delete token.turnActs.attacks;
         delete token.turnActs.attacking;
@@ -134,6 +155,7 @@ export function applyAction(
     case 'restoreReaction':
       if (!gm || !state.reaction) return 'access';
       state.reaction = false;
+      if (state.ready === 'released') state.ready = 'pending';
       if (token.turnSpells) token.turnSpells = token.turnSpells.filter(s => s.economy !== 'reaction');
       break;
     case 'upright':

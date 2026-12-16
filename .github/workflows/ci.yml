@@ -18,3 +18,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm --filter @vtt/spikes exec playwright install --with-deps chromium
+      # This job has a single public checkout. The table scenario uses /play
+      # and a real display, without relying on an unpublished sibling sheet.
+      - name: Rehearse combat, fog, privacy and reconnection in Chromium
+        run: node spikes/server/table-e2e.ts

@@ -145,7 +145,8 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
   display: grid; place-items: center; grid-template: 100% / 100%;
   /* Descendant cqw units follow the figure's footprint, including tiny quarters. */
   container-type: inline-size;
-  transition: top .17s, left .17s;
+  /* Leave time for the server round trip within the 150 ms movement budget. */
+  transition: top 40ms, left 40ms;
 }
 .piece .avatar { width: 85%; font-size: 45.6cqw; border-width: max(min(2px, 6cqw), 3.52cqw); }
 .piece > * { pointer-events: none; }
@@ -339,7 +340,9 @@ input::-webkit-inner-spin-button { appearance: none; }
 .row .health-button:not(:has(.health-button-values)):hover { color: #b4e5ca; background: #26312e; }
 .row .health-button:not(:has(.health-button-values)) > span { display: none; }
 .row .health-button { min-width: 35px; }
-.health-actions { display: flex; align-items: center; gap: 8px; margin-block: 6px; }
+.health-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 6px; }
+.health-actions .inspiration { order: 1; flex-basis: 100%; }
+.inspiration[aria-pressed=true], .phone .inspiration { color: #ffdf8d; }
 .health-actions button { min-height: 37px; }
 .defeat-button { margin-left: auto; font-size: 13px; padding: 6px 9px; gap: 6px; color: var(--muted); }
 .defeat-button svg { width: 16px; height: 16px; }

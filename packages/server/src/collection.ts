@@ -43,8 +43,8 @@ export function canDelay(scene: Scene) {
   if (!scene.turn || !order || scene.pendingMove || scene.postponed?.ids.includes(scene.turn)) return false;
   const token = scene.tokens.find(t => t.id === scene.turn);
   if (!token || !eligible(token) || token.movement?.spent || token.turnSpells?.length || token.turnActs) return false;
-  const { action, bonus, reaction } = actionsOf(token);
-  if (action || bonus || reaction) return false;
+  const { action, bonus, reaction, interaction } = actionsOf(token);
+  if (action || bonus || reaction || interaction) return false;
   const index = order.indexOf(scene.turn);
   const later = new Set(order.slice(index + 1));
   return index >= 0 && scene.tokens.some(t => later.has(t.id) && eligible(t));

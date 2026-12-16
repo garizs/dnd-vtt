@@ -73,7 +73,8 @@ function game(db: DatabaseSync) {
     kind: 'hero', id, name: profile.name, color: colors[0], portrait, x: 4, y: 5,
     movement: { speed: profile.speed, spent: 15, odd: true }, health: { max: 21, current: 13, temp: 2 }, healthRevision: 3,
     slots: { revision: 2, levels: [{ level: 1, max: 3, current: 1 }] },
-    actions: { action: 'used', bonus: true, reaction: false, prone: false, revision: 4 },
+    actions: { action: 'used', bonus: true, reaction: false, prone: false, interaction: true, ready: 'pending', revision: 4 },
+    inspiration: true, inspirationRevision: 3,
     turnSpells: [{ level: 1, economy: 'action' }],
   });
   scene.tokens[0]!.group = scene.tokens[1]!.group = 'Дозор';

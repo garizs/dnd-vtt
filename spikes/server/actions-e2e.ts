@@ -27,6 +27,14 @@ export async function rehearseActions(gm: Page, phone: Page, other: Page, tv: Pa
   assert(await other.getByTestId('action-bonus').isDisabled());
   await other.getByTestId('action-reaction').tap();
   await checkSpent(other, 'reaction', true);
+  await phone.getByTestId('action-interact').tap();
+  await gm.getByTestId('action-restoreInteract').click();
+  await phone.getByTestId('action-ready').tap();
+  await phone.getByTestId('action-release').tap();
+  await checkSpent(phone, 'reaction', true);
+  await gm.getByTestId('action-restoreReaction').click();
+  await gm.getByTestId('action-restoreAction').click();
+  await checkSpent(phone, 'action', false);
   await phone.getByTestId('action-action').tap();
   await gm.getByTestId('action-restoreAction').waitFor();
   await phone.getByTestId('action-bonus').tap();

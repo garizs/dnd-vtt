@@ -52,6 +52,31 @@ it('expires only the most recent signal and discards signals that have lost visi
   expect(signals.current(campaign)).toBeUndefined();
 });
 
+it('withdraws live pings under fog and never replays them after revealing the cell or author', async () => {
+  const { gm, tv, player, code } = await setup();
+  const hero = ack(await player.send({ type: 'join', name: 'Лия', code, speed: 30, color: colors[0] })).id!;
+  const context = gm.view.locationId!;
+  const signal = { type: 'signal' as const, context, points: [b] };
+  const cover = async (at?: Cell) => {
+    const mask = at ? paintFog(undefined, defaultGrid, { kind: 'brush', radius: 0, points: [at] }, false) : null;
+    ack(await gm.send({ type: 'fog', context, mask, mapRevision: gm.view.mapRevision!, revision: gm.view.fogRevision! }));
+    for (const frame of [gm.view, gm.view.preview, tv.view, player.view]) expect(frame?.signal).toBeUndefined();
+  };
+  ack(await gm.send(signal));
+  expect(tv.view.signal?.points).toEqual([b]);
+  await cover(b);
+  const before = tv.traffic.length;
+  expect(await player.send(signal)).toEqual(reject('access'));
+  expect(await gm.send(signal)).toEqual(reject('access'));
+  expect(tv.traffic).toHaveLength(before);
+  await cover();
+  ack(await player.send(signal));
+  expect(tv.view.signal?.from).toBe(hero);
+  await cover(gm.view.tokens.find(t => t.id === hero)!);
+  expect(JSON.stringify(tv.view)).not.toContain(hero);
+  await cover();
+});
+
 it('persists a camera only on the chosen scene, never sends the framing to phones and blocks stale changes', async () => {
   const file = database();
   const { app, gm, tv, player, code } = await setup(file);

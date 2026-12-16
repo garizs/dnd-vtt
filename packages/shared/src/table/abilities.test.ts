@@ -36,6 +36,7 @@ function setup() {
       card('rage', { economy: 'bonus', cost: { res: 'rage', n: 1 } }),
       card('action-surge', { addsAction: true, cost: { res: 'action-surge', n: 1 } }),
       card('base:dash', { economy: 'action' }), card('base:disengage', { economy: 'action' }),
+      card('base:ready', { economy: 'action' }), card('base:use-object', { economy: 'action' }),
       card('slow-fall', { economy: 'reaction' }), card('passive', { economy: 'passive' }),
       card('divine-smite', { cost: { slot: 1 } }), card('special', { cost: { slot: 2 } }),
       card('stun', { cost: ki }), card('heavy', { cost: { res: 'ki', n: 2 } }),
@@ -165,6 +166,52 @@ it('preserves both movement effects after another action (PHB 2014 pp. 72, 192)'
     expect(movementBudget(token)).toBe(twice ? 90 : 60);
     beginTurn(token);
     expect(movementBudget(token)).toBe(30);
+  }
+});
+
+it('distinguishes Use an Object from the free interaction (PHB 2014 pp. 190, 193)', () => {
+  const { token, accept, deny } = setup();
+  expect(applyAction(token, token.id, false, { kind: 'interact' })).toBeUndefined();
+  accept(use('base:use-object'));
+  expect(token.actions).toMatchObject({ interaction: true, action: 'used' });
+  deny(use('base:ready'));
+  beginTurn(token);
+  accept(use('base:use-object'));
+  expect(token.actions?.interaction).toBeUndefined();
+});
+
+it('shares one Ready and reaction between the sheet and tracker, including legacy cards (PHB 2014 p. 193)', () => {
+  const { token, profile, accept, deny } = setup();
+  const ready = use('base:ready');
+  deny(ready, 'other');
+  deny(use('base:ready', 'missing'));
+  accept(ready);
+  expect(token.actions).toMatchObject({ ready: 'pending', action: 'used', reaction: false });
+  deny(strike());
+  expect(applyAction(token, 'other', false, { kind: 'release' })).toBeUndefined();
+  deny(use('slow-fall'), 'other');
+  beginTurn(token);
+  profile.abilities = profile.abilities.map(({ key, ...legacy }) => legacy);
+  accept(ready);
+  accept(use('slow-fall'), 'other');
+  expect(applyAction(token, 'other', false, { kind: 'release' })).toBe('access');
+  expect(token.actions).toMatchObject({ ready: 'pending', reaction: true });
+});
+
+it('combines Ready with Dash or Disengage and preserves the grant on duplicate Ready (PHB 2014 pp. 72, 192–193)', () => {
+  for (const other of ['dash', 'disengage']) {
+    for (const readyFirst of [true, false]) {
+      const { token, accept, deny } = setup();
+      const ready = use('base:ready'), move = use('base:' + other);
+      accept(readyFirst ? ready : move);
+      accept(use('action-surge'));
+      if (readyFirst) deny(ready);
+      accept(readyFirst ? move : ready);
+      expect(token.turnActs?.extraActions).toBe(0);
+      expect(token.actions).toMatchObject({ action: other, ready: 'pending' });
+      expect(movementBudget(token)).toBe(other === 'dash' ? 60 : 30);
+      deny(strike());
+    }
   }
 });
 

@@ -106,3 +106,43 @@ it('shows prone only with states, handles missing HP and never exposes a hero as
   t.kind = 'hero';
   expect(enemyFor(t)).toBeUndefined();
 });
+
+it('shares only confirmed condition labels and keeps changed levels, sizes and fear sources private', async () => {
+  const { gm, tv, player, id, hero } = await encounter();
+  const source = gm.view.tokens.find(t => t.hidden)!;
+  const update = async (exhaustion: number, dragging: 'huge' | 'small', fearSource: string) =>
+    ack(await gm.send({
+      type: 'action', id, revision: actionsOf(gm.view.tokens.find(t => t.id === id)!).revision,
+      initiativeRevision: gm.view.initiativeRevision!,
+      change: { kind: 'conditions', fearSource, conditions: {
+        grappled: true, restrained: true, paralyzed: true, stunned: true, unconscious: true, petrified: true,
+        exhaustion, dragging,
+      } },
+    }));
+  const sizes = () => [tv.traffic.length, player.traffic.length];
+  const before = sizes();
+  await update(3, 'huge', source.id);
+  expect(sizes()).toEqual(before);
+  ack(await gm.send({ type: 'reveal', id, revision: 0, reveal: { ...masked, conditions: true } }));
+  const conditions = 'Схвачен · Опутан · Парализован · Ошеломлён · Без сознания · Окаменел · Истощение · Тащит существо · Испуг · Иней';
+  for (const view of [gm.view.preview!, tv.view, player.view]) {
+    const published = view.tokens.find(t => t.id === id)!;
+    expect(published.enemy).toEqual({ conditions });
+    expect(published).not.toHaveProperty('movement');
+    expect(published).not.toHaveProperty('fearSource');
+    expect(published).not.toHaveProperty('actions');
+    expect(JSON.stringify(view)).not.toContain(source.id);
+  }
+  const opened = sizes();
+  await update(5, 'small', hero.id!);
+  expect(sizes()).toEqual(opened);
+  ack(await gm.send({ type: 'reveal', id, revision: 1, reveal: masked }));
+  for (const view of [gm.view.preview!, tv.view, player.view]) {
+    expect(view.tokens.find(t => t.id === id)?.enemy).toBeUndefined();
+  }
+  for (const client of [tv, player]) {
+    const wire = JSON.stringify(client.traffic);
+    expect(wire).not.toContain(source.id);
+    expect(wire).not.toMatch(/fearSource|dragging|exhaustion|grappled|petrified/);
+  }
+});

@@ -86,7 +86,8 @@ function useCard(
     const { economy } = card;
     if (economy === 'action' || economy === 'bonus' || economy === 'reaction') {
       const kind = economy === 'action' && key === 'base:dash' ? 'dash'
-        : economy === 'action' && key === 'base:disengage' ? 'disengage' : economy;
+        : economy === 'action' && key === 'base:disengage' ? 'disengage'
+        : economy === 'action' && key === 'base:ready' ? 'ready' : economy;
       const denied = applyAction(token, turn, false, { kind });
       if (denied) return denied;
     }

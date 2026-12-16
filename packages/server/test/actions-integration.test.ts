@@ -45,6 +45,36 @@ function preview(player: Client, x: number) {
   } as const;
 }
 
+it('tracks object interaction and a readied action privately across turn, restart, correction and undo', async () => {
+  // PHB 2014 pp. 190, 193. The group decides when the trigger happens.
+  const path = database();
+  const { app, player, gm, code, tv } = await setup(path);
+  const login = ack(await player.send({ type: 'join', code, ...hero }));
+  const id = login.id!;
+  ack(await gm.send({ type: 'turn', id }));
+  const after = gm.view.initiative!.order.find(key => key !== id)!;
+  await use(player, id, { kind: 'interact' });
+  expect(await gm.send({ type: 'delay', context: gm.view.locationId, id, after,
+    revision: gm.view.initiative!.revision })).toMatchObject({ type: 'reject', reason: 'access' });
+  await use(gm, id, { kind: 'restoreInteract' });
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  await use(player, id, { kind: 'ready' });
+  await advance(player);
+  expect(player.view.turn).not.toBe(id);
+  expect(JSON.stringify(tv.traffic)).not.toMatch(/"interaction"|"ready"/);
+  await app.close();
+  const next = await setup(path);
+  ack(await next.player.send({ type: 'login', key: login.key! }));
+  expect(token(next.player, id).actions).toMatchObject({ interaction: true, ready: 'pending', reaction: false });
+  const trigger = action(next.player, id, { kind: 'release' });
+  ack(await next.player.send(trigger));
+  expect(token(next.gm, id).actions).toMatchObject({ ready: 'released', reaction: true });
+  expect(await next.player.send(trigger)).toMatchObject({ type: 'reject', reason: 'stale' });
+  await use(next.gm, id, { kind: 'restoreReaction' });
+  expect(token(next.player, id).actions).toMatchObject({ ready: 'pending', reaction: false });
+  expect(JSON.stringify(next.tv.traffic)).not.toMatch(/"interaction"|"ready"/);
+});
+
 it('sends actions only to the GM and the owner, without even a redundant update for a hidden reaction', async () => {
   const { app, gm, tv, player, id, code, guard } = await combat();
   const other = await connect(app);

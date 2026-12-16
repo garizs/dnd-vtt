@@ -7,6 +7,7 @@ import type { Campaign } from './locations.ts';
 // Never restore credentials, undo a roll, or rewind across another participant's write.
 export type Undo = { before: Campaign; ticket: NonNullable<View['undo']> };
 const edits = {
+  inspiration: 'изменение Вдохновения',
   figure: 'размер, сторону и поворот миниатюры',
   reveal: 'настройки карточки противника',
   terrain: 'изменение преград или правил движения',
@@ -60,6 +61,7 @@ export function restoreEdit(current: Campaign, undo: Undo): Campaign {
         if (token.kind === 'mob' && token.revealRevision != null) token.revealRevision++;
         if (token.kind === 'mob' || now) token.healthRevision = (token.healthRevision ?? 0) + 1;
         if (token.kind === 'hero' && now) {
+          token.inspirationRevision = (token.inspirationRevision ?? 0) + 1;
           token.slots = { revision: (token.slots?.revision ?? 0) + 1, levels: token.slots?.levels ?? [] };
         }
         if (scene.turn) token.actions = { ...actionsOf(token), revision: actionsOf(token).revision + 1 };
@@ -73,6 +75,9 @@ export function restoreEdit(current: Campaign, undo: Undo): Campaign {
       }
       if (token.healthRevision !== after.healthRevision) {
         token.healthRevision = Math.max(token.healthRevision ?? 0, after.healthRevision ?? 0) + 1;
+      }
+      if (token.inspirationRevision !== after.inspirationRevision) {
+        token.inspirationRevision = Math.max(token.inspirationRevision ?? 0, after.inspirationRevision ?? 0) + 1;
       }
       if (token.slots?.revision !== after.slots?.revision) {
         const revision = Math.max(token.slots?.revision ?? 0, after.slots?.revision ?? 0) + 1;

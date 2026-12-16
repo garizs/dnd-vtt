@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Eraser, Ruler, Send as SendIcon, Undo2, X } from 'lucide-react';
 import { coord, defaultGrid, sameCell, type Cell, type View } from '@vtt/shared/table/protocol.ts';
 import { clearLine, distance, maxSignalPoints } from '@vtt/shared/table/distance.ts';
+import { visibleToken } from '@vtt/shared/table/fog.ts';
 import type { Send } from './connection.ts';
 import './signals.css';
 
@@ -70,13 +71,50 @@ export function useSignals(view: View, send: Send, disabled: boolean) {
   return { board, active, controls, panel, open, close, undo };
 }
 
+// Aim from the roomy side of the visible board. A phone can be scrolled to a
+// different crop than the TV. Neither the direction nor the tip needs a target ID.
+function PingPointer({ left, top, author, label }: {
+  left: number; top: number; author: string; label: string;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [side, setSide] = useState<{ west: boolean; north: boolean; width?: number }>({
+    west: left >= 50, north: top >= 50,
+  });
+  useLayoutEffect(() => {
+    const point = anchor.current!;
+    const layer = point.parentElement!;
+    const frame = layer.closest('.scroller') ?? layer;
+    function place() {
+      const p = point.getBoundingClientRect(), board = layer.getBoundingClientRect(), box = frame.getBoundingClientRect();
+      const west = p.left - Math.max(board.left, box.left), east = Math.min(board.right, box.right) - p.left;
+      const north = p.top - Math.max(board.top, box.top), south = Math.min(board.bottom, box.bottom) - p.top;
+      setSide({ west: west >= east, north: north >= south, width: Math.max(west, east) });
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(frame);
+    observer.observe(layer);
+    frame.addEventListener('scroll', place);
+    return () => { frame.removeEventListener('scroll', place); observer.disconnect(); };
+  }, [left, top]);
+  return <span className="signal-anchor" ref={anchor} style={{ left: left + '%', top: top + '%' }}
+    data-west={side.west} data-north={side.north}>
+    <svg className="signal-arrow" data-testid="signal-arrow" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M2 2 25 7 16 11 30 25 25 30 11 16 7 25Z" fill="currentColor" stroke="#0b1416" strokeWidth="2.6" />
+    </svg>
+    <span className="signal-label" style={{ maxWidth: side.width }}><span>{author}</span> · {label}</span>
+  </span>;
+}
+
 export function SignalLayer({ view, draft }: { view: View; draft?: Cell[] }) {
   const signal = view.signal;
   const points = draft ?? signal?.points;
-  if (!points?.length || view.paused || view.curtain || !clearLine(points, view.grid ?? defaultGrid, view.fog)) return null;
-  const { cols, rows } = view.grid ?? defaultGrid;
-  const actor = !draft && signal?.from ? view.tokens.find(t => t.id === signal.from && !t.hidden) : undefined;
-  const author = actor?.name ?? (signal?.from ? 'Игрок' : 'Мастер');
+  const grid = view.grid ?? defaultGrid;
+  if (!points?.length || view.paused || view.curtain || view.fogged || !clearLine(points, grid, view.fog)) return null;
+  const { cols, rows } = grid;
+  const actor = !draft && signal?.from ? view.tokens.find(t => t.id === signal.from) : undefined;
+  if (!draft && signal?.from && (!actor || !visibleToken(view.fog, grid, actor))) return null;
+  const author = actor?.name ?? 'Мастер';
   const end = points.at(-1)!;
   const left = (end.x + .5) * 100 / cols;
   const top = (end.y + .5) * 100 / rows;
@@ -97,7 +135,8 @@ export function SignalLayer({ view, draft }: { view: View; draft?: Cell[] }) {
         fill="currentColor" stroke="#10191e" strokeWidth=".045" />)}
     </svg>}
     <span className={'signal-ring' + (draft || route ? '' : ' pulse')} style={{ left: left + '%', top: top + '%' }} />
-    {!draft && <span className="signal-label" style={{
+    {!draft && !route && <PingPointer {...{ left, top, author, label }} />}
+    {!draft && route && <span className="signal-label" style={{
       [right ? 'right' : 'left']: (right ? 100 - left : left) + '%',
       [above ? 'bottom' : 'top']: (above ? 100 - top : top) + '%',
       maxWidth: (right ? left : 100 - left) + '%',

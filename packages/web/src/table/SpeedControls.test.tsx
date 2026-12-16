@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { planMove } from '@vtt/shared/table/movement.ts';
 import { colors, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { guideTopics, MovementGuide } from './MovementGuide.tsx';
+import { SpeedControls } from './SpeedControls.tsx';
 import { TurnControls } from './TurnControls.tsx';
 
 const hero: Token = {
@@ -50,5 +52,50 @@ describe('movement controls', () => {
     expect(html).toContain('добавить 15 фт движения');
     const immobile = { ...prone, movement: { speed: 30, spent: 0, conditions: { grappled: true } } };
     expect(panel(immobile, hero.id)).toMatch(/data-testid="action-stand"[^>]*disabled/);
+  });
+});
+
+describe('памятка мастера', () => {
+  it('оставляет подсказки за отдельной кнопкой в панели мастера', () => {
+    const view: View = { turn: null, tokens: [hero], map: null };
+    const html = renderToStaticMarkup(<SpeedControls actor={hero} view={view} send={vi.fn()} disabled />);
+    expect(html).toContain('data-testid="movement-guide"');
+    expect(html).not.toMatch(/movement-topics|Прыжки|movement-search/);
+    expect(panel(hero, hero.id)).not.toContain('movement-guide');
+  });
+
+  it('поднимает подсказки для текущего вида движения и сохраняет весь список', () => {
+    const topics = guideTopics('walk', '');
+    const modes = { walk: 'Прыжки', fly: 'Полёт', swim: 'Плавание', climb: 'Лазание', burrow: 'Копание' } as const;
+    for (const key of Object.keys(modes) as (keyof typeof modes)[]) {
+      const sorted = guideTopics(key, '');
+      expect(sorted[0]?.title).toContain(modes[key]);
+      expect(sorted).toHaveLength(topics.length);
+      expect(sorted).toEqual(expect.arrayContaining(topics));
+    }
+    expect(topics[0]?.title).toBe('Прыжки');
+  });
+
+  it('ищет по названию, подсказке и синонимам независимо от регистра, порядка слов и ё', () => {
+    const find = (query: string) => guideTopics('walk', query).map(item => item.title);
+    expect(find('Высота ПОЛЕТ')).toContain('Полёт и высота');
+    expect(find('пропасть, разбег')).toEqual(['Прыжки']);
+    expect(find('лошадь')).toEqual(['Верховая езда']);
+    expect(find('полное укрытие')).toEqual(['Полное укрытие']);
+    expect(find('логово')).toEqual(['Действия логова']);
+    expect(find('толчок')).toEqual(['Толчки и вынужденное перемещение']);
+    expect(find('неттакойтемы')).toEqual([]);
+  });
+
+  it('показывает темы из ТЗ и источники офлайн без кнопок игровых действий', () => {
+    const html = renderToStaticMarkup(<MovementGuide mode="fly" label="Полёт" close={vi.fn()} />);
+    expect(html).toContain('aria-label="Поиск по темам"');
+    expect(html).toMatch(/<ul [^>]*tab[Ii]ndex="0"/);
+    expect(html).toContain('PHB 2014, с. 191');
+    for (const title of ['Падение', 'Протискивание', 'Телепортация', 'Захваты', 'на три четверти',
+      'Скрытность', 'Внезапность', 'Легендарные действия', 'Действия логова', 'Гексы']) {
+      expect(html).toContain(title);
+    }
+    expect(html).not.toMatch(/<a |<form|action-dash|speed-save/);
   });
 });

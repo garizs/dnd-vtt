@@ -20,6 +20,7 @@
 .turn-controls button[aria-pressed=true] small { color: var(--gold); }
 .turn-controls button[aria-pressed=true]:enabled:hover { background: #403b2a; }
 .turn-controls .posture { grid-column: 1 / -1; }
+.turn-controls .prepared { grid-column: span 2; }
 
 .meter strong { margin-left: auto; }
 .meter .icon { padding: 3px; min-width: 28px; min-height: 28px; color: var(--gold); }
@@ -28,7 +29,7 @@
 .phone:has(.turn-controls) { gap: 7px; padding-block: 10px; }
 .phone:has(.turn-controls) .meter { margin: 0; }
 .phone:has(.turn-controls) .preview { padding: 10px; gap: 8px; }
-.phone:has(.turn-controls):has(.track) .scroller { max-height: clamp(164px, 100dvh - 506px, 432px); }
+.phone:has(.turn-controls):has(.track) .scroller { max-height: clamp(156px, 100dvh - 560px, 432px); }
 @media (min-width: 981px) and (max-height: 850px) {
   .panel:has(.initiative-gm):has(.turn-controls) { gap: 7px; padding-block: 8px; }
   .panel:has(.turn-controls) .initiative-gm { padding-bottom: 7px; }

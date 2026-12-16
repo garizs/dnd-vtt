@@ -1,3 +1,5 @@
+@import './signal-arrow.css';
+
 .scene .ruler-open { min-width: 42px; padding-inline: 10px; gap: 7px; }
 .ruler-open[aria-pressed=true] { background: #393327; color: var(--gold); border-color: var(--gold); }
 .phone footer .ruler-open { min-width: 48px; min-height: 48px; margin-left: auto; padding-inline: 7px; gap: 5px; }

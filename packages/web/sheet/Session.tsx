@@ -11,6 +11,7 @@ import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { colors, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
+import { ru } from '../src/table/ru.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
 import { TableAddress } from './TableAddress.tsx';
 import { PlayerScore, playerCall } from '../src/table/PlayerScore.tsx';
@@ -228,7 +229,20 @@ function Turn({ sheet, c }: TableCombatProps) {
     onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
       initiativeRevision: view.initiative!.revision, change: { kind } })}>
     {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + ' фт' : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
-  </button>)}</div>
+  </button>)}
+    {mine && <button data-testid="sheet-interact" title={ru.interact} aria-pressed={!!actions.interaction}
+      disabled={disabled || token.defeated || !!actions.interaction || view.pendingMove?.id === token.id}
+      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
+        initiativeRevision: view.initiative!.revision, change: { kind: 'interact' } })}>
+      {ru.object}{actions.interaction ? ' ✓' : ''}
+    </button>}
+    {actions.ready && <button className="session-release" title={ru.releaseHint} data-testid="sheet-release"
+      disabled={disabled || token.defeated || actions.reaction || actions.ready === 'released' || view.pendingMove?.id === token.id}
+      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
+        initiativeRevision: view.initiative!.revision, change: { kind: 'release' } })}>
+      {ru.readyAction} · {actions.ready === 'released' ? ru.released : actions.reaction ? ru.noReaction : ru.releaseAction}
+    </button>}
+  </div>
     {mine && <div role="status" className="tip" data-testid="sheet-turn-acts">
       {[
         c.turn?.attacks ? 'Атаки ' + c.turn.attacks + ' из ' + sheet.attacksPerAction : '',
@@ -377,6 +391,10 @@ function changeResource(before: Character, after: Character, view: View, send: S
   const diff = (Object.keys({ ...before, ...after }) as (keyof Character)[]).filter(k => !same(before[k], after[k]));
   if (!diff.length) return;
   const only = (...keys: (keyof Character)[]) => diff.every(k => keys.includes(k));
+  if (only('inspiration')) {
+    if (after.inspiration || !token.inspiration) throw Error(ru.inspirationGM);
+    return send({ type: 'inspiration', id, active: false, revision: token.inspirationRevision ?? 0 });
+  }
   const atZero = after.hp.current === 0;
   if ((diff.includes('hp') || diff.includes('deathSaves')) && after.hp.maxOverride === before.hp.maxOverride
       && only('hp', 'deathSaves', 'concentration', 'concentrationSlot', 'toggles')

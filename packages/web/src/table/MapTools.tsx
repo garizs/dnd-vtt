@@ -3,6 +3,7 @@ import { Grid2X2, ImagePlus, RotateCcw, X } from 'lucide-react';
 import type { Grid, View } from '@vtt/shared/table/protocol.ts';
 import { Calibration, type CalibrationSource } from './Calibration.tsx';
 import { MapChange, terrainLoss } from './MapChange.tsx';
+import { LargeMapWarning, mapUploadStep } from './MapUpload.tsx';
 import { currentMap, uploadMap, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './map-tools.css';
@@ -18,6 +19,7 @@ export function MapTools(props: Props) {
 
 function SceneMapTools({ view, disabled, send, error }: Props) {
   const [source, setSource] = useState<CalibrationSource & { id: string; current: boolean }>();
+  const [pending, setPending] = useState<File>();
   const [confirm, setConfirm] = useState<'reset' | Grid>();
   const loss = terrainLoss(view.terrain);
   const reset = view.blank ? 'Убрать фон' : ru.resetMap;
@@ -78,10 +80,17 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
           accept="image/png,image/jpeg,image/webp,.uvtt,.dd2vtt,.df2vtt" onChange={e => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (file) void open(file);
+            if (!file) return;
+            setFailure('');
+            const step = mapUploadStep(file);
+            if (step === 'reject') setFailure('Размер файла превышает 160 МиБ.');
+            else if (step === 'confirm') setPending(file);
+            else void open(file);
           }} />
       </label>
     </div>
+    {pending && <LargeMapWarning disabled={locked} close={() => setPending(undefined)}
+      proceed={() => { setPending(undefined); void open(pending); }} />}
     {failure && <small className="map-error" role="alert" data-testid="map-error">
       {failure}<button type="button" className="icon" aria-label={ru.close} onClick={() => setFailure('')}><X /></button>
     </small>}

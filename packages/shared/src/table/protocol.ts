@@ -128,6 +128,7 @@ export const command = z.discriminatedUnion('type', [
   }),
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach, figureRevision: revision.optional() }),
   z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional() }),
+  z.object({ type: z.literal('inspiration'), id, revision, active: z.boolean() }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
   z.object({
     type: z.literal('act'), id, operation: id, revision, initiativeRevision: revision.nullable(),
@@ -209,6 +210,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   health?: Health;
   slots?: SpellSlots;
   healthRevision?: number;
+  inspiration?: boolean;
+  inspirationRevision?: number;
   defeated?: boolean;
   id: string;
   kind: 'hero' | 'mob';

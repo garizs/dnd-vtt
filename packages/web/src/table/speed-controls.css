@@ -34,8 +34,23 @@
 .meter:has(.movement-mode) strong { margin-left: auto; white-space: nowrap; }
 .movement-notes { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
-.speed-open { width: 100%; min-height: 34px; font-size: 13px; padding: 5px 7px; gap: 6px; }
-.speed-open svg { width: 16px; height: 16px; }
+.speed-buttons { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.speed-buttons button { min-height: 34px; font-size: 13px; padding: 5px 7px; gap: 6px; }
+.speed-buttons svg { width: 16px; height: 16px; }
+.movement-guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.movement-guide input[type=search] { color-scheme: dark; }
+.movement-guide ul {
+  margin: 0;
+  padding: 0 8px 0 0;
+  list-style: none;
+  max-height: clamp(100px, 96dvh - 215px, 480px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.movement-guide li { padding-block: 12px; border-top: 1px solid var(--edge); }
+.movement-guide h3 { font: 600 16px/1.3 system-ui, sans-serif; color: var(--gold); }
+.movement-guide p { color: inherit; margin: 4px 0; font-size: 14px; line-height: 1.45; }
+.movement-guide li small { font-size: 12px; }
 .editor.speed-editor { grid-template-columns: minmax(0, 1fr); gap: 11px; }
 .speed-editor strong { overflow-wrap: anywhere; }
 .speed-editor label { min-width: 0; }

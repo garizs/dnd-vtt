@@ -80,6 +80,20 @@ export function TurnControls({ actor, view, plan, send, disabled, gm, error }: P
         <button className="maneuver" data-testid="action-prone" disabled={disabled} onClick={() => spend({ kind: 'prone' })}>
           Лечь<small>Бесплатно</small>
         </button>)}
+      {(mine || (gm && state.interaction)) && <button className="maneuver"
+        data-testid={gm && state.interaction ? 'action-restoreInteract' : 'action-interact'}
+        title={gm && state.interaction ? ru.restoreInteract : ru.interact}
+        disabled={disabled || (!gm && !!state.interaction)} aria-pressed={!!state.interaction}
+        onClick={() => spend({ kind: gm && state.interaction ? 'restoreInteract' : 'interact' })}>
+        {ru.object}<small>{state.interaction ? (gm ? 'Вернуть' : 'Потрачено') : ru.freeInteraction}</small>
+      </button>}
+      {state.ready ? <button className="maneuver prepared" data-testid="action-release" title={ru.releaseHint}
+        disabled={disabled || state.reaction || state.ready === 'released'} onClick={() => spend({ kind: 'release' })}>
+        {ru.readyAction}<small>{state.ready === 'released' ? ru.released : state.reaction ? ru.noReaction : ru.releaseAction}</small>
+      </button> : mine && <button className="maneuver prepared" data-testid="action-ready" title={ru.readyHint}
+        disabled={disabled || (!!state.action && !actor.turnActs?.extraActions)} onClick={() => spend({ kind: 'ready' })}>
+        {ru.readyAction}<small>Действие</small>
+      </button>}
       {!mine && gm && <button className="maneuver posture" disabled={disabled}
         data-testid={state.prone ? 'action-upright' : 'action-prone'}
         onClick={() => spend({ kind: state.prone ? 'upright' : 'prone' })}>

@@ -294,6 +294,32 @@ try {
   await invitation.tap();
   await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   await invitation.waitFor({ state: 'hidden' });
+  // PHB 2014 p. 125. Use the original Combat tile, including the offline checkpoint.
+  const inspiration = wizard.locator('.stat').filter({ hasText: 'Вдохновение' });
+  const award = gm.getByTestId('gm-inspiration');
+  await inspiration.getByText('☆', { exact: true }).waitFor();
+  await inspiration.getByText('☆', { exact: true }).tap();
+  await wizard.locator('.notice').waitFor();
+  assert.match(await wizard.locator('.notice').innerText(), /Вдохновение выдаёт мастер/);
+  await wizard.locator('.notice').getByRole('button', { name: 'Скрыть' }).tap();
+  assert.equal(owner.sent.filter(c => c.type === 'inspiration').length, 0);
+  await award.click();
+  await inspiration.getByText('★', { exact: true }).waitFor();
+  await inspiration.getByText('★', { exact: true }).tap();
+  await inspiration.getByText('☆', { exact: true }).waitFor();
+  assert.equal(owner.sent.filter(c => c.type === 'inspiration' && !c.active).length, 1);
+  await gm.getByRole('button', { name: 'Дать Вдохновение', exact: true }).click();
+  await inspiration.getByText('★', { exact: true }).waitFor();
+  for (const client of [observer, display]) assert.doesNotMatch(JSON.stringify(client.received), /"inspiration(Revision)?"/);
+  await wizard.getByTestId('sheet-interact').tap();
+  await gm.getByTestId('action-restoreInteract').click();
+  const readyCard = wizard.locator('.act-row[data-act="base:ready"]');
+  await wizard.locator('details').filter({ has: readyCard }).locator('summary').first().tap();
+  await readyCard.getByRole('button').tap();
+  await wizard.getByTestId('sheet-release').tap();
+  await gm.getByTestId('action-restoreReaction').click();
+  await gm.getByTestId('action-restoreAction').click();
+  await wizard.getByTestId('sheet-release').waitFor({ state: 'hidden' });
   const map = wizard.getByTestId('table-map');
   await map.getByText('Ваш ход').waitFor();
   await map.getByRole('button', { name: 'Вся карта' }).tap();
@@ -385,6 +411,7 @@ try {
   const previous = await localState();
   assert.equal(previous.currentId, profile.characterId);
   const durable = previous.chars[profile.characterId];
+  assert.equal(durable.inspiration, true);
   assert.equal(durable.hp.current, 14);
   assert.equal(durable.hp.temp, 0);
   assert.deepEqual(durable.slotsUsed, [1, 1, 0, 0, 0, 0, 0, 0, 0]);
@@ -431,6 +458,7 @@ try {
   const saved = JSON.parse(file);
   assert.equal(saved.id, profile.characterId);
   assert.equal(saved.notes, mage.notes);
+  assert.equal(saved.inspiration, true);
   assert.equal(saved.hp.current, 11);
   assert.equal(saved.hp.temp, 0);
   assert.deepEqual(saved.slotsUsed, [1, 1, 0, 0, 0, 0, 0, 0, 0]);
@@ -494,6 +522,7 @@ try {
   const offline = await wizard.goto(origin + '/sheet/');
   assert(offline?.fromServiceWorker(), 'The installed sheet must open without the table');
   await wizard.locator('.bottomnav').getByText('Бой').tap();
+  await inspiration.getByText('★', { exact: true }).waitFor();
   await hp.getByText('11', { exact: true }).waitFor();
   assert.equal(await wizard.getByTestId('sheet-connected').count(), 0);
   await wizard.getByRole('button', { name: 'Кубы', exact: true }).tap();
