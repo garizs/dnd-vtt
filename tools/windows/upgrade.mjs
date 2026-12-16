@@ -33,7 +33,9 @@ async function start(dir, exe, run) {
       SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32') },
     cwd: dir, windowsHide: true, timeout: 45000, stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const exit = once(child, 'exit');
+  const exit = once(child, 'close');
+  let error = '';
+  child.stderr.setEncoding('utf8').on('data', text => { error += text; });
   const lines = createInterface({ input: child.stdout });
   let launched = false;
   try {
@@ -52,6 +54,7 @@ async function start(dir, exe, run) {
     assert.equal(code, run ? 0 : 1);
   }
   assert.equal(launched, !!run);
+  return error;
 }
 
 // Use only the public table protocol. Do not print session credentials, even
@@ -166,6 +169,13 @@ await start(live, next, resume(true));
 // update or offering an empty game in place of the missing campaign.
 copyFileSync(join(saved, file), join(home(incomplete), file));
 await start(incomplete, next);
+// A copied release marker must not bypass the completeness check.
+const same = folder('Та же версия без второй базы');
+for (const name of [file, 'current-build.txt']) copyFileSync(join(home(live), name), join(home(same), name));
+assert.match(await start(same, next), /Не найден файл кампании.*Восстановление/);
+assert(!readdirSync(home(same)).includes(files[1]));
+copyFileSync(join(home(live), files[1]), join(home(same), files[1]));
+await start(same, next, resume(true));
 const partial = readdirSync(copies(incomplete));
 assert.equal(partial.length, 1);
 assert(partial[0].startsWith('partial-'));
@@ -175,4 +185,19 @@ await start(incomplete, next, resume(false));
 const fixed = readdirSync(copies(incomplete)).filter(name => !name.startsWith('partial-'));
 assert.equal(fixed.length, 1);
 assert.deepEqual(checkFiles(join(copies(incomplete), fixed[0])), files);
-console.log('OK: two EXEs, two campaigns, library, player seat, turn, spend, restart, backup, rollback, incomplete copy rejected and repaired');
+
+// A missing catalogue used to start a new demo and strand all the other
+// games. Refuse the launch, preserve the companion, then retry the full set.
+const missingMain = folder('Без основной базы');
+const companion = join(home(missingMain), files[1]);
+copyFileSync(join(saved, files[1]), companion);
+const failure = await start(missingMain, next);
+assert.match(failure, /rehearsal\.sqlite.*Восстановление/);
+const remaining = readdirSync(home(missingMain));
+for (const name of [file, 'current-build.txt', 'backups']) assert(!remaining.includes(name));
+assert.deepEqual(readFileSync(companion), readFileSync(join(saved, files[1])));
+copyFileSync(join(saved, file), join(home(missingMain), file));
+await start(missingMain, next, resume(false));
+assert.deepEqual(checkFiles(home(missingMain)), files);
+assert.equal(stamp(missingMain), stamp(live));
+console.log('OK: two EXEs, two campaigns, library, player seat, turn, spend, restart, backup, rollback, missing companion and missing catalogue rejected and repaired');

@@ -121,9 +121,13 @@ async function launch(seed = false) {
   const child = spawn(exe, args, {
     env: { LOCALAPPDATA: cwd, APPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
       SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32') },
-    cwd, windowsHide: true, timeout: 60000, stdio: ['pipe', 'pipe', 'ignore', seed ? 'ipc' : 'ignore'],
+    cwd, windowsHide: true, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe', seed ? 'ipc' : 'ignore'],
   });
-  const exit = once(child, 'exit');
+  let diagnostic = '';
+  child.stderr.setEncoding('utf8').on('data', data => {
+    diagnostic = (diagnostic + data).slice(-1024);
+  });
+  const exit = once(child, 'close');
   const lines = createInterface({ input: child.stdout });
   try {
     const startup = { signal: AbortSignal.timeout(30000) };
@@ -144,7 +148,8 @@ async function launch(seed = false) {
   } finally {
     if (child.exitCode === null && !child.signalCode) child.stdin.end('\r\n');
     const [code] = await exit;
-    assert.equal(code, 0, 'EXE завершился с ошибкой');
+    const message = diagnostic.replaceAll(cwd, '[profile]').replace(/https?:\/\/\S+|[a-f0-9]{24,}/gi, '[private]').trim();
+    assert.equal(code, 0, 'EXE завершился с ошибкой. ' + message);
   }
 }
 

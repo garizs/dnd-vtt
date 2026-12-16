@@ -47,10 +47,15 @@ module.exports = function unpack(home, bytes) {
     }
   }
 
+  const roots = [];
   for (const root of [home, cache]) {
-    const stat = lstatSync(root, { throwIfNoEntry: false });
-    if (!stat) mkdirSync(root);
-    else if (!stat.isDirectory()) throw Error('Ожидалась обычная папка приложения без ссылок: ' + root);
+    let stat = lstatSync(root, { bigint: true, throwIfNoEntry: false });
+    if (!stat) {
+      mkdirSync(root);
+      stat = lstatSync(root, { bigint: true });
+    }
+    if (!stat.isDirectory()) throw Error('Ожидалась обычная папка приложения без ссылок: ' + root);
+    roots.push([root, stat]);
   }
 
   // The caller holds the per-user lock. Leave incomplete installs, damaged
@@ -64,9 +69,41 @@ module.exports = function unpack(home, bytes) {
     } catch { /* Unreadable or incomplete. Try a different copy. */ }
   }
   const stage = mkdtempSync(join(cache, 'install-'));
-  install(stage, tree);
-  if (!matches(stage, tree)) throw Error('Не удалось проверить распакованное приложение.');
+  const created = lstatSync(stage, { bigint: true });
   const dest = join(cache, names.some(n => n.toLowerCase() === tag) ? tag + '-' + stage.slice(-6) : tag);
-  renameSync(stage, dest);
+  function checkDirectories(path) {
+    for (const [dir, before] of [...roots, [path, created]]) {
+      const now = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+      if (!now?.isDirectory() || before.dev !== now.dev || before.ino !== now.ino) {
+        throw Error('Во время распаковки изменилась папка приложения. Запустите стол заново.');
+      }
+    }
+  }
+  function checkDestination() {
+    if (lstatSync(dest, { throwIfNoEntry: false })) {
+      throw Error('Папка новой версии уже существует. Запустите стол заново.');
+    }
+  }
+  checkDirectories(stage);
+  install(stage, tree);
+  // A Windows scanner may briefly lock the extracted directory. Only retry
+  // the rename itself, never the installation, checks or another error.
+  const delays = [50, 100, 200, 400, 800];
+  for (let attempt = 0; ; attempt++) {
+    checkDirectories(stage);
+    if (!matches(stage, tree)) throw Error('Не удалось проверить распакованное приложение.');
+    checkDirectories(stage);
+    checkDestination();
+    try {
+      renameSync(stage, dest);
+      break;
+    } catch (error) {
+      if (attempt >= delays.length || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      checkDestination();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+    }
+  }
+  checkDirectories(dest);
+  if (!matches(dest, tree)) throw Error('Не удалось проверить распакованное приложение.');
   return dest;
 };
