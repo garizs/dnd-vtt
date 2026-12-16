@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { homedir } from 'node:os';
+import { archiveFiles, buildTime, checkPaths } from '../../packages/desktop/src/build-checks.ts';
 import unpack from '../../packages/desktop/src/runtime.cjs';
 import { publicSheet } from './sheet.mjs';
 
@@ -73,7 +74,7 @@ files.set('www/NOTICE.txt', Buffer.from([
   attr, 'Материалы SRD переведены, сокращены и адаптированы для листа персонажа и бестиария. В статблоках нормализована типографика и выделены игровые характеристики.',
   read(join(sheet, 'sources/srd/LICENSE.md')), 'Node.js ' + process.version,
   read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
-].join('\n\n')));
+].join('\n\n').replaceAll('\r\n', '\n')));
 
 // Ship the import graph, never the workspace, diagnostics or a developer's data.
 // Plain .ts files must live outside node_modules for the embedded Node runtime.
@@ -118,21 +119,26 @@ for (const file of readdirSync(join(dist, 'assets'))) {
 const entry = html.match(/src="(\/assets\/table-[\w-]+\.js)"/)?.[1];
 const worker = entry && files.get('www' + entry)?.toString().match(/\/assets\/grid-worker-[\w-]+\.js/)?.[0];
 if (!worker || !files.has('www' + worker)) throw Error('Нужна свежая сборка стола с анализатором сетки.');
-const built = await publicSheet(work);
+const built = await publicSheet(work, buildTime(process.env.SOURCE_DATE_EPOCH));
 walk(built, file => add(join('www/sheet', relative(built, file)), file));
 
 const bundle = join(work, 'runtime.gz');
-writeFileSync(bundle, gzipSync(JSON.stringify([...files].map(([file, bytes]) => [file, bytes.toString('base64')]))));
+const check = checkPaths([homedir(), work, packages, sheet]);
+for (const bytes of files.values()) check(bytes);
+writeFileSync(bundle, archiveFiles(files));
 const config = join(work, 'sea.json');
 const main = join(work, 'launcher.cjs');
 const launcher = read(join(desktop, 'launcher.cjs'));
 writeFileSync(main, launcher.replace("require('./runtime.cjs')", () => unpack.toString()));
 writeFileSync(config, JSON.stringify({
-  main, output: exe, disableExperimentalSEAWarning: true,
-  assets: { runtime: bundle },
+  main: 'launcher.cjs', output: 'table.exe', disableExperimentalSEAWarning: true,
+  assets: { runtime: 'runtime.gz' },
 }));
 execFileSync(process.execPath, ['--build-sea=' + config], { cwd: work, stdio: 'inherit', windowsHide: true });
-const hash = createHash('sha256').update(readFileSync(exe)).digest('hex');
+const bytes = readFileSync(join(work, 'table.exe'));
+check(bytes);
+const hash = createHash('sha256').update(bytes).digest('hex');
+renameSync(join(work, 'table.exe'), exe);
 writeFileSync(exe + '.sha256', hash + '  DndVtt-win-x64.exe\n');
 writeFileSync(join(output, 'Запуск.txt'), '\uFEFF' + read(join(tools, 'Запуск.txt')).replace(/\r?\n/g, '\r\n'));
 console.log(exe, hash);

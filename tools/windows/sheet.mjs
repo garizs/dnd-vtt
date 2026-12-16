@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync } from 'node:fs';
+import { cpSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import sheetConfig from '../../packages/web/vite.sheet.config.ts';
@@ -10,7 +10,7 @@ const { build, normalizePath } = createRequire(join(web, 'package.json'))('vite'
 const fromSheet = createRequire(join(sheet, 'package.json'));
 
 // Never package dist/sheet, the developer's generated catalog or their public directory.
-export async function publicSheet(work) {
+export async function publicSheet(work, builtAt) {
   const stage = join(work, 'sheet-src');
   const src = join(stage, 'src');
   execFileSync(process.execPath, [join(sheet, 'tools/build-data.mjs'), '--srd-only', join(src, 'data')], {
@@ -23,7 +23,15 @@ export async function publicSheet(work) {
   cpSync(join(sheet, 'src'), src, {
     recursive: true, filter: path => !excluded.has(path) && !path.includes('.test.'),
   });
+  // A Windows checkout may have CRLF while git archive uses LF. CSS module
+  // class names and the precache manifest depend on the raw file contents.
+  for (const name of readdirSync(stage, { recursive: true })) {
+    if (!/\.(css|svg)$/i.test(name)) continue;
+    const file = join(stage, name);
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('\r\n', '\n'));
+  }
   const config = sheetConfig();
+  config.define.__APP_BUILT_AT__ = JSON.stringify(builtAt);
   const outDir = join(work, 'public-sheet');
   config.resolve.alias['@sheet'] = normalizePath(src);
   for (const dep of ['zustand', '@tabler/icons-react']) {
