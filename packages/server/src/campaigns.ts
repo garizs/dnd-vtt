@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { buildTag } from '@vtt/shared/table/reconcile.ts';
 import { archiveLimit, exportCampaign, importCampaign } from './archive.ts';
 import { MapTiles } from './map-tiles.ts';
 import { loadCampaign, migrateHealth, type Campaign } from './locations.ts';
@@ -39,6 +40,10 @@ function readGame(game: Game) {
   if (!last && game.id !== home) throw Error('В базе нет сохранения.');
   const saved = last ? JSON.parse(String(last.snapshot)) : undefined;
   const campaign = loadCampaign(saved);
+  // Recompute cached comparison hints after a rules update, just as for ZIP imports.
+  for (const binding of Object.values(campaign.sheets ?? {})) {
+    if (binding.build !== undefined) binding.build = buildTag(binding.profile);
+  }
   for (const scene of campaign.scenes) {
     // Earlier saves kept all UVTT metadata in map_sources. An explicitly
     // empty wall list is already edited and must not be repopulated.

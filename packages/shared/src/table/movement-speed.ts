@@ -18,6 +18,12 @@ export const movementConditions = z.strictObject({
 });
 export type MovementConditions = z.infer<typeof movementConditions>;
 
+// PHB 2014 pp. 290–292. Grappled and restrained stop movement without
+// incapacitating the character. A failed move alone cannot end concentration.
+export function incapacitated(effects?: MovementConditions) {
+  return !!(effects?.paralyzed || effects?.petrified || effects?.stunned || effects?.unconscious);
+}
+
 const count = z.int().nonnegative();
 const cost = count.optional();
 const breakdown = z.strictObject({ walk: cost, fly: cost, swim: cost, climb: cost, burrow: cost });

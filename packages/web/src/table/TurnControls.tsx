@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { actionsOf, canStandUp, spentLimit, standCost, type ActionChange } from '@vtt/shared/table/actions.ts';
 import type { MovePlan } from '@vtt/shared/table/movement.ts';
-import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
+import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Modal.tsx';
@@ -34,6 +34,7 @@ export function TurnControls({ actor, view, plan, send, disabled, gm, error }: P
   }, [mine, view.paused]);
   const meter = <Meter {...{ actor, plan, view, send, disabled }} edit={gm && mine ? () => setEditing(true) : undefined} />;
   if (!view.initiative || !view.turn) return meter;
+  if (!gm && incapacitated(actor.movement?.conditions)) return <>{meter}<p role="status">{ru.incapacitated}</p></>;
   const state = actionsOf(actor);
   const initiativeRevision = view.initiative.revision;
   const speed = effectiveSpeed(actor);

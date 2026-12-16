@@ -61,6 +61,22 @@ it('matches an imported copy despite fresh character ID, shuffled records and di
   expect(shuffled).toEqual(before);
 });
 
+it('treats immobilizing effects as live state, including the first and last movement flag', () => {
+  const bound = structuredClone(previous);
+  bound.travel = { walk: previous.speed, conditions: { grappled: true, stunned: true } };
+  expect(sameBuild(bound, previous)).toBe(true);
+  expect(buildTag(bound)).toBe(buildTag(previous));
+  bound.travel.conditions = {};
+  expect(buildTag(bound)).toBe(buildTag(previous));
+  bound.travel.speeds = { swim: 40 };
+  expect(sameBuild(bound, previous)).toBe(false);
+  const expected = buildTag(bound);
+  bound.travel.conditions.paralyzed = true;
+  expect(buildTag(bound)).toBe(expected);
+  bound.travel.conditions.exhaustion = 1;
+  expect(buildTag(bound)).not.toBe(expected);
+});
+
 it('compares limits by level and distinguishes item IDs, spell sources, card semantics and derived stats', () => {
   function changed(edit: (profile: HeroProfile) => void) {
     const copy = structuredClone(previous);

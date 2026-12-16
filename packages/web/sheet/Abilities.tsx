@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { installTableActs, type TableActResult } from '@sheet/table/bridge';
 import { useStore } from '@sheet/state/store';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
+import { ru } from '../src/table/ru.ts';
 import { operationId } from './operation.ts';
 import { useSession } from './Session.tsx';
 
@@ -25,6 +27,7 @@ export function Abilities() {
     const me = view?.tokens.find(t => t.id === view.self);
     if (disabled || pending.current || !view?.sheet || !me?.slots) throw Error(error || msg('Дождитесь ответа стола.'));
     if (view.pendingMove?.id === me.id) throw Error(msg('Сначала завершите перемещение.'));
+    if (incapacitated(me.movement?.conditions)) throw Error(ru.incapacitated);
     const operation = operationId();
     pending.current = { operation, resolve, location: view.locationId, pool: view.sheet.turnActs?.pool?.left ?? 0 };
     send({

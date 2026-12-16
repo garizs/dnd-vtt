@@ -252,7 +252,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
       copy.color = hero.color;
       copy.reach = hero.reach;
       copy.health = hero.health;
-      if (!hero.health?.current || hero.defeated) delete copy.raging;
+      if (!hero.health?.current || hero.defeated || hero.movement?.conditions?.unconscious) delete copy.raging;
       copy.slots = hero.slots;
       copy.healthRevision = hero.healthRevision;
       copy.inspiration = hero.inspiration;

@@ -5,6 +5,7 @@ import { ECONOMY_RU, spellEconomy } from '@sheet/rules/acts';
 import { spellListKey } from '@sheet/rules/listedSpells';
 import type { TableSpellProps } from '@sheet/table/bridge';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import type { CastRequest } from '@vtt/shared/table/casting.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { ru } from '../src/table/ru.ts';
@@ -63,7 +64,8 @@ export function Spell(props: TableSpellProps) {
       slotRevision, request, targets: value.targets, area: value.area, label: result.spell.name,
     }, onAck);
   };
-  const unavailable = me.defeated ? msg('Герой повержен.') : view.pendingMove?.id === me.id ? ru.pending : null;
+  const unavailable = me.defeated ? msg('Герой повержен.') : incapacitated(me.movement?.conditions)
+    ? ru.incapacitated : view.pendingMove?.id === me.id ? ru.pending : null;
   return <Draft key={key} {...props} view={view} images={images} disabled={disabled}
     error={error} unavailable={unavailable} submit={submit} />;
 }

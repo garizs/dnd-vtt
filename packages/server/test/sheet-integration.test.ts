@@ -119,6 +119,66 @@ it('binds alternate speeds, applies exhaustion once and keeps the sheet of origi
   expect(effectiveSpeed(token(gm, id), 'fly')).toBe(27);
 });
 
+it('commits incapacitation with concentration loss and rolls both back on GM undo', async () => {
+  // PHB 2014 pp. 203, 290–292. Restrained alone does not incapacitate.
+  const { gm, tv, player, code } = await setup();
+  const id = ack(await player.send(join(code))).id!;
+  const build = player.view.sheet!.build;
+  const set = (conditions: Record<string, boolean>) => gm.send({
+    type: 'action', id, revision: token(gm, id).actions?.revision ?? 0,
+    initiativeRevision: gm.view.initiativeRevision!, change: { kind: 'conditions', conditions, fearSource: null },
+  });
+  ack(await player.send(cast(player)));
+  const focus = player.view.sheet!.concentration;
+  expect(focus).toBeTruthy();
+  ack(await set({ restrained: true, grappled: true }));
+  expect(player.view.sheet!.concentration).toEqual(focus);
+  const before = player.view.sheet!.revision;
+  const slots = structuredClone(token(player).slots);
+  for (const key of ['paralyzed', 'unconscious', 'petrified', 'stunned']) {
+    ack(await set({ [key]: true }));
+    expect(player.view.sheet!.concentration).toBeNull();
+    expect(player.view.sheet!.build).toBe(build);
+    expect(player.view.sheet!.revision).toBeGreaterThan(before);
+    expect(await player.send(cast(player))).toEqual(rejected('access'));
+    expect(token(player).slots).toEqual(slots);
+    ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+    expect(player.view.sheet!.concentration).toEqual(focus);
+    expect(token(player).movement?.conditions).toEqual({ restrained: true, grappled: true });
+    privateTraffic(tv, key, '"movement"', '"concentration"');
+  }
+});
+
+it('ends rage on unconsciousness, leaves its cost spent and keeps corrections private', async () => {
+  // PHB 2014 pp. 48, 290, 292. Stunned and unconscious both prevent
+  // actions, but only the latter directly ends Rage.
+  const { gm, player, code, tv } = await setup();
+  const claim = join(code);
+  const res = claim.profile.resources[0]!.id;
+  claim.profile.abilities.push({ key: 'rage', id: 'rage#0', economy: 'bonus', cost: { res, n: 1 },
+    grants: 0, addsAction: false, perTurn: null });
+  const id = ack(await player.send(claim)).id!;
+  ack(await gm.send({ type: 'turn', id }));
+  const ability = () => player.send({ ...cast(player), type: 'act',
+    request: { kind: 'abilities', cards: [{ id: 'rage#0' }] } });
+  const change = (conditions: Record<string, boolean>) => gm.send({ type: 'action', id,
+    revision: token(gm, id).actions!.revision, initiativeRevision: gm.view.initiative!.revision,
+    change: { kind: 'conditions', conditions, fearSource: null } });
+  ack(await change({ stunned: true }));
+  expect(await ability()).toEqual(rejected('access'));
+  expect(player.view.sheet!.resources[0]!.used).toBe(0);
+  ack(await change({}));
+  ack(await ability());
+  ack(await change({ stunned: true }));
+  expect(player.view.sheet!.raging).toBe(true);
+  ack(await change({ unconscious: true }));
+  expect(player.view.sheet!.raging).toBe(false);
+  ack(await change({}));
+  expect(player.view.sheet!.raging).toBe(false);
+  expect(player.view.sheet!.resources[0]!.used).toBe(1);
+  privateTraffic(tv, 'unconscious', 'stunned', '"raging"', res);
+});
+
 function cast(client: Client): Cast {
   const { self, locationId, sheet, initiative } = client.view;
   return {

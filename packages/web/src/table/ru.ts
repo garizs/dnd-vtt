@@ -1,5 +1,6 @@
 import { msg } from './i18n.ts';
 export const ru = {
+  incapacitated: msg('Герой недееспособен. Действия и реакции недоступны.'),
   object: msg('Предмет'), interact: msg('Взаимодействие с предметом без траты действия'),
   restoreInteract: msg('Вернуть взаимодействие с предметом'),
   readyAction: msg('Подготовка'), readyHint: msg('Объявите действие и условие мастеру. Исполнение потребует реакции.'),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { applyAction } from './actions.ts';
+import { incapacitated } from './movement-speed.ts';
 import { profileId, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { applySlots } from './slots.ts';
@@ -73,7 +74,7 @@ export function applySpell(
   profile: HeroProfile, token: Token, turn: string | null, request: CastRequest,
 ): 'access' | 'invalid' | 'range' | undefined {
   // PHB 2014 p. 48. Rage forbids spellcasting and concentration.
-  if (token.kind !== 'hero' || token.defeated || token.raging) return 'access';
+  if (token.kind !== 'hero' || token.defeated || token.raging || incapacitated(token.movement?.conditions)) return 'access';
   const spell = profile.spells.find(s =>
     s.id === request.spellId && s.classId === request.classId && s.resourceId === request.resourceId);
   if (!spell || (request.ritual ? !spell.ritual : spell.ritualOnly)) return 'access';

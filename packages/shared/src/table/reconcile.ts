@@ -28,8 +28,16 @@ function canonical(value: unknown): string {
 const rows = (items: unknown[]) => items.map(canonical).sort();
 
 function build(profile: HeroProfile): string {
-  const { characterId, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities, spells, ...stats } = profile;
+  const { characterId, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities, spells, travel, ...stats } = profile;
+  // Live immobilizing effects are owned by the table. A sheet with no special
+  // speed omits travel entirely once the last such effect ends. Retain the
+  // original representation for old, unaffected saves and their receipts.
+  const exhaustion = travel?.conditions?.exhaustion;
+  const speeds = travel?.speeds && Object.keys(travel.speeds).length ? travel.speeds : undefined;
   return canonical({
+    travel: travel && (speeds || exhaustion) ? {
+      walk: travel.walk, speeds, conditions: exhaustion ? { exhaustion } : undefined,
+    } : undefined,
     ...stats, hp: hp.max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
     resources: rows(resources.map(({ used, ...definition }) => definition)),
     attacks: rows(attacks), spells: rows(spells),

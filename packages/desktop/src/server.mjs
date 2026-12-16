@@ -8,6 +8,7 @@ import { createApp } from '@vtt/server';
 import { lanAddresses } from '@vtt/server/lan.ts';
 import { beforeUpdate, markStarted } from './backups.mjs';
 import { readHttps, serveHttps } from './https.mjs';
+import { defaultPort, startOnPort } from './ports.mjs';
 
 export async function openTable(db, port, address, secure) {
   const embedded = join(import.meta.dirname, 'www');
@@ -30,7 +31,7 @@ export async function openTable(db, port, address, secure) {
 
 export async function run(home, args) {
   const { values } = parseArgs({ args, options: {
-    port: { type: 'string', default: '8080' },
+    port: { type: 'string' },
     local: { type: 'boolean' },
     'no-browser': { type: 'boolean' },
     'self-test': { type: 'boolean' },
@@ -43,16 +44,20 @@ export async function run(home, args) {
   }
   const test = values['test-browser'];
   if (test && !process.connected) throw Error('Нужен локальный процесс проверки.');
-  const port = test ? 0 : Number(values.port);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Некорректный порт.');
+  const requested = test ? 0 : values.port === undefined ? undefined : Number(values.port);
+  if (requested !== undefined && (!Number.isInteger(requested) || requested < 0 || requested > 65535)) throw Error('Некорректный порт.');
   const lan = test || values.local ? undefined : lanAddresses()[0]?.ip;
   const secure = test || values.local ? undefined : readHttps(home);
   const db = test ? join(mkdtempSync(join(home, 'browser-')), 'test.sqlite') : join(home, 'rehearsal.sqlite');
   const saved = !test && await beforeUpdate(home);
-  const { app, origin, gm, launch, waiting } = await openTable(db, port, lan, secure);
+  const { app, origin, gm, launch, waiting } = await startOnPort(home, requested, secure?.port,
+    port => openTable(db, port, lan, secure));
   try {
     if (!test) markStarted(home);
     console.log('Стол запущен. Адрес сервера без прав мастера', origin);
+    if (requested === undefined && Number(new URL(origin).port) !== defaultPort) {
+      console.log('Стол использует резервный порт. Актуальный адрес для игроков указан в приглашении.');
+    }
     console.log('База партии', db);
     if (saved) console.log('Резервная копия перед обновлением', saved);
     console.log(secure ? 'Стол доступен по HTTPS. Приглашение в окне мастера.'

@@ -6,7 +6,7 @@ import { sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { figure } from '@vtt/shared/table/footprint.ts';
 import { immobilizingConditions as effects } from '@vtt/shared/table/reveal.ts';
 import {
-  canUseMode, effectiveSpeed, modeOf, movementMode, movementRate, movementSpeeds, speedsOf, spentByMode,
+  canUseMode, effectiveSpeed, incapacitated, modeOf, movementMode, movementRate, movementSpeeds, speedsOf, spentByMode,
   type MovementConditions, type MovementMode,
 } from '@vtt/shared/table/movement-speed.ts';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -110,6 +110,11 @@ function ConditionEditor({ actor, view, send, disabled, error, close }: Props & 
             onChange={event => update({ [key]: event.target.checked })} />{title}
         </label>)}
       </div>
+      {sheet && <small>{msg('Эти шесть состояний сохраняются в листе. Истощение ниже влияет только на движение за столом.')}</small>}
+      {sheet && incapacitated(conditions) && <small role="status">
+        {conditions.unconscious ? msg('Без сознания герой потеряет концентрацию и выйдет из ярости.') :
+          msg('Недееспособность прерывает концентрацию.')}
+      </small>}
       <div className="speed-limits">
         <label>{msg('Истощение')}
           <select data-testid="condition-exhaustion" value={conditions.exhaustion ?? 0} disabled={locked}

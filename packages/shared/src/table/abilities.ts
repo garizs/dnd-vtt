@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { applyAction, reviseActions } from './actions.ts';
+import { incapacitated } from './movement-speed.ts';
 import { spendSlot } from './casting.ts';
 import { profileId, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
@@ -117,7 +118,7 @@ function useCard(
 /** The caller verifies seat ownership and revisions. A hit can trigger
  * several cards. Spend all of them against one draft, or none at all. */
 export function applyAct(profile: HeroProfile, token: Token, turn: string | null, request: ActRequest): Denied | undefined {
-  if (token.kind !== 'hero' || token.defeated) return 'access';
+  if (token.kind !== 'hero' || token.defeated || incapacitated(token.movement?.conditions)) return 'access';
   if (request.kind === 'attack') return attack(profile, token, turn, request.attackId);
   if (!request.cards.length || new Set(request.cards.map(c => c.id)).size !== request.cards.length) return 'invalid';
 

@@ -67,6 +67,37 @@ const hp = (page: Page, value: number) => page.locator('.card').filter({ has: pa
   { name: 'Хиты', exact: true }) }).getByText(String(value), { exact: true }).waitFor();
 const tile = (page: Page) => page.getByTestId('table-map').locator('.tile-layer img[src^="blob:"]').first();
 
+// Feed pixels from the actual public TV viewport to the production QR reader.
+// This tests the invitation and video path, not a physical camera or autofocus.
+async function scanInvitation(tv: Page, page: Page) {
+  const image = await tv.locator('.invitation img').screenshot({ animations: 'disabled' });
+  const src = 'data:image/png;base64,' + image.toString('base64');
+  await page.evaluate(`(async () => {
+    const invitation = new Image();
+    invitation.src = ${JSON.stringify(src)};
+    await invitation.decode();
+    const frame = document.createElement('canvas');
+    frame.width = 640;
+    frame.height = 480;
+    const ctx = frame.getContext('2d');
+    ctx.fillStyle = '#202830';
+    ctx.fillRect(0, 0, 640, 480);
+    window.BarcodeDetector = undefined;
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+      getUserMedia: async ({audio}) => {
+        if (audio !== false) throw Error('Audio requested');
+        const stream = frame.captureStream(10);
+        window.cameraTrack = stream.getVideoTracks()[0];
+        ctx.drawImage(invitation, 150, 70, 340, 340);
+        return stream;
+      }
+    } });
+  })()`);
+  await page.getByTestId('sheet-scan').tap();
+  await page.getByTestId('sheet-address-hint').filter({ hasText: 'Сверьте адрес и код' }).waitFor();
+  assert(await page.evaluate('window.cameraTrack.readyState === "ended"'), 'Camera left running');
+}
+
 await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url }) => {
   const app = Fastify();
   await app.register(fastifyStatic, { root: WEB_DIST });
@@ -137,8 +168,10 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(page, 'Бой');
     await page.getByText('Подключиться к столу', { exact: true }).tap();
     await page.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
-    await page.getByTestId('sheet-address').fill(new URL(table).host);
-    await page.getByTestId('sheet-code').fill(code);
+    await scanInvitation(tv, page);
+    assert(await page.getByTestId('sheet-address').inputValue() === table, 'Wrong table in the TV invitation');
+    assert(await page.getByTestId('sheet-code').inputValue() === code, 'Wrong code in the TV invitation');
+    assert.equal(sockets.length, 0, 'Scanning should not join a table automatically');
     const denied = page.waitForEvent('websocket').then(socket => socket.waitForEvent('socketerror'));
     const join = page.getByTestId('sheet-join');
     await join.tap();
@@ -156,6 +189,8 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await capture(page, 'denied-360');
     assert.equal(control.count(), 0);
     assert.equal(sent.length, 0);
+    await page.getByTestId('sheet-address').fill(new URL(table).host);
+    await page.getByTestId('sheet-code').fill(code);
     await permission('granted');
     await join.tap();
     await page.getByTestId('lobby-waiting').waitFor();
@@ -254,6 +289,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(reopened, 'Бой');
     await hp(reopened, 14);
     await checkSave(reopened, 14);
+    const reconnect = performance.now();
     control.resume();
     await reopened.getByTestId('sheet-connected').waitFor();
     await tile(reopened).waitFor();
@@ -261,6 +297,9 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await reopened.getByTestId('table-map').getByText('25 / 30 фт').waitFor();
     await hp(reopened, 11);
     await checkSave(reopened, 11);
+    const restoredIn = Math.ceil(performance.now() - reconnect);
+    console.log('HTTPS PWA, после восстановления транспорта до карты и новых HP, мс', restoredIn);
+    assert(restoredIn <= 3_000, 'The reconnect budget was exceeded');
     for (const label of ['Действие ✓', 'Бонус ✓']) {
       assert(await reopened.locator('.session-turn').getByText(label, { exact: true }).isDisabled());
     }

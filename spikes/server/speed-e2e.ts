@@ -162,6 +162,33 @@ await rehearseTable('speed-e2e', async ({
   await budget(sheet, 15, 30);
   assert.deepEqual(token(mira).movement?.byMode, { walk: 5, swim: 10 });
   assert.deepEqual(observers(), start.map(n => n + 2), 'Mode and fear changes are private');
+  // PHB 2014 pp. 290–292. Confirmed status should persist in the same
+  // character without changing its build or touching another hero's state.
+  const block = sheet.getByTestId('sheet-incapacitated');
+  const current = async () => {
+    const state = JSON.parse(await sheet.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
+    return state.chars[state.currentId];
+  };
+  const original = await current();
+  const build = owner.latest().sheet!.build;
+  await open();
+  await gm.getByTestId('condition-paralyzed').check();
+  await save();
+  await block.waitFor();
+  assert((await current()).conditions.includes('paralyzed'));
+  assert(await sheet.getByTestId('sheet-interact').isDisabled());
+  assert.equal(await sheet.getByTestId('sheet-conflict').count(), 0);
+  assert.equal(owner.latest().sheet!.build, build);
+  await open();
+  await gm.getByTestId('condition-paralyzed').uncheck();
+  await save();
+  await block.waitFor({ state: 'hidden' });
+  const cleared = await current();
+  assert.equal(cleared.id, original.id);
+  assert.deepEqual(cleared.conditions, original.conditions);
+  assert.deepEqual(cleared.hp, original.hp);
+  assert.equal(await sheet.getByTestId('sheet-conflict').count(), 0);
+  assert.deepEqual(observers(), start.map(n => n + 2));
   for (const client of [display, guest, owner]) {
     for (const view of client.views) for (const actor of view.tokens) {
       if (actor.id === view.self) continue;

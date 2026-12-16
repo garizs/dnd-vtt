@@ -9,7 +9,8 @@ import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { lastReceipt, localBuild, rememberReceipt } from './checkpoint.ts';
 import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
-import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
+import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
+import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
 import { colors, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
 import { ru } from '../src/table/ru.ts';
@@ -160,7 +161,10 @@ function Join({ c, sheet }: TableCombatProps) {
 
 function resourceSummary(c: Character) {
   const used = c.slotsUsed.reduce((n, count) => n + count, c.pactUsed);
-  return msg`HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`;
+  const details = immobilizingConditions.filter(([key]) => c.conditions.includes(key)).map(([, label]) => label);
+  return [msg`HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`,
+    c.inspiration && msg('Вдохновение'), c.conditions.includes('prone') && msg('Лёжа'), ...details,
+    c.concentration && msg('Концентрация'), c.toggles.rage && msg('Ярость')].filter(Boolean).join(' · ');
 }
 
 function Combat(props: TableCombatProps) {
@@ -184,6 +188,7 @@ function Combat(props: TableCombatProps) {
       <button onClick={() => setConfirm(false)}>{msg('Отмена')}</button>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
     {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
       <b>{msg('Лист изменился вне стола')}</b>
       <p>{msg('За столом · ')}{resourceSummary(conflict.table)}<br />{msg('В листе · ')}{resourceSummary(props.c)}</p>
@@ -212,9 +217,10 @@ function Combat(props: TableCombatProps) {
 }
 
 function Turn({ sheet, c }: TableCombatProps) {
-  const { view, disabled, send } = useSession();
+  const { view, disabled: busy, send } = useSession();
   const token = view?.tokens.find(t => t.id === view.self);
   if (!view?.initiative || !token) return null;
+  const disabled = busy || incapacitated(token.movement?.conditions);
   const actions = actionsOf(token);
   const mine = view.turn === token.id;
   const extra = c.turn?.extraActions ?? 0;
@@ -392,6 +398,7 @@ function changeResource(before: Character, after: Character, view: View, send: S
   const diff = (Object.keys({ ...before, ...after }) as (keyof Character)[]).filter(k => !same(before[k], after[k]));
   if (!diff.length) return;
   const only = (...keys: (keyof Character)[]) => diff.every(k => keys.includes(k));
+  if (diff.includes('conditions')) throw Error(msg('За столом состояния отмечает мастер. Для положения лёжа используйте кнопки хода.'));
   if (only('inspiration')) {
     if (after.inspiration || !token.inspiration) throw Error(ru.inspirationGM);
     return send({ type: 'inspiration', id, active: false, revision: token.inspirationRevision ?? 0 });

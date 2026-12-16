@@ -6,6 +6,7 @@ import {
   advanceInitiative, editInitiative, startInitiative,
 } from '@vtt/shared/table/initiative.ts';
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
+import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { addRoll, visibleRolls } from './dice.ts';
 import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
@@ -150,6 +151,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         profile.concentration = null;
       } else delete profile.deathSaves;
       delete profile.inspiration; // The token owns live inspiration, including after a sheet update.
+      if (incapacitated(profile.travel?.conditions)) profile.concentration = null;
       draft.sheets[id] = { profile, revision: 0, build: buildTag(profile) };
     }
     next.tokens.push({
@@ -747,6 +749,17 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             }
             const reason = applyAction(token, next.turn, seat.role === 'gm', cmd.change);
             if (reason) return reject(reason);
+            // PHB 2014 pp. 48, 203, 290–292. Persist the condition and its
+            // consequences together, so a reconnect sees only the final state.
+            if (cmd.change.kind === 'conditions') {
+              const binding = draft.sheets?.[token.id];
+              const effects = cmd.change.conditions;
+              if (binding && incapacitated(effects) && binding.profile.concentration) {
+                binding.profile.concentration = null;
+                binding.revision++;
+              }
+              if (effects.unconscious) delete token.raging;
+            }
             break;
           }
           case 'slots': {

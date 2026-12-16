@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  canUseMode, correctMovement, effectiveSpeed, movementConditions, movementMode, movementSpeeds, resetMovement,
+  canUseMode, correctMovement, effectiveSpeed, incapacitated, movementConditions, movementMode, movementSpeeds, resetMovement,
   spendMovement, type MovementMode,
 } from './movement-speed.ts';
 import type { Token } from './protocol.ts';
@@ -73,6 +73,9 @@ export function applyAction(
   token: Token, turn: string | null, gm: boolean, change: ActionChange,
 ): 'access' | 'range' | undefined {
   if (change.kind !== 'conditions' && (token.defeated || (!turn && change.kind !== 'mode'))) return 'access';
+  // Selecting a mode or trying to stand uses the normal movement checks.
+  // Standing at zero speed reports the same movement error for every cause.
+  if (!gm && change.kind !== 'mode' && change.kind !== 'stand' && incapacitated(token.movement?.conditions)) return 'access';
   const mine = token.id === turn;
   const state = { ...actionsOf(token) };
   const movement = token.movement!;
