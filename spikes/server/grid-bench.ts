@@ -6,8 +6,8 @@
  * Success = cell size within 1 % and phase within 1.5 px. Also measures false positives on maps
  * without a grid (confidence ≥ 0.25).
  */
-import { CONFIDENCE_MIN, detectGrid, downscaleGray } from '../src/grid/detect.ts';
-import { synthMap, type SynthOptions } from '../src/grid/synth.ts';
+import { CONFIDENCE_MIN, detectGrid, downscaleGray } from '@vtt/shared/grid/detect.ts';
+import { synthMap, type SynthOptions } from '@vtt/shared/grid/synth.ts';
 
 const alphas = [0.08, 0.12, 0.2, 0.35, 0.6];
 const textures = [0.2, 0.45, 0.8];

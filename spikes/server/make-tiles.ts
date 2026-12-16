@@ -9,8 +9,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import sharp from 'sharp';
-import { buildLevels, type PyramidInfo } from '../src/tiles/pyramid.ts';
-import { mulberry32 } from '../src/grid/synth.ts';
+import { buildLevels, type PyramidInfo } from '@vtt/shared/tiles/pyramid.ts';
+import { mulberry32 } from '@vtt/shared/grid/synth.ts';
 import { args, ensureDir, TILES_DIR } from './paths.ts';
 
 const TILE = 1024;

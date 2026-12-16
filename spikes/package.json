@@ -3,20 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Stage 0 spikes: HTTPS in LAN, casting /display to the TV, tiled maps on phones, grid detection. Not product code.",
+  "description": "Isolated experiments, device diagnostics and browser tests of the production table.",
   "scripts": {
-    "build": "vite build && node vite.sheet.config.ts --if-present",
-    "sheet:build": "node vite.sheet.config.ts --check && tsc -p tsconfig.sheet.json && vite build --config vite.sheet.config.ts",
-    "lab": "pnpm run build && node server/main.ts",
+    "build": "vite build",
+    "lab": "pnpm run lab:build && node server/main.ts",
     "serve": "node server/main.ts",
-    "test:table": "pnpm run build && node server/table-e2e.ts",
-    "test:sheet": "pnpm run build && node server/sheet-e2e.ts && node server/abilities-e2e.ts && node server/initiative-call-e2e.ts && node server/table-address-e2e.ts",
-    "test:gm": "pnpm run build && node server/campaigns-e2e.ts && node server/groups-e2e.ts && node server/marks-e2e.ts && node server/library-e2e.ts && node server/map-tools-e2e.ts && node server/terrain-e2e.ts && node server/waypoints-e2e.ts && node server/bestiary-e2e.ts",
+    "test:table": "pnpm run lab:build && node server/table-e2e.ts",
+    "test:sheet": "pnpm run lab:build && node server/sheet-e2e.ts && node server/abilities-e2e.ts && node server/initiative-call-e2e.ts && node server/table-address-e2e.ts",
+    "test:gm": "pnpm run lab:build && node server/campaigns-e2e.ts && node server/groups-e2e.ts && node server/marks-e2e.ts && node server/library-e2e.ts && node server/map-tools-e2e.ts && node server/terrain-e2e.ts && node server/waypoints-e2e.ts && node server/bestiary-e2e.ts && node server/reveal-e2e.ts && node server/figures-e2e.ts",
     "cert": "node server/cert.ts",
     "tiles": "node server/make-tiles.ts",
     "grid": "node server/grid-cli.ts",
     "summary": "node server/summary.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "lab:build": "pnpm --filter @vtt/web build && pnpm run build"
   },
   "dependencies": {
     "@fastify/static": "11.0.0",
@@ -32,7 +32,9 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "0.35.6",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@vtt/server": "workspace:*",
+    "@vtt/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/qrcode": "1.5.6",
@@ -40,6 +42,7 @@
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
     "playwright": "1.66.0",
-    "vite": "8.4.1"
+    "vite": "8.4.1",
+    "@vtt/web": "workspace:*"
   }
 }

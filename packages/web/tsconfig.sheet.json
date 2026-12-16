@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false,
+    "paths": {
+      "@sheet/*": [
+        "../../../dnd-sheet/src/*"
+      ]
+    }
+  },
+  "include": [
+    "sheet"
+  ]
+}

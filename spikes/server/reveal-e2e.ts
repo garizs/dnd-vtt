@@ -1,9 +1,9 @@
-/** Four Chromium clients. All creature fields and the portrait are synthetic. */
+/** Four Chromium clients and a second GM window. All creature data is synthetic. */
 import { strict as assert } from 'node:assert';
 import { setTimeout as pause } from 'node:timers/promises';
 import sharp from 'sharp';
-import { cols, rows, type Token } from '../src/table/protocol.ts';
-import type { Enemy } from '../src/table/reveal.ts';
+import { cols, rows, type Token } from '@vtt/shared/table/protocol.ts';
+import type { Enemy } from '@vtt/shared/table/reveal.ts';
 import { tapCell } from './actions-e2e.ts';
 import { rehearseTable } from './party-fixture.ts';
 
@@ -125,6 +125,22 @@ await rehearseTable('reveal-e2e', async ({
   }
   await row.getByTitle('Показать', { exact: true }).click();
   await check(shown);
+  // A second GM window already has the private JPEG. It must use the public
+  // preview, including while the first window changes disclosure settings.
+  const login = master.sent.find(c => c.type === 'login');
+  assert(login);
+  const reviewer = await gm.context().browser()!.newPage({ viewport: { width: 1366, height: 768 } });
+  reviewer.setDefaultTimeout(8000);
+  await reviewer.goto(new URL('/gm#' + login.key, gm.url()).href);
+  await reviewer.locator('.list .row[data-token-id="' + id + '"] .person').click();
+  await reviewer.getByTestId('presentation-open').click();
+  const show = reviewer.getByTestId('presentation-editor');
+  const preview = show.getByTestId('presentation-preview-image');
+  const submit = show.getByTestId('presentation-submit');
+  await show.waitFor();
+  assert.equal(await preview.count(), 0);
+  assert(await submit.isDisabled());
+  assert.equal(await show.getByText(name, { exact: true }).count(), 0);
   for (const page of pages) {
     await page.getByTitle('??? · H4').waitFor();
     assert.equal(await token(page).locator('img').count(), 0);
@@ -170,6 +186,9 @@ await rehearseTable('reveal-e2e', async ({
 
   shown.portrait = portrait;
   await reveal('portrait');
+  await show.getByTestId('presentation-portraits').getByRole('button', { name: '???', exact: true }).click();
+  await preview.waitFor();
+  assert(await submit.isEnabled());
   for (const client of audience) {
     assert.equal(client.received.filter(f => f.type === 'image' && f.hash === portrait).length, 1);
   }
@@ -209,6 +228,11 @@ await rehearseTable('reveal-e2e', async ({
   await reveal('name', false);
   shown.portrait = null;
   await reveal('portrait', false);
+  await show.getByText(/портрет больше недоступен/).waitFor();
+  assert.equal(await preview.count(), 0);
+  assert(await submit.isDisabled());
+  await reviewer.keyboard.press('Escape');
+  await show.waitFor({ state: 'detached' });
   for (const page of pages) {
     await page.getByTitle('??? · H4').waitFor();
     await token(page).locator('img').waitFor({ state: 'detached' });
@@ -243,5 +267,23 @@ await rehearseTable('reveal-e2e', async ({
   assert.equal(privateMob.portrait, portrait);
   assert.deepEqual(privateMob.dossier, { ...texts, defenses: 'Туманный барьер' });
   for (const client of audience) assert(!JSON.stringify(client.received).includes('Туманный барьер'));
+
+  // A file remains a valid, deliberate handout. A caption edit in another
+  // window must not silently turn the old handout back into a fresh upload.
+  const letter = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#d9be99' } }).png().toBuffer();
+  await gm.getByTestId('presentation-open').click();
+  await gm.getByTestId('presentation-file').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: letter });
+  await gm.getByTestId('presentation-submit').click();
+  await tv.getByTestId('presentation-image').waitFor();
+  await reviewer.getByTestId('presentation-status').waitFor();
+  await reviewer.getByTestId('presentation-open').click();
+  await preview.waitFor();
+  await show.getByTestId('presentation-caption').fill('Письмо');
+  assert(await submit.isEnabled());
+  await gm.getByTestId('presentation-clear').click();
+  await show.getByText(/Показ на ТВ изменился/).waitFor();
+  assert.equal(await preview.count(), 0);
+  assert(await submit.isDisabled());
+  await reviewer.close();
 });
 console.log('Выборочное раскрытие, закрытие и скрытие проверены у ГМ, на телефоне, в листе и на ТВ.');

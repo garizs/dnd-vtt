@@ -13,8 +13,8 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import QRCode from 'qrcode';
 import type { WebSocket } from 'ws';
-import { lanAddresses } from './lan.ts';
-import { registerTable } from './table.ts';
+import { lanAddresses } from '@vtt/server/lan.ts';
+import { registerTable } from '@vtt/server/table.ts';
 import { args, DATA, CERT_DIR, ensureDir, REPORTS_DIR, TILES_DIR, WEB_DIST } from './paths.ts';
 
 const a = args();

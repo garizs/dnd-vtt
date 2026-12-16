@@ -8,8 +8,8 @@ import { chromium, devices, type Page } from 'playwright';
 import QRCode from 'qrcode';
 import sharp from 'sharp';
 import { WEB_DIST, DATA, ensureDir, args } from './paths.ts';
-import { lanAddresses } from './lan.ts';
-import { registerTable } from './table.ts';
+import { lanAddresses } from '@vtt/server/lan.ts';
+import { registerTable } from '@vtt/server/table.ts';
 import { checkSpent, rehearseActions, rehearseSecondRound, tapCell } from './actions-e2e.ts';
 import { rehearseAreas } from './areas-e2e.ts';
 import { rehearseFog } from './fog-e2e.ts';
@@ -48,6 +48,32 @@ async function screen(width: number, height: number, mobile = false) {
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
+}
+
+// Keep the token inside the browser. Simulate the old localStorage-only app
+// on the first reload, then check migration and eventual revocation.
+async function storedSeat(page: Page, state: 'legacy' | 'saved' | 'revoked') {
+  await page.waitForFunction(() => localStorage.getItem('rehearsal.play') === null);
+  const ok = await page.evaluate(`new Promise((resolve, reject) => {
+    const request = indexedDB.open('dnd-vtt-player');
+    request.onerror = request.onupgradeneeded = () => reject(Error('Missing player database'));
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('seats', 'readwrite');
+      db.close();
+      const seats = tx.objectStore('seats');
+      const item = seats.get('rehearsal.play');
+      item.onsuccess = () => {
+        if (${state === 'legacy'} && item.result) {
+          localStorage.setItem('rehearsal.play', item.result);
+          seats.delete('rehearsal.play');
+        }
+      };
+      tx.onabort = () => reject(Error('Seat transaction aborted'));
+      tx.oncomplete = () => resolve(${state === 'revoked'} ? item.result === undefined : item.result?.length === 48);
+    };
+  })`);
+  assert(ok, 'Unexpected player storage state: ' + state);
 }
 
 try {
@@ -92,8 +118,10 @@ try {
   await tapCell(phone, 3, 4);
   await phone.getByText('Переместить · D5').tap();
   await tv.getByTitle('Астрид · D5').waitFor();
+  await storedSeat(phone, 'legacy');
   await phone.reload();
   await phone.getByTitle('Астрид · D5').waitFor();
+  await storedSeat(phone, 'saved');
   await capture(phone, 'phone-free');
   await other.getByTitle('Облик героя').tap();
   await other.getByLabel('Имя').fill('Гром');
@@ -178,7 +206,7 @@ try {
   await capture(gm, 'transfer');
   await gm.getByRole('button', { name: 'Передать героя', exact: true }).click();
   await previous.getByText('Место больше недоступно.', { exact: false }).waitFor();
-  assert.equal(await previous.evaluate(() => localStorage.getItem('rehearsal.play')), '');
+  await storedSeat(previous, 'revoked');
   await phone.getByTestId('intermission').waitFor();
   await phone.reload();
   await phone.getByTestId('intermission').waitFor();

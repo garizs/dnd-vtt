@@ -1,0 +1,92 @@
+dialog:has(> .lobby) { width: min(630px, calc(100vw - 28px)); }
+dialog > .lobby ~ .invitation { padding-block: .5em; }
+.lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 9px;
+  max-height: 57dvh;
+  overflow: auto;
+  padding: 4px 10px 6px 4px;
+  margin: 0 -4px 12px;
+}
+.lobby h3, .lobby-mode, .lobby-identity, .lobby-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lobby h3, .lobby-mode { justify-content: space-between; flex-wrap: wrap; }
+.lobby h3 { margin-top: 8px; font-size: 19px; }
+.lobby h3 small { font: 500 13px system-ui; }
+.lobby small { font-size: 13px; }
+.lobby svg { width: 16px; height: 16px; }
+.lobby button { min-height: 36px; font-size: 13px; padding: 6px 9px; gap: 6px; }
+.lobby-mode button, .applicant .lobby-actions button:first-child { color: var(--gold); background: #312f23; border-color: #756340; }
+.lobby-mode button:hover, .applicant .lobby-actions button:first-child:hover { background: #463d28; }
+.lobby-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px solid var(--edge);
+  padding-top: 9px;
+}
+.lobby-row.applicant { background: #10201d; border: 1px solid #345448; border-radius: 10px; padding: 10px; }
+.lobby-identity > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  font-size: 18px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.lobby-identity img { width: 100%; height: 100%; object-fit: cover; }
+.lobby-identity > div { min-width: 0; overflow-wrap: anywhere; }
+.lobby-identity small { display: block; font-size: 12px; }
+.lobby-identity small svg { vertical-align: middle; margin-right: 4px; }
+.lobby-destination, .lobby-notice { grid-column: 1 / -1; color: var(--gold); font-size: 13px; overflow-wrap: anywhere; }
+.lobby-actions { grid-column: 2; grid-row: 1; gap: 4px; flex-wrap: wrap; }
+.lobby-confirm {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-column: 1 / -1;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 9px;
+}
+.lobby-confirm > small, .lobby-confirm > label { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; color: #f4efdf; }
+.lobby-confirm select {
+  font: 14px system-ui;
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid #3d4a4b;
+  border-radius: 8px;
+  background: #222e2f;
+  color: #fff;
+}
+@media (min-width: 930px) {
+  dialog[open]:has(> .lobby .lobby-row):has(> .invitation) {
+    width: min(960px, calc(100vw - 40px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 285px;
+    column-gap: 24px;
+    align-items: center;
+  }
+  dialog:has(> .lobby) > header { grid-column: 1 / -1; }
+  dialog:has(> .invitation) > .lobby:has(.lobby-row) {
+    grid-row: 2 / span 5;
+    align-self: stretch;
+    margin-bottom: 0;
+    border-right: 1px solid var(--edge);
+    padding-right: 20px;
+    max-height: min(73dvh, 620px);
+  }
+}
+@media (max-width: 620px) {
+  .lobby-row { grid-template-columns: minmax(0, 1fr); }
+  .lobby-actions { grid-column: 1; grid-row: auto; }
+}

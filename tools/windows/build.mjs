@@ -3,14 +3,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import unpack from '../../packages/desktop/src/runtime.cjs';
 import { publicSheet } from './sheet.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64' || !process.versions.node.startsWith('26.')) {
   throw Error('Для сборки требуется Node.js 26 x64 на Windows.');
 }
 const tools = import.meta.dirname;
-const spikes = resolve(tools, '../../spikes');
-const sheet = resolve(spikes, '../../dnd-sheet');
+const packages = resolve(tools, '../../packages');
+const desktop = join(packages, 'desktop/src');
+const sheet = resolve(packages, '../../dnd-sheet');
 const output = resolve(tools, '../../../work/windows');
 mkdirSync(output, { recursive: true });
 const work = mkdtempSync(join(output, 'build-'));
@@ -60,8 +62,8 @@ function dependency(name, parent, sub = '', browser = false) {
   for (const dep of Object.keys(pkg.dependencies ?? {})) dependency(dep, path, dest, browser);
 }
 
-for (const pkg of ['fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, spikes);
-for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode', 'jsqr']) dependency(pkg, spikes, '', true);
+for (const pkg of ['fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, join(packages, 'server'));
+for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode', 'jsqr']) dependency(pkg, join(packages, 'web'), '', true);
 for (const pkg of ['@tabler/icons-react', 'zustand', 'workbox-window', 'workbox-precaching', 'workbox-routing']) {
   dependency(pkg, sheet, '', true);
 }
@@ -73,35 +75,60 @@ files.set('www/NOTICE.txt', Buffer.from([
   read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
 ].join('\n\n')));
 
-// Only the server's transitive source imports, never main.ts, .data or a working copy.
-function server(file) {
-  const name = relative(spikes, file).split(sep).join('/');
-  if (files.has(name)) return;
-  if (!/^(server|src)\/[\w/-]+\.ts$/.test(name)) throw Error('Неожиданный импорт ' + name);
-  add(name, file);
-  for (const [, ref] of read(file).matchAll(/\bfrom\s*['"](\.[^'"]+\.ts)['"]/g)) {
-    server(resolve(dirname(file), ref));
-  }
+// Ship the import graph, never the workspace, diagnostics or a developer's data.
+// Plain .ts files must live outside node_modules for the embedded Node runtime.
+function runtimeName(file) {
+  const path = relative(packages, file).split(sep).join('/');
+  const match = /^(desktop|server|shared)\/src\/([\w/-]+\.(?:ts|mjs))$/.exec(path);
+  if (!match || match[2] === 'main.ts') throw Error('Неожиданный импорт ' + path);
+  return match[1] === 'desktop' ? match[2] : match[1] + '/' + match[2];
 }
-for (const name of ['table', 'lan']) server(join(spikes, 'server', name + '.ts'));
-server(join(spikes, 'src/table/address.ts'));
-for (const file of ['server.mjs', 'verify.mjs', 'backups.mjs', 'https.mjs']) add(file, join(tools, file));
+
+const seen = new Set();
+function collect(file) {
+  const name = runtimeName(file);
+  if (seen.has(name)) return name;
+  seen.add(name);
+  const source = read(file).replace(/(\bfrom\s*['"]|\bimport\(['"])(@vtt\/[\w/.-]+|\.[^'"\n]+\.(?:mjs|ts))(['"])/g,
+    (_, start, ref, end) => {
+      const target = ref.startsWith('@vtt/') ? workspaceFile(ref) : resolve(dirname(file), ref);
+      const to = collect(target);
+      const href = relative(dirname(name), to).split(sep).join('/');
+      return start + (href.startsWith('.') ? href : './' + href) + end;
+    });
+  files.set(name, Buffer.from(source));
+  return name;
+}
+function workspaceFile(ref) {
+  const [, pkg, ...rest] = ref.split('/');
+  if (pkg !== 'server' && pkg !== 'shared') throw Error('Неожиданный пакет ' + ref);
+  return join(packages, pkg, 'src', rest.join('/') || (pkg === 'server' ? 'app.ts' : 'index.ts'));
+}
+collect(join(desktop, 'server.mjs'));
 files.set('package.json', Buffer.from('{"type":"module","private":true}'));
 
-const dist = join(spikes, 'dist-web');
+const dist = join(packages, 'web/dist');
 const html = read(join(dist, 'table.html'));
-add('www/table.html', join(dist, 'table.html'));
-add('www/icon-192.png', join(dist, 'icon-192.png'));
-for (const [, url] of html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)) add('www' + url, join(dist, url));
-if (!html.includes('/assets/table-')) throw Error('Сначала соберите страницы стола.');
+for (const name of ['table.html', 'icon-192.png', 'icon-512.png']) add('www/' + name, join(dist, name));
+// The grid detector is loaded by new Worker(), not by a script in table.html.
+for (const file of readdirSync(join(dist, 'assets'))) {
+  if (!/^[\w.-]+\.(?:js|css|woff2?)$/.test(file)) throw Error('Неожиданный ресурс ' + file);
+  add('www/assets/' + file, join(dist, 'assets', file));
+}
+const entry = html.match(/src="(\/assets\/table-[\w-]+\.js)"/)?.[1];
+const worker = entry && files.get('www' + entry)?.toString().match(/\/assets\/grid-worker-[\w-]+\.js/)?.[0];
+if (!worker || !files.has('www' + worker)) throw Error('Нужна свежая сборка стола с анализатором сетки.');
 const built = await publicSheet(work);
 walk(built, file => add(join('www/sheet', relative(built, file)), file));
 
 const bundle = join(work, 'runtime.gz');
 writeFileSync(bundle, gzipSync(JSON.stringify([...files].map(([file, bytes]) => [file, bytes.toString('base64')]))));
 const config = join(work, 'sea.json');
+const main = join(work, 'launcher.cjs');
+const launcher = read(join(desktop, 'launcher.cjs'));
+writeFileSync(main, launcher.replace("require('./runtime.cjs')", () => unpack.toString()));
 writeFileSync(config, JSON.stringify({
-  main: join(tools, 'launcher.cjs'), output: exe, disableExperimentalSEAWarning: true,
+  main, output: exe, disableExperimentalSEAWarning: true,
   assets: { runtime: bundle },
 }));
 execFileSync(process.execPath, ['--build-sea=' + config], { cwd: work, stdio: 'inherit', windowsHide: true });

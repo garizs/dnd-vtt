@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
-import type { LibrarySummary } from '../src/table/library.ts';
-import { cols, coord, rows } from '../src/table/protocol.ts';
+import type { LibrarySummary } from '@vtt/shared/table/library.ts';
+import { cols, coord, rows } from '@vtt/shared/table/protocol.ts';
 import { rehearseTable } from './party-fixture.ts';
 
 // The custom creature, note, attack and dice modifiers are synthetic test data.

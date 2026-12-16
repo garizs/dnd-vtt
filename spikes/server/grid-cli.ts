@@ -9,8 +9,8 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import sharp from 'sharp';
-import { ANALYSIS_MAX_SIDE, detectGrid, rgbaToGray } from '../src/grid/detect.ts';
-import { hintFromFilename } from '../src/grid/filename.ts';
+import { ANALYSIS_MAX_SIDE, detectGrid, rgbaToGray } from '@vtt/shared/grid/detect.ts';
+import { hintFromFilename } from '@vtt/shared/grid/filename.ts';
 import { args, DATA, ensureDir } from './paths.ts';
 
 const a = args();

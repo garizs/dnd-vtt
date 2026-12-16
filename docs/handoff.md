@@ -1,6 +1,6 @@
 # Продолжение работы на Windows
 
-**Состояние на 16 декабря 2026 года.** Два локальных репозитория рядом. [dnd-vtt](https://github.com/garizs/dnd-vtt) на ветке `development/windows-mvp`, [dnd-sheet](https://github.com/garizs/dnd-sheet) на `development/table-bridge`, совместимая версия `9a15011`. Мастер запускает стол на ПК, игрок по желанию подключается из «Боя». Сеть нужна только между участниками. Сборка локальная, на GitHub её нет. Перед работой сверяй обе ветки и [живой план](gm-core.md).
+**Состояние на 16 декабря 2026 года.** Два локальных репозитория рядом. [dnd-vtt](https://github.com/garizs/dnd-vtt) на ветке `development/windows-mvp`, [dnd-sheet](https://github.com/garizs/dnd-sheet) на `development/table-bridge`, совместимая версия `043ec7f`. Мастер запускает стол на ПК, игрок по желанию подключается из «Боя». Сеть нужна только между участниками. Сборка локальная, на GitHub её нет. Перед работой сверяй обе ветки и [живой план](gm-core.md).
 
 ## Как начать на другом ПК
 
@@ -28,7 +28,7 @@ pnpm lab
 
 Открой личную ссылку ГМа из терминала. После перезапуска сервера ссылка меняется. Кнопка «Экран стола» открывает игровое окно `/display`. Адрес `/display.html` предназначен для замеров. Без локального сертификата стенд запускается по HTTP на порту 8080 в доверенной сети. Для первой репетиции DuckDNS и сертификат не нужны. Подробности в [инструкции стола](stage0/rehearsal.md).
 
-Стенд хранит первую кампанию, каталог и личную библиотеку в `.data/rehearsal.sqlite`, последующие игры в `.data/rehearsal.sqlite.<id>.sqlite`. У портативного приложения свой каталог `%LOCALAPPDATA%\DndVtt`. Для переноса используй проверенный ZIP или копию всех баз после остановки приложения. Не добавляй их в Git.
+Запуск продукта через `pnpm start` по умолчанию доступен на этом ПК и хранит первую кампанию в `.data/product.sqlite`. Стенд хранит первую кампанию, каталог и личную библиотеку в `.data/rehearsal.sqlite`, последующие игры в `.data/rehearsal.sqlite.<id>.sqlite`. У портативного приложения свой каталог `%LOCALAPPDATA%\DndVtt`. Для переноса используй проверенный ZIP или копию всех баз после остановки приложения. Не добавляй их в Git.
 
 ## Как устроена игра
 
@@ -45,19 +45,21 @@ pnpm lab
 
 В [плане](gm-core.md) 43 сценария первого вечера и 19 дополнительных сценариев MVP доступны на стенде. Б03 и Б17 проверены в браузерах, Х06 и Х08 частично. После 5a4e9f2 исправили запуск EXE и основной вход из отдельной PWA, добавили бестиарий, раскрытие и размеры фигур. [Результаты и границы проверок](stage0-report.md#лист-без-интернета-и-запуск-мастера).
 
-Дальше сверь построчно MVP в разделах 5–8, 12 и 15 [ТЗ](spec.md) с кодом, в том числе зал ожидания, экран хода, кольца состояний, предзагрузку, демонстрацию на ТВ и сценарии восстановления. Счётчик стенда этих требований не заменяет. Вынеси проверенные модули из `spikes` в `packages`, сохраняя запуск из одного файла, тесты обеих версий листа и совместимость сохранений. После правок клиента обновляй модуль через `node tools/sheet/export.mjs` и проверяй `--check`. Публиковать сборки и изменения без разрешения нельзя.
+Игровой код перенесён из стенда в `packages/`. [Проверки продукта](product-checks.md) дополняют [матрицу правил](mvp-gameplay.md) и [матрицу интерфейсов](mvp-session.md) по срезу до переноса. Ближайшие задачи — режимы движения, состояния и испуг, предзагрузка, ручные броски из листа и ТВ. Затем пробелы §12–13 и контрольные сценарии §15 [ТЗ](spec.md). После изменения клиента обновляй соседний лист через `node tools/sheet/export.mjs`, проверяй с `--check`. Без разрешения не публикуй сборки и изменения.
 
 | Задача | Файлы |
 |---|---|
-| Команды, валидация, типы состояния | [protocol.ts](../spikes/src/table/protocol.ts) |
-| Права, проекции для каждой роли, WebSocket, журнал SQLite | [table.ts](../spikes/server/table.ts) |
-| Подтверждение перемещения и решения мастера | [opportunities.ts](../spikes/server/opportunities.ts), [Opportunities.tsx](../spikes/web/table/Opportunities.tsx) |
-| Редактор стен, проекции под туманом, переходы между клетками | [Terrain.tsx](../spikes/web/table/Terrain.tsx), [terrain.ts](../spikes/server/terrain.ts), [barriers.ts](../spikes/src/table/barriers.ts) |
-| Отрисовка карты и выбор точки | [Board.tsx](../spikes/web/table/Board.tsx) |
-| Смена локаций, синхронизация героев, сброс движения, восстановление старых сохранений | [locations.ts](../spikes/server/locations.ts) |
-| Логика хода, действий, движения и здоровья | [initiative.ts](../spikes/src/table/initiative.ts), [actions.ts](../spikes/src/table/actions.ts), [movement.ts](../spikes/src/table/movement.ts), [health.ts](../spikes/src/table/health.ts) |
-| Интерфейс мастера, игрока и общего экрана | [App.tsx](../spikes/web/table/App.tsx), [Initiative.tsx](../spikes/web/table/Initiative.tsx), [TurnControls.tsx](../spikes/web/table/TurnControls.tsx), [Movement.tsx](../spikes/web/table/Movement.tsx) |
-| Проверки | [тесты правил и трафика](../spikes/src/table/), [фикстуры WebSocket](../spikes/server/table-fixture.ts), [браузерная репетиция](../spikes/server/table-e2e.ts) |
+| Запуск и упаковка | [Сервер](../packages/server/src/app.ts), [Windows](../packages/desktop/src/server.mjs), [сборщик](../tools/windows/build.mjs) |
+| Допуск и восстановление | [Серверный зал](../packages/server/src/lobby.ts), [заявки](../packages/web/src/table/Lobby.tsx), [телефон](../packages/web/src/table/player-seat.ts) |
+| Команды, валидация, типы состояния | [protocol.ts](../packages/shared/src/table/protocol.ts) |
+| Права, проекции для каждой роли, WebSocket, журнал SQLite | [table.ts](../packages/server/src/table.ts) |
+| Подтверждение перемещения и решения мастера | [opportunities.ts](../packages/server/src/opportunities.ts), [Opportunities.tsx](../packages/web/src/table/Opportunities.tsx) |
+| Редактор стен, проекции под туманом, переходы между клетками | [Terrain.tsx](../packages/web/src/table/Terrain.tsx), [terrain.ts](../packages/server/src/terrain.ts), [barriers.ts](../packages/shared/src/table/barriers.ts) |
+| Отрисовка карты и выбор точки | [Board.tsx](../packages/web/src/table/Board.tsx) |
+| Смена локаций, синхронизация героев, сброс движения, восстановление старых сохранений | [locations.ts](../packages/server/src/locations.ts) |
+| Логика хода, действий, движения и здоровья | [initiative.ts](../packages/shared/src/table/initiative.ts), [actions.ts](../packages/shared/src/table/actions.ts), [movement.ts](../packages/shared/src/table/movement.ts), [health.ts](../packages/shared/src/table/health.ts) |
+| Интерфейс мастера, игрока и общего экрана | [App.tsx](../packages/web/src/table/App.tsx), [Initiative.tsx](../packages/web/src/table/Initiative.tsx), [TurnControls.tsx](../packages/web/src/table/TurnControls.tsx), [Movement.tsx](../packages/web/src/table/Movement.tsx) |
+| Проверки | [тесты правил](../packages/shared/src/table/), [тесты трафика](../packages/server/test/), [фикстуры WebSocket](../packages/server/test/table-fixture.ts), [браузерная репетиция](../spikes/server/table-e2e.ts) |
 
 **Что сохранить из Г4–Г6.** Движение и действия используют общую версию участника, очередь имеет отдельную версию. Сортировка не начинает новый ход. Переход к следующему участнику, в том числе через поверженных, обновляет только его ресурсы. «Новый ход» у мастера делает это вручную. Старая база без поля `actions` сохраняет пройденный путь, все действия изначально свободны.
 
@@ -74,6 +76,7 @@ pnpm build
 pnpm --filter '@vtt/spikes' exec playwright install chromium
 pnpm --filter '@vtt/spikes' test:table --lan
 pnpm --filter '@vtt/spikes' test:sheet
+pnpm --filter '@vtt/spikes' exec node server/lobby-e2e.ts
 pnpm --filter '@vtt/spikes' test:gm
 ```
 

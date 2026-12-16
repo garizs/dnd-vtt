@@ -8,7 +8,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright';
 import type { WebSocket } from 'ws';
-import { lanAddresses } from './lan.ts';
+import { lanAddresses } from '@vtt/server/lan.ts';
 import { DATA, ensureDir } from './paths.ts';
 
 const site = 'garizs.github.io';

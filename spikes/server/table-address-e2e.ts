@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 import { build, normalizePath } from 'vite';
 
 // Keep this test independent of the real camera, network and the shared dist-web.
-const root = resolve(import.meta.dirname, '..');
+const root = resolve(import.meta.dirname, '../../packages/web');
 const entry = normalizePath(resolve(root, 'sheet/qr-test.tsx'));
 const result = await build({
   root, configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' },

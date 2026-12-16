@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { verifyFile } from './backups.mjs';
+import { verifyFile } from '../../packages/desktop/src/backups.mjs';
 
 const args = process.argv.slice(2);
 assert(args.length === 2, 'Укажите пути к предыдущей и новой сборкам EXE.');

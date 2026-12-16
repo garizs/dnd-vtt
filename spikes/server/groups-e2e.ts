@@ -5,9 +5,9 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, type Page, type WebSocket } from 'playwright';
-import type { Command, Response, View } from '../src/table/protocol.ts';
+import type { Command, Response, View } from '@vtt/shared/table/protocol.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 const app = Fastify();
 await app.register(fastifyStatic, { root: WEB_DIST });

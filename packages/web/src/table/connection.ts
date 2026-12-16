@@ -1,0 +1,305 @@
+import { modeFromPath } from '../mode.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import type { CalibrationSource } from './Calibration.tsx';
+import { loadPlayerSeat, playerSeatKey, savePlayerSeat } from './player-seat.ts';
+import { ru } from './ru.ts';
+
+export const installedSheet = import.meta.env.VITE_STANDALONE_SHEET === 'true';
+const launch = installedSheet ? undefined : /^\/gm\/open\/([a-f0-9]{48})$/.exec(location.pathname)?.[1];
+const pathMode = modeFromPath(location.pathname);
+export const mode = installedSheet || pathMode === 'home' ? 'play' : pathMode;
+export const room = /^\/j\/(\d{4})/.exec(location.pathname)?.[1] ?? '';
+const sheet = installedSheet || location.pathname.startsWith('/sheet/');
+const storageKey = 'rehearsal.' + mode;
+let key = mode === 'play' ? '' : launch ?? location.hash.slice(1);
+if (launch || (mode !== 'play' && location.hash)) history.replaceState(null, '', launch ? '/gm' : location.pathname);
+function rememberWindow(value: string) {
+  key = value;
+  try { sessionStorage.setItem(storageKey, key); }
+  catch { /* The current tab still works without persistent storage. */ }
+}
+if (mode !== 'play') {
+  try {
+    if (!key) key = sessionStorage.getItem(storageKey) ?? '';
+    else if (!launch) rememberWindow(key);
+  } catch { /* Storage disabled. */ }
+}
+
+// A mounted Master means the server accepted the ticket and delivered its
+// private view. Never report a successful launch for the generic /gm shell.
+let reported = false;
+export function confirmDesktop() {
+  if (!launch || reported || !key || key === launch) return;
+  reported = true;
+  void fetch('/api/table/desktop-ready', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Table-Launch': launch },
+    credentials: 'omit', cache: 'no-store', redirect: 'error',
+  }).catch(() => { /* A missing receipt must not close a working table. */ });
+}
+
+export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
+
+export async function readiness(id?: string) {
+  const response = await fetch('/api/table/readiness' + (id ? '/' + id : ''), {
+    method: id ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + key }, cache: 'no-store',
+  });
+  if (!response.ok) throw Error(response.status === 404 ? 'Срок проверки истёк.' : 'Проверка недоступна.');
+  return response.json();
+}
+
+export async function libraryFetch(path: string, init: RequestInit = {}) {
+  if (mode !== 'gm' || !/^\/api\/table\/library(?:[/?]|$)/.test(path)) throw Error('Откройте окно мастера.');
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + key);
+  return fetch(path, { ...init, headers, cache: 'no-store', redirect: 'error' });
+}
+
+type CampaignAction = { kind: 'create' | 'edit'; name: string; rules: string } | { kind: 'select'; id: string }
+  | { kind: 'import'; file: File } | { kind: 'export' };
+
+export async function campaignAction(view: View, action: CampaignAction): Promise<void> {
+  if (!view.campaign || mode !== 'gm') throw Error('Откройте окно мастера.');
+  const headers = new Headers({ Authorization: 'Bearer ' + key, 'If-Match': String(view.campaign.version) });
+  const binary = action.kind === 'import';
+  headers.set('Content-Type', binary ? 'application/zip' : 'application/json');
+  const suffix = binary ? '/import' : action.kind === 'export' ? '/export' : '';
+  const response = await fetch('/api/table/campaigns' + suffix, {
+    method: 'POST', headers, cache: 'no-store', body: binary ? action.file : JSON.stringify(action),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw Error(response.status === 413 ? 'Архив больше 256 МиБ.' : data.message || 'Не удалось изменить кампанию.');
+  }
+  if (action.kind === 'export') {
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.download = view.campaign.name.replace(/[\\/:*?"<>|]/g, '-') + '.zip';
+    link.href = url;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
+type Source = CalibrationSource & { id: string };
+async function readMap(url: string, file?: File): Promise<Source> {
+  const headers = new Headers({ Authorization: 'Bearer ' + key });
+  if (file) headers.set('Content-Type', 'application/octet-stream');
+  const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store' });
+  if (!result.ok) {
+    const message = result.status === 400 ? (await result.json()).message : undefined;
+    throw new Error(message ?? (result.status === 413 ? 'Размер файла превышает 160 МиБ.' : 'Не удалось загрузить карту.'));
+  }
+  const source = await result.json();
+  return { ...source, name: file?.name ?? 'Карта локации', uvtt: !!source.uvtt };
+}
+export const uploadMap = (file: File) => readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file);
+export const currentMap = () => readMap('/api/table/maps/current');
+
+// Bind each remote view to the socket that delivered it. A late tile request
+// from a previous character must never carry the new table's credential.
+const remoteTiles = new WeakMap<View, { origin: string; key: string }>();
+export async function getTile(view: View, level: number, col: number, row: number, signal: AbortSignal) {
+  if (!view.art) return;
+  const seat = remoteTiles.get(view);
+  if (installedSheet && !seat) return;
+  const url = (seat?.origin ?? '') + ['/api/table/tiles', view.art.id, level, col, row].join('/');
+  const request: RequestInit & { targetAddressSpace?: 'local' | 'loopback' } = {
+    headers: { Authorization: 'Bearer ' + (seat?.key ?? key) },
+    cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+  };
+  if (installedSheet && seat?.origin.startsWith('http:')) {
+    request.targetAddressSpace = ['127.0.0.1', 'localhost'].includes(new URL(seat.origin).hostname) ? 'loopback' : 'local';
+  }
+  const response = await fetch(url, request);
+  if (response.ok) return response.blob();
+  if (response.status >= 500) throw Error('Не удалось загрузить фрагмент карты.');
+}
+
+export function useTable(enabled = true, character = '', endpoint = '', attempt = 0) {
+  const [view, setView] = useState<View>();
+  const [pin, setPin] = useState<string>();
+  const [waiting, setWaiting] = useState<WaitingRoom>();
+  const [status, setStatus] = useState<'connecting' | 'offline' | 'ready' | 'guest'>('connecting');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const images = useRef(new Map<string, string>());
+  const socket = useRef<WebSocket | null>(null);
+  const after = useRef<Parameters<Send>[1]>(undefined);
+  // React may batch two clicks before "busy" has rendered. Reserve the socket synchronously.
+  const sending = useRef(false);
+  useEffect(() => {
+    if (!enabled || (installedSheet && !endpoint)) {
+      setView(undefined);
+      setPin(undefined);
+      setWaiting(undefined);
+      // Idle is not a failed attempt. The first click must retain its pending
+      // join while the socket effect is starting.
+      setStatus('connecting');
+      setBusy(false);
+      setError('');
+      images.current.clear();
+      return;
+    }
+    const origin = installedSheet ? endpoint : location.origin;
+    // The address and hero belong to this effect. A late IndexedDB read from
+    // another visit cannot change the credential sent through this socket.
+    const seat = mode === 'play' ? playerSeatKey(sheet ? character : undefined, installedSheet ? origin : undefined) : undefined;
+    let credential = seat ? '' : key;
+    const restored = seat ? loadPlayerSeat(seat).then(saved => { credential = saved; }) : undefined;
+    function remember(value: string) {
+      credential = value;
+      if (seat) void savePlayerSeat(seat, value);
+      else rememberWindow(value);
+    }
+    if (sheet) {
+      setView(undefined);
+      setStatus('connecting');
+      setError('');
+      images.current.clear();
+    }
+    let stopped = false;
+    let attempts = 0;
+    let timer: number;
+    let timeout: number;
+    let connected = false;
+    async function failure() {
+      const failed = socket.current;
+      clearTimeout(timeout);
+      setPin(undefined);
+      setWaiting(undefined);
+      setStatus('offline');
+      setBusy(false);
+      after.current = undefined;
+      // A refused socket on cold start can close before IndexedDB has opened.
+      // Decide whether to retry only once we know this phone has a seat.
+      if (restored) await restored;
+      if (stopped || socket.current !== failed) return;
+      // Do not repeatedly prompt for LAN permission on a failed first join.
+      // An accepted seat can reconnect after a transient loss of Wi-Fi.
+      if (!installedSheet || connected || credential) timer = window.setTimeout(connect, Math.min(300 * 2 ** attempts++, 2500));
+    }
+    function connect() {
+      clearTimeout(timer);
+      clearTimeout(timeout);
+      sending.current = false;
+      setPin(undefined);
+      setWaiting(undefined);
+      setBusy(false);
+      after.current = undefined;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(origin.replace(/^http/, 'ws') + '/api/table');
+      } catch {
+        setError('Браузер заблокировал подключение. Проверьте доступ к локальной сети или используйте защищённый адрес стола.');
+        failure();
+        return;
+      }
+      socket.current = ws;
+      let awaitingApproval = false;
+      if (installedSheet) timeout = window.setTimeout(() => {
+        if (socket.current === ws && ws.readyState === WebSocket.CONNECTING) ws.close();
+      }, 12_000);
+      ws.onopen = async () => {
+        if (restored) await restored;
+        if (stopped || socket.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        clearTimeout(timeout);
+        setError('');
+        setWaiting(undefined);
+        attempts = 0;
+        if (credential) ws.send(JSON.stringify({ type: 'login', key: credential }));
+        else setStatus('guest');
+      };
+      ws.onmessage = event => {
+        if (socket.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        const message: Response = JSON.parse(event.data);
+        switch (message.type) {
+          case 'image':
+            images.current.set(message.hash, message.data);
+            break;
+          case 'view':
+            connected = true;
+            if (seat) remoteTiles.set(message.view, { origin, key: credential });
+            setView(message.view);
+            setPin(undefined);
+            setWaiting(undefined);
+            setStatus('ready');
+            break;
+          case 'reject':
+            sending.current = false;
+            setWaiting(undefined);
+            if (message.reason === 'login') {
+              remember('');
+              setView(undefined);
+              setStatus('guest');
+              images.current.clear();
+            }
+            setError(awaitingApproval && message.reason === 'access' ? 'Мастер отклонил заявку. Уточните у него, какое место выбрать.'
+              : awaitingApproval && message.reason === 'stale' ? 'Место больше недоступно. Подайте новую заявку.'
+              : message.reason === 'code' ? ru.wrongCode : message.reason === 'save' ? ru.saveError : ru[message.reason]);
+            awaitingApproval = false;
+            setBusy(false);
+            after.current = undefined;
+            break;
+          case 'ack':
+            sending.current = false;
+            setPin(message.pin);
+            awaitingApproval = !!message.waiting;
+            setWaiting(message.waiting);
+            if (message.key) remember(message.key);
+            const onSuccess = after.current;
+            after.current = undefined;
+            setBusy(false);
+            setError('');
+            onSuccess?.(message.id);
+        }
+      };
+      ws.onclose = () => {
+        if (stopped || socket.current !== ws) return;
+        failure();
+      };
+    }
+    function resume() {
+      if (document.hidden) return;
+      // Reopen stale mobile sockets even if the OS has not reported a disconnect.
+      if (socket.current?.readyState !== WebSocket.OPEN || (mode === 'play' && credential)) {
+        socket.current?.close();
+        setStatus('connecting');
+        connect();
+      }
+    }
+    function disconnect() {
+      // A browser may keep the old WebSocket open after losing its network.
+      // Close it now so stale movements cannot be queued for the next connection.
+      setStatus('offline');
+      setPin(undefined);
+      setWaiting(undefined);
+      socket.current?.close();
+    }
+    connect();
+    window.addEventListener('offline', disconnect);
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(timeout);
+      window.removeEventListener('offline', disconnect);
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+      socket.current?.close();
+      socket.current = null;
+    };
+  }, [enabled, character, endpoint, attempt]);
+  const send: Send = (cmd, onSuccess) => {
+    if (busy || sending.current || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
+    sending.current = true;
+    setError('');
+    if (cmd.type === 'recover' || cmd.type === 'cancelRecovery') setPin(undefined);
+    setBusy(true);
+    after.current = onSuccess;
+    // A click on the former board may arrive just after the party changes location.
+    socket.current.send(JSON.stringify({ ...cmd, context: view?.locationId }));
+  };
+  return { view, status, send, busy, error, setError, images: images.current, pin, waiting };
+}

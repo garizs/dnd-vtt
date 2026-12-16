@@ -6,10 +6,10 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, devices, type Page } from 'playwright';
-import { cols, rows, type Command, type Response, type View } from '../src/table/protocol.ts';
+import { cols, rows, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 // Synthetic old-format saves. PHB 2014 pp. 29, 112–114. Human wizard 3,
 // CON 15, INT 16, DEX 14. One first-level slot was spent before joining.

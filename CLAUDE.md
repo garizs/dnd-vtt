@@ -17,10 +17,10 @@
 
 ## Структура
 
-- `packages/shared` — типы, сетка, позже протокол и движок правил (общие для клиента и сервера).
+- `packages/shared` — типы, сетка, протокол и движок правил для клиента и сервера.
 - `packages/server` — Fastify-сервер.
 - `packages/web` — React + Vite PWA с режимами `/gm`, `/play`, `/display`.
-- `packages/desktop` — Electron для ГМа (заглушка до этапа 5).
+- `packages/desktop` — приложение Windows на Node SEA, распаковка, копии, запуск системного браузера.
 - `spikes/` — этап 0, не продукт: HTTPS/PWA, трансляция, тайлы, детект сетки. Инструкции — `docs/stage0/README.md`.
 
 ## Команды

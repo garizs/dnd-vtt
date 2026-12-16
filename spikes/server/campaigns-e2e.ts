@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium } from 'playwright';
 import { DATA, WEB_DIST, ensureDir } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 const app = Fastify();
 await app.register(fastifyStatic, { root: WEB_DIST });

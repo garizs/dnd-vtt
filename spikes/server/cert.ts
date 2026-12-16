@@ -18,7 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as acme from 'acme-client';
 import { args, CERT_DIR, DATA, ensureDir } from './paths.ts';
-import { lanAddresses } from './lan.ts';
+import { lanAddresses } from '@vtt/server/lan.ts';
 
 const a = args();
 const rawDomain = typeof a.domain === 'string' ? a.domain : '';

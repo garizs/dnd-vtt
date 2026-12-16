@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import type { Response } from '../src/table/protocol.ts';
+import type { Response } from '@vtt/shared/table/protocol.ts';
 import { checkSpent } from './actions-e2e.ts';
 
 type Capture = (page: Page, name: string) => Promise<void>;

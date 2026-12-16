@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import { cols, coord, rows, type Camera, type Cell } from '../src/table/protocol.ts';
+import { cols, coord, rows, type Camera, type Cell } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
 import { rehearseTable } from './party-fixture.ts';
 

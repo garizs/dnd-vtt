@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import sharp from 'sharp';
-import { cols, coord, rows, type Cell } from '../src/table/protocol.ts';
-import { revealedCells } from '../src/table/fog.ts';
-import { wallPaths } from '../src/table/terrain.ts';
+import { cols, coord, rows, type Cell } from '@vtt/shared/table/protocol.ts';
+import { revealedCells } from '@vtt/shared/table/fog.ts';
+import { wallPaths } from '@vtt/shared/table/terrain.ts';
 import { tapCell } from './actions-e2e.ts';
 import { rehearseTable } from './party-fixture.ts';
 

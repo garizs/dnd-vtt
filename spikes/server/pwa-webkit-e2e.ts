@@ -10,11 +10,11 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { webkit, type Browser } from 'playwright';
 import sharp from 'sharp';
-import type { HeroProfile } from '../src/table/profile.ts';
-import { colors, defaultGrid, exampleSpeed, type Command, type Response, type View } from '../src/table/protocol.ts';
-import { lanAddresses } from './lan.ts';
+import type { HeroProfile } from '@vtt/shared/table/profile.ts';
+import { colors, defaultGrid, exampleSpeed, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
+import { lanAddresses } from '@vtt/server/lan.ts';
 import { testCertificate } from './pwa-fixture.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 const origin = 'https://garizs.github.io';
 const pageUrl = origin + '/dnd-sheet/';

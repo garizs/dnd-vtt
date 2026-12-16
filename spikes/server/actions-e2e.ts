@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import { cols, rows } from '../src/table/protocol.ts';
+import { cols, rows } from '@vtt/shared/table/protocol.ts';
 
 type Capture = (page: Page, name: string) => Promise<void>;
 const resources = ['action', 'bonus', 'reaction'] as const;

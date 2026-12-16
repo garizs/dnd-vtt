@@ -1,0 +1,21 @@
+.table-waiting {
+  display: grid;
+  gap: 12px;
+  margin: 16px auto;
+  padding: 18px;
+  max-width: 26rem;
+  border: 1px solid #899c955c;
+  border-radius: 16px;
+  background: #172423;
+  color: #f2f3e9;
+  text-align: left;
+}
+.table-waiting h2, .table-waiting p { margin: 0; }
+.table-waiting h2 { font-size: 1.1rem; }
+.table-waiting p { color: #c5d2ce; line-height: 1.45; }
+.table-waiting label { display: grid; gap: 6px; }
+.table-waiting select, .table-waiting button {
+  min-width: 0; width: 100%; min-height: 48px;
+  padding: 0 12px; font: inherit; color: inherit; background: #253632;
+  border: 1px solid #839890; border-radius: 10px;
+}

@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import { cols, coord, rows, type Cell, type Command, type Response } from '../src/table/protocol.ts';
-import { revealedCells } from '../src/table/fog.ts';
-import type { Figure } from '../src/table/footprint.ts';
+import { cols, coord, rows, type Cell, type Command, type Response } from '@vtt/shared/table/protocol.ts';
+import { revealedCells } from '@vtt/shared/table/fog.ts';
+import type { Figure } from '@vtt/shared/table/footprint.ts';
 import { tapCell } from './actions-e2e.ts';
 import { rehearseTable } from './party-fixture.ts';
 

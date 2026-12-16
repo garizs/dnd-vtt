@@ -2,7 +2,7 @@
  * Spike (г) in the browser: detect the grid of the user's maps in a Web Worker, draw it over the map,
  * let the user mark the result right/wrong (and give the right size), report the table.
  */
-import type { GridGuess } from '../src/grid/detect.ts';
+import type { GridGuess } from '@vtt/shared/grid/detect.ts';
 import { $, deviceInfo, runId, sendReport } from './common.ts';
 
 interface Item {
@@ -18,7 +18,7 @@ interface Item {
   correctPx?: number;
 }
 
-const worker = new Worker(new URL('./grid-worker.ts', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('../../packages/web/src/grid-worker.ts', import.meta.url), { type: 'module' });
 const items = new Map<number, Item>();
 let nextId = 1;
 

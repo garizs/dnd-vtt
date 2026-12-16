@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { tapCell } from '../../spikes/server/actions-e2e.ts';
-import { cols, coord, rows } from '../../spikes/src/table/protocol.ts';
+import { cols, coord, rows } from '../../packages/shared/src/table/protocol.ts';
 
 // Synthetic legacy save as in spikes/server/sheet-e2e.ts. PHB 2014 pp. 29, 112–114.
 const hero = {
@@ -19,6 +19,37 @@ const hero = {
     .map(id => ({ id, classId: 'wizard', prepared: true })),
   notes: 'Только для владельца',
 };
+
+async function checkGridDetection(gm) {
+  // Coprime dimensions, off-centre lines and no filename hint. Neither
+  // the filename nor a common divisor can explain a correct result.
+  const png = await gm.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1199;
+    canvas.height = 811;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'black';
+    for (let x = 17; x < canvas.width; x += 64) ctx.fillRect(x - 1, 0, 2, canvas.height);
+    for (let y = 23; y < canvas.height; y += 64) ctx.fillRect(0, y - 1, canvas.width, 2);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await Promise.all([
+    gm.waitForEvent('worker', worker => worker.url().startsWith(new URL('/assets/grid-worker-', gm.url()).href)),
+    gm.getByTestId('map-file').setInputFiles({ name: 'Зал.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }),
+  ]);
+  const ready = gm.locator('[data-testid=calibration][aria-busy=false]');
+  const result = ready.getByRole('status');
+  assert.equal(await result.locator('small').innerText(), 'Сетка найдена на изображении');
+  assert.equal(await result.locator('strong').innerText(), 'Поле 18 × 12');
+  for (const [field, value] of [['cell', 64], ['x', 17], ['y', 23]]) {
+    const measured = Number(await ready.getByTestId('calibration-' + field).inputValue());
+    assert(Math.abs(measured - value) < 0.5, 'Ошибка измерения сетки ' + field + ' = ' + measured);
+  }
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('calibration').waitFor({ state: 'detached' });
+}
 
 async function checkPassage(gm, tv, player, map) {
   const tool = id => gm.getByTestId('terrain-' + id);
@@ -168,7 +199,10 @@ try {
   await gm.getByTestId('broadcast-open').click();
   const tv = await opened;
   await tv.setViewportSize({ width: 1920, height: 1080 });
-  const code = await tv.locator('.invitation strong').innerText();
+  const beforeSession = await tv.locator('.invitation strong').innerText();
+  await gm.getByRole('button', { name: /^Пригласить/ }).click();
+  await gm.getByTestId('lobby-start').click();
+  const code = await tv.locator('.invitation strong').filter({ hasNotText: beforeSession }).innerText();
   assert.match(code, /^\d{4}$/);
   await player.goto(origin + '/sheet/?code=' + code);
   const picker = player.waitForEvent('filechooser');
@@ -180,7 +214,12 @@ try {
   await player.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
   assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
   await player.getByTestId('sheet-join').tap();
+  await player.getByTestId('lobby-waiting').waitFor();
+  await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
+  assert.equal(await tv.getByTitle('Мира · C5').count(), 0);
+  await gm.getByTestId('lobby-accept').click();
   await player.getByTestId('sheet-connected').waitFor();
+  await gm.keyboard.press('Escape');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.getByTitle('Мира · C5').waitFor();
   await player.locator('.bottomnav').getByText('Магия').tap();
@@ -269,8 +308,9 @@ try {
   assert.equal(goblin.reveal.health, 'bar');
   assert(!audience.some(s => /Гоблин|Goblin|Nimble Escape/i.test(s) || s.includes(goblin.id)));
   assert(!frames.some(s => s.includes(hero.notes)));
+  await checkGridDetection(gm);
   assert.deepEqual(issues, []);
-  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint, 317 SRD creatures, hidden token');
+  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint, 317 SRD creatures, hidden token, PNG grid worker');
 } catch (error) {
   throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
 } finally {

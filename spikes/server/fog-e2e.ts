@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import sharp from 'sharp';
-import { fillFog, fogPath, paintFog } from '../src/table/fog.ts';
-import type { Command, Response } from '../src/table/protocol.ts';
+import { fillFog, fogPath, paintFog } from '@vtt/shared/table/fog.ts';
+import type { Command, Response } from '@vtt/shared/table/protocol.ts';
 import type { MapClient } from './maps-e2e.ts';
 
 const grid = { cols: 32, rows: 18 };

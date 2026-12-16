@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/app.ts"
+    ".": "./src/app.ts",
+    "./*": "./src/*"
   },
   "scripts": {
     "dev": "node --watch src/main.ts",
@@ -13,6 +14,14 @@
   },
   "dependencies": {
     "@vtt/shared": "workspace:*",
-    "fastify": "5.12.8"
+    "fastify": "5.12.8",
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "sharp": "0.35.6",
+    "fflate": "0.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
   }
 }

@@ -5,10 +5,10 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, devices, type Page } from 'playwright';
-import { cols, coord, rows, type Cell, type Response } from '../src/table/protocol.ts';
+import { cols, coord, rows, type Cell, type Response } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
 import { DATA, WEB_DIST, ensureDir } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 const app = Fastify();
 await app.register(fastifyStatic, { root: WEB_DIST });

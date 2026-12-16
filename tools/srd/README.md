@@ -5,7 +5,7 @@ SHA-256 проверенного PDF равен `2504d2a0abb0a4d491a939be4f17910
 Атрибуция со [страницы 1](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=1)
 и пометка об изменениях включены в комментарий модуля. При распространении оставь атрибуцию и пометку о переводе в пользовательской справке и уведомлениях по [§ 12 ТЗ](../../docs/spec.md#12-контент-и-лицензии).
 
-В игру входит [готовый модуль TypeScript](../../spikes/server/srd/monsters.ts). Python, PDF и сеть нужны только автору, который хочет перепроверить или пересобрать данные. Русские названия [в отдельном словаре](../../spikes/server/srd/russian.ts). Источников из листа персонажа, иллюстраций, сторонних статблоков и данных мастера в генераторе нет.
+В игру входит [готовый модуль TypeScript](../../packages/server/src/srd/monsters.ts). Python, PDF и сеть нужны только автору, который хочет перепроверить или пересобрать данные. Русские названия [в отдельном словаре](../../packages/server/src/srd/russian.ts). Источников из листа персонажа, иллюстраций, сторонних статблоков и данных мастера в генераторе нет.
 
 ## Проверка
 
@@ -13,7 +13,7 @@ SHA-256 проверенного PDF равен `2504d2a0abb0a4d491a939be4f17910
 
 ```powershell
 python -m pip install "PyMuPDF==2.1"
-python -B tools/srd/generate.py --fetch --check spikes/server/srd/monsters.ts
+python -B tools/srd/generate.py --fetch --check packages/server/src/srd/monsters.ts
 python -B tools/srd/test_generate.py -v
 ```
 

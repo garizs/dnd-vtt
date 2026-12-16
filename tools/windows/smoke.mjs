@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
-import { verifyFile } from './backups.mjs';
+import { verifyFile } from '../../packages/desktop/src/backups.mjs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';

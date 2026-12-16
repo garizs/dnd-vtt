@@ -6,9 +6,9 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, devices, type Browser, type Page } from 'playwright';
-import type { Command, Response, View } from '../src/table/protocol.ts';
+import type { Command, Response, View } from '@vtt/shared/table/protocol.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 // Legacy save. Human wizard, DEX 14 including the racial increase (PHB 2014 pp. 29, 173, 189).
 const mage = {

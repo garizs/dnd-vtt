@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import { cols, rows, type Area, type Command, type Response, type View } from '../src/table/protocol.ts';
+import { cols, rows, type Area, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { checkSpent } from './actions-e2e.ts';
 
 type Capture = (page: Page, name: string) => Promise<void>;

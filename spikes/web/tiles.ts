@@ -7,7 +7,7 @@
 import { Application, Assets, Container, Sprite, type Texture } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import { frameStats, round } from '../src/stats.ts';
-import { chooseLevel, levelForCap, tileUrl, visibleTiles, type PyramidInfo } from '../src/tiles/pyramid.ts';
+import { chooseLevel, levelForCap, tileUrl, visibleTiles, type PyramidInfo } from '@vtt/shared/tiles/pyramid.ts';
 import { $, deviceInfo, heapMB, runId, sendReport, store } from './common.ts';
 
 const T0 = performance.now();

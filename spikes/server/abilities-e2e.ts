@@ -6,9 +6,9 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, devices, type Page } from 'playwright';
-import type { Command, Response, View } from '../src/table/protocol.ts';
+import type { Command, Response, View } from '@vtt/shared/table/protocol.ts';
 import { WEB_DIST } from './paths.ts';
-import { registerTable } from './table.ts';
+import { registerTable } from '@vtt/server/table.ts';
 
 // PHB 2014 pp. 29, 77–79. Human monk 5, DEX 16. One ki point spent before joining.
 const monk = {
