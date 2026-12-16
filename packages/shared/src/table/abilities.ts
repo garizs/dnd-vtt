@@ -6,6 +6,7 @@ import { profileId, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { slotLevels } from './slots.ts';
 
+// PHB 2014 pp. 85, 165, 201. Choose a levelled slot or Pact Magic.
 const selection = z.strictObject({
   id: profileId,
   slot: z.union([z.int().min(1).max(slotLevels), z.literal('pact')]).optional(),
@@ -83,6 +84,8 @@ function useCard(
   if (flurry && (!token.turnActs?.attacking || token.turnActs.attacks !== profile.attacksPerAction)) return 'access';
   if (key === 'rage' && token.raging) return 'access';
 
+  // PHB 2014 pp. 189–190, 192–193. Cards and tracker share the same
+  // action, bonus action and reaction. A grant does not refill the others.
   if (turn !== null) {
     const { economy } = card;
     if (economy === 'action' || economy === 'bonus' || economy === 'reaction') {
@@ -118,6 +121,7 @@ function useCard(
 /** The caller verifies seat ownership and revisions. A hit can trigger
  * several cards. Spend all of them against one draft, or none at all. */
 export function applyAct(profile: HeroProfile, token: Token, turn: string | null, request: ActRequest): Denied | undefined {
+  // PHB 2014 pp. 290–292. Immobilization alone is not incapacitation.
   if (token.kind !== 'hero' || token.defeated || incapacitated(token.movement?.conditions)) return 'access';
   if (request.kind === 'attack') return attack(profile, token, turn, request.attackId);
   if (!request.cards.length || new Set(request.cards.map(c => c.id)).size !== request.cards.length) return 'invalid';

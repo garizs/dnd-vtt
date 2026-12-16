@@ -3,6 +3,8 @@ import { cutWall, type UvttWall } from './uvtt.ts';
 import type { Cell, Grid } from './protocol.ts';
 
 const material = z.enum(['wall', 'door', 'window']);
+// Campaign options (spec §6). Coordinates and path/brush limits below
+// bound the editor and network workload independently of any 5e rule.
 export const strictness = z.enum(['block', 'warn', 'off']);
 export type Strictness = z.infer<typeof strictness>;
 const coordinate = z.number().min(0).max(200);

@@ -16,7 +16,7 @@ export const castRequest = z.strictObject({
 export type CastRequest = z.infer<typeof castRequest>;
 type Spell = HeroProfile['spells'][number];
 
-// PHB 2014 p. 165. Abilities and spells spend the same live slots. A pact
+// PHB 2014 pp. 106–107, 165. Abilities and spells spend the same live slots. A pact
 // slot is always spent at its own level, even for a lower-level effect.
 export function spendSlot(profile: HeroProfile, token: Token, minimum: number, source: number | 'pact'): number | 'access' {
   if (source === 'pact') {
@@ -50,7 +50,7 @@ function spendSource(profile: HeroProfile, token: Token, spell: Spell, { ritual,
   const ordinary = ordinarySource.exec(source);
   if (ordinary) return spendSlot(profile, token, spell.level, Number(ordinary[1]));
 
-  // SRD 5.1 pp. 53–54. Only the designated wizard spell gets the free
+  // PHB 2014 p. 115, SRD 5.1 pp. 53–54. Only the designated wizard spell gets the free
   // base-level cast. Each signature spell has its own single use per rest.
   if (source === 'mastery') return spell.feature === 'mastery' ? spell.level : 'access';
   if (source !== 'signature-spell:' + spell.id || spell.feature !== 'signature') return 'access';
@@ -73,7 +73,8 @@ function conflictsWithBonus(token: Token, spell: Spell) {
 export function applySpell(
   profile: HeroProfile, token: Token, turn: string | null, request: CastRequest,
 ): 'access' | 'invalid' | 'range' | undefined {
-  // PHB 2014 p. 48. Rage forbids spellcasting and concentration.
+  // PHB 2014 pp. 48, 290–292. Rage forbids casting. Incapacitation
+  // prevents actions and reactions, including bonus actions (p. 189).
   if (token.kind !== 'hero' || token.defeated || token.raging || incapacitated(token.movement?.conditions)) return 'access';
   const spell = profile.spells.find(s =>
     s.id === request.spellId && s.classId === request.classId && s.resourceId === request.resourceId);

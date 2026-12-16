@@ -4,8 +4,8 @@ import { defaultGrid, type Area, type Cell, type Grid } from './protocol.ts';
 // Tolerance for floating-point error at a shared edge or vertex.
 const epsilon = 1e-10;
 
-// SRD 5.1 p. 103, Areas of Effect. In plan view we anchor the near face
-// of a cube or line at its midpoint. Keep fractional, unclipped vertices for drawing.
+// PHB 2014 pp. 204–205 / SRD 5.1 p. 103. A cone's far width equals its
+// length. The near midpoint for cubes and lines is our editor convention.
 export function areaPolygon({ kind, origin, angle, size, width }: Area): Cell[] {
   if (kind === 'sphere' || kind === 'cylinder') return [];
   const length = size / feetPerCell;
@@ -21,7 +21,7 @@ export function areaPolygon({ kind, origin, angle, size, width }: Area): Cell[] 
   return kind === 'cone' ? [{ ...origin }, ...far] : [point(0, -half), ...far, point(0, half)];
 }
 
-// DMG 2014 p. 250: the origin is a grid intersection, so each square lies
+// DMG 2014 p. 250. The origin is a grid intersection, so each square lies
 // in one quadrant. Reflect it into the first and integrate the disk over it.
 function circleTest({ origin, size }: Area) {
   const r = size / feetPerCell;
@@ -40,7 +40,8 @@ function circleTest({ origin, size }: Area) {
   };
 }
 
-// For other templates the table counts any positive area of overlap (spec §6).
+// The table counts any positive overlap for noncircular shapes. DMG 2014
+// p. 250 gives the half-square threshold only for circular areas.
 // Separating axes are the normals of the square and the convex template.
 function polygonTest(vertices: Cell[]) {
   const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }];

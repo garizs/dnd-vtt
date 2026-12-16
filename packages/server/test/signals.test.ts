@@ -4,6 +4,7 @@ import { createSignals } from '../src/signals.ts';
 import { ack, database, setup } from './table-fixture.ts';
 import { clearLine, distance, trace } from '@vtt/shared/table/distance.ts';
 import { paintFog } from '@vtt/shared/table/fog.ts';
+import { displayCamera, fullMap } from '@vtt/shared/table/camera.ts';
 import { colors, defaultGrid, type Cell } from '@vtt/shared/table/protocol.ts';
 
 const a = { x: 2, y: 3 }, b = { x: 5, y: 6 };
@@ -75,6 +76,30 @@ it('withdraws live pings under fog and never replays them after revealing the ce
   await cover(gm.view.tokens.find(t => t.id === hero)!);
   expect(JSON.stringify(tv.view)).not.toContain(hero);
   await cover();
+});
+
+it('follows the public turn on TV and in preview, losing the target immediately under fog', async () => {
+  const { gm, tv, player, code } = await setup();
+  const id = ack(await player.send({ type: 'join', name: 'Лия', code, speed: 30, color: colors[0] })).id!;
+  const context = gm.view.locationId!;
+  const follow = { ...fullMap, zoom: 2, follow: true } as const;
+  ack(await gm.send({ type: 'camera', context, camera: follow, revision: gm.view.cameraRevision! }));
+  expect(displayCamera(tv.view, defaultGrid)).toEqual(fullMap);
+  ack(await gm.send({ type: 'turn', context, id }));
+  const hero = gm.view.tokens.find(t => t.id === id)!;
+  const centre = { x: (hero.x + .5) / defaultGrid.cols, y: (hero.y + .5) / defaultGrid.rows, zoom: 2 };
+  expect(displayCamera(tv.view, defaultGrid)).toEqual(centre);
+  expect(displayCamera(gm.view.preview!, defaultGrid)).toEqual(centre);
+  expect(player.view.camera).toBeUndefined();
+  const mask = paintFog(undefined, defaultGrid, { kind: 'brush', radius: 0, points: [hero] }, false);
+  for (const fog of [mask, null]) {
+    ack(await gm.send({ type: 'fog', context, mask: fog, mapRevision: gm.view.mapRevision!, revision: gm.view.fogRevision! }));
+    for (const screen of [tv.view, gm.view.preview!]) {
+      expect(screen.camera).toEqual(follow);
+      expect(displayCamera(screen, defaultGrid)).toEqual(fog ? fullMap : centre);
+      if (fog) expect(JSON.stringify(screen)).not.toContain(id);
+    }
+  }
 });
 
 it('persists a camera only on the chosen scene, never sends the framing to phones and blocks stale changes', async () => {

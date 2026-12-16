@@ -57,6 +57,8 @@ function mask(walls: Wall[], grid: Grid) {
   return blocked;
 }
 
+// PHB 2014 p. 192, grid corners. The public mask keeps blocked straight
+// and diagonal steps without publishing the private wall geometry (spec §7).
 function exposedSteps(blocked: string | undefined, grid: Grid, fog?: string) {
   if (!blocked || !fog) return blocked;
   const open = revealedCells(fog, grid)!;

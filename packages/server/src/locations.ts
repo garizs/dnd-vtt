@@ -276,7 +276,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
 export const visibleIds = (scene: Scene) => scene.tokens.filter(t => !t.hidden).map(t => t.id);
 export const defeatedIds = (scene: Scene) => new Set(scene.tokens.filter(t => t.defeated).map(t => t.id));
 
-/** Called on an actual turn boundary, including a new round with one participant. */
+/** PHB 2014 pp. 189–190, 193. Refresh only the participant starting a turn, even when alone. */
 export function startTurnOrEndCombat(scene: Scene, restart = false) {
   if (scene.postponed && scene.initiative?.round !== scene.postponed.round) delete scene.postponed;
   for (const token of scene.tokens) {

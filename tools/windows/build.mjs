@@ -134,4 +134,5 @@ writeFileSync(config, JSON.stringify({
 execFileSync(process.execPath, ['--build-sea=' + config], { cwd: work, stdio: 'inherit', windowsHide: true });
 const hash = createHash('sha256').update(readFileSync(exe)).digest('hex');
 writeFileSync(exe + '.sha256', hash + '  DndVtt-win-x64.exe\n');
+writeFileSync(join(output, 'Запуск.txt'), '\uFEFF' + read(join(tools, 'Запуск.txt')).replace(/\r?\n/g, '\r\n'));
 console.log(exe, hash);

@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import { compileWalls } from './barriers.ts';
+import { distance } from './distance.ts';
+import { paintFog } from './fog.ts';
+import { figure, footprint, span } from './footprint.ts';
 import { planMove, riskyDestinations, type RouteOptions } from './movement.ts';
 import { colors, type Token } from './protocol.ts';
 
@@ -10,6 +13,73 @@ const hero: Token = {
   movement: { speed: 30, spent: 0 },
 };
 const grid = { cols: 3, rows: 3 };
+
+// PHB 2014 pp. 191–192 / SRD 5.1 p. 92. Check the physical dimensions
+// independently of the pathfinder. Tiny shares one anchor by agreement (§6).
+it('places every size on the five-foot grid, including custom gargantuan figures', () => {
+  const widths = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+  for (const size of figure.shape.size.options) {
+    const piece = { ...hero, figure: { size, side: 'party', facing: 0 } as const };
+    const side = widths[size];
+    expect(span(piece)).toBe(side);
+    expect(footprint(piece)).toHaveLength(side * side);
+    expect(footprint(piece).at(-1)).toEqual(cell(side - 1, side - 1));
+  }
+  const giant = { size: 'gargantuan', side: 'party', facing: 0 } as const;
+  for (const space of [4, 5, 8]) expect(span({ figure: figure.parse({ ...giant, space }) })).toBe(space);
+  for (const space of [3, 9]) expect(figure.safeParse({ ...giant, space }).success).toBe(false);
+});
+
+// PHB 2014 p. 192 / DMG 2014 pp. 251–252. Distance and cost agree
+// without terrain. Rough ground changes the debit but not the ruler.
+it('keeps ruler distance separate from movement debits for the same diagonal path', () => {
+  const points = [cell(0), cell(1, 1), cell(2, 1), cell(3, 2)];
+  const board = { cols: 4, rows: 3 };
+  for (const alternating of [false, true]) {
+    const measured = distance(points, alternating);
+    expect(measured).toBe(alternating ? 20 : 15);
+    const plan = (difficult?: string) => planMove([hero], hero, hero.id, points[3], false, board, undefined,
+      { waypoints: points.slice(1, -1), alternating, ground: { difficult } });
+    expect(plan().path?.cost).toBe(measured);
+    const rough = plan('fff');
+    expect(rough.path?.cells).toEqual(points);
+    expect(rough.path?.cost).toBe(2 * measured);
+    expect(distance(rough.path!.cells, alternating)).toBe(measured);
+  }
+});
+
+// PHB 2014 pp. 191–192, 290 / SRD 5.1 p. 358 / DMG 2014 pp. 251–252.
+// C3 → C2 keeps a 10 ft gap under the default rule, but closes from
+// 15 ft to 10 ft under alternating diagonals, even after a prior diagonal.
+it('measures fear with the current distance rule independently of movement parity', () => {
+  const source = { ...hero, id: 'source' };
+  const actor = { ...hero, ...cell(2, 2), fearSource: source.id, movement: { speed: 30, spent: 5, odd: true } };
+  const route = (alternating: boolean) =>
+    planMove([actor, source], actor, actor.id, cell(2, 1), false, grid, undefined, { alternating });
+  expect(route(false).reachable.get('C2')?.cost).toBe(5);
+  expect(route(true).reason).toBe('blocked');
+  expect(route(true).paths.has('C2')).toBe(false);
+});
+
+// PHB 2014 pp. 191–192, 290 / DMG 2014 pp. 251–252. Measure from
+// the nearest corners of two 2 × 2 figures, not their top-left anchors.
+it('uses both footprints for fear and excludes an unseen source from the player plan', () => {
+  const board = { cols: 5, rows: 5 };
+  const figure = { size: 'large', facing: 0, side: 'neutral' } as const;
+  const source = { ...hero, id: 'source', figure };
+  const actor = { ...hero, ...cell(3, 3), fearSource: source.id, figure };
+  const target = cell(3, 2);
+  const fog = paintFog(undefined, board, { kind: 'brush', points: [cell(1, 1)], radius: 0 }, false);
+  const plan = (tokens: Token[], mask?: string) =>
+    planMove(tokens, actor, actor.id, target, false, board, mask, { alternating: true });
+  expect(plan([source, actor]).reason).toBe('blocked');
+  expect(plan([source, actor], fog).path?.cost).toBe(5);
+  expect(plan([actor], fog).path?.cells).toEqual(plan([source, actor], fog).path?.cells);
+  expect(plan([{ ...source, hidden: true }, actor]).path?.cost).toBe(5);
+  const reversed = { ...actor, ...cell(0) };
+  expect(planMove([reversed, { ...source, ...cell(3, 3) }], reversed, reversed.id, cell(0, 1), false,
+    board, undefined, { alternating: true }).reason).toBe('blocked');
+});
 
 // PHB 2014 p. 192 and DMG 2014 pp. 251–252.
 it('carries diagonal parity through straight steps, waypoints and separate moves in the same turn', () => {

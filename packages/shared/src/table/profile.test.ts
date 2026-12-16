@@ -111,7 +111,7 @@ it('keeps costs unambiguous and linked to a real counter or slot (SRD 5.1 pp. 10
   expect(heroProfile.safeParse({ ...hero, spells: [cantrip], concentration: { id: cantrip.id, slot: 0 } }).success).toBe(true);
 });
 
-it('checks wizard feature eligibility and the signature spell counter (PHB 2014 p. 116)', () => {
+it('checks wizard feature eligibility and the signature spell counter (PHB 2014 p. 115)', () => {
   const mastery = { ...spell, feature: 'mastery' };
   const signature = { ...spell, feature: 'signature', level: 3 };
   const resources = [resource, { ...resource, id: 'signature-spell:' + spell.id }];

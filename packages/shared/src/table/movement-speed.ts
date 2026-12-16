@@ -3,6 +3,7 @@ import { creature } from './bestiary.ts';
 import { figure, sizeRank } from './footprint.ts';
 import type { Token } from './protocol.ts';
 
+// SRD 5.1 p. 256, monster speed entries. The table uses these modes for heroes too.
 export const movementMode = z.enum(['walk', 'fly', 'swim', 'climb', 'burrow']);
 export type MovementMode = z.infer<typeof movementMode>;
 export const movementSpeeds = creature.shape.speeds;
@@ -13,7 +14,7 @@ export type MovementSpeeds = z.infer<typeof movementSpeeds>;
 const flag = z.boolean().optional();
 export const movementConditions = z.strictObject({
   grappled: flag, restrained: flag, paralyzed: flag, stunned: flag, unconscious: flag, petrified: flag,
-  exhaustion: z.int().min(0).max(6).optional(),
+  exhaustion: z.int().min(0).max(6).optional(), // PHB 2014 p. 291 / SRD 5.1 p. 358. Zero clears the condition.
   dragging: figure.shape.size.optional(),
 });
 export type MovementConditions = z.infer<typeof movementConditions>;
@@ -39,7 +40,7 @@ export function speedsOf(token: Token): MovementSpeeds {
   return token.stats?.creature?.speeds ?? token.movement?.speeds ?? {};
 }
 
-// PHB 2014 pp. 182, 190–191. Climbing and swimming can draw on walking
+// PHB 2014 pp. 182, 190–191 / SRD 5.1 pp. 85, 256. Climbing and swimming can draw on walking
 // speed at an extra cost. Flying and burrowing require their own speeds.
 export function canUseMode(token: Token, mode: MovementMode) {
   return mode !== 'fly' && mode !== 'burrow' || !!speedsOf(token)[mode];
@@ -50,13 +51,14 @@ export function modeOf(token: Token): MovementMode {
   return mode && canUseMode(token, mode) ? mode : 'walk';
 }
 
+// PHB 2014 pp. 182, 190–191 / SRD 5.1 pp. 85, 91. Each extra foot is additive.
 export function movementRate(token: Token, mode = modeOf(token)) {
   const extra = (mode === 'climb' || mode === 'swim') && !speedsOf(token)[mode];
   return 1 + Number(extra) + Number(!!token.actions?.prone);
 }
 
-// PHB 2014 pp. 7, 195, 290–292. Round down when dividing. Exhaustion
-// and dragging can both apply. Each modifier affects every speed and Dash.
+// PHB 2014 pp. 7, 192, 195, 290–292 / SRD 5.1 pp. 96, 358–359.
+// Round down when dividing. Both exhaustion and dragging affect Dash.
 export function effectiveSpeed(token: Token, mode = modeOf(token)) {
   const { speed = 0, conditions: c } = token.movement ?? {};
   const exhaustion = c?.exhaustion ?? 0;

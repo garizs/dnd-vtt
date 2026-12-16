@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { footprint, sizeOf, tinyCapacity } from './footprint.ts';
 import type { Cell, Token } from './protocol.ts';
 
+// Editor limits. These rosters can mix creatures, so they do not imply
+// the shared initiative check for identical creatures (PHB 2014 p. 189).
 const name = z.string().trim().min(1).max(48).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
 const ids = z.array(z.uuid()).max(40_000).refine(list => new Set(list).size === list.length);
 
@@ -32,6 +34,7 @@ export function mobGroups(tokens: readonly Token[]) {
   return groups;
 }
 
+// PHB 2014 pp. 191–192 for space. Tiny capacity is a table convention (§6).
 // Hidden and public layers can overlap. Moving the whole group onto either
 // layer must also catch a collision *between* two members of a mixed group.
 export function groupCollision(tokens: readonly Token[], members: ReadonlySet<string>, hidden: boolean): Cell | undefined {

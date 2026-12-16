@@ -23,7 +23,10 @@ const list = <T extends z.ZodType>(item: T, limit: number) =>
 const id = z.string().max(128, { abort: true }).regex(/^[a-zA-Z0-9_-]+(?:[.:#][a-zA-Z0-9_-]+)*$/)
   .refine(key => key.split(/[.:#]/).every(part => part !== 'prototype' && !Object.hasOwn(Object.prototype, part)));
 export { id as profileId };
+// Signed values, counter caps and list sizes are transport bounds. The sheet
+// derives the actual bonuses and feature budgets before binding.
 const bonus = z.int().min(-999).max(999);
+// PHB 2014 pp. 173–179. Six abilities and eighteen skills.
 const stat = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']);
 const skill = z.enum([
   'acrobatics', 'animal-handling', 'arcana', 'athletics', 'deception', 'history', 'insight', 'intimidation',
@@ -49,6 +52,8 @@ const slotCount = z.int().min(0).max(slotLimit);
 const counts = list(slotCount, slotLevels).refine(rows => rows.length === slotLevels);
 const slots = z.strictObject({ max: counts, used: counts })
   .refine(s => s.used.every((used, index) => used <= s.max[index]!));
+// PHB 2014 pp. 106–107. The sheet supplies the warlock's shared slot
+// level and capacity. The wire format does not contain class levels.
 const pact = z.strictObject({ level: slot, max: slotCount.min(1), used: slotCount })
   .refine(p => p.used <= p.max);
 
@@ -65,6 +70,8 @@ const ability = z.strictObject({
   key: id.optional(), grants: z.int().min(0).max(99).optional(),
   cost: z.union([z.strictObject({ res: id, n: counter }), z.strictObject({ slot })]).nullable(),
 });
+// PHB 2014 p. 205. The sheet computes spell attack (proficiency + ability
+// modifier) and save DC (8 + those bonuses), including applicable effects.
 const spell = z.strictObject({
   id, classId: id, level: spellLevel, economy, concentration: z.boolean(), attack: bonus.nullable(),
   save: z.strictObject({ ability: stat, dc: z.int().min(0).max(999) }).nullable(),
@@ -84,6 +91,7 @@ const profile = z.strictObject({
     speeds: movementSpeeds.optional(),
     conditions: movementConditions.omit({ dragging: true }).optional(),
   }).optional(),
+  // PHB 2014 pp. 196–198. Temporary HP are independent of the current HP cap.
   hp: z.strictObject({ current: points, max: points.min(1), temp: points }).refine(hp => hp.current <= hp.max),
   deathSaves: deathSaves.optional(),
   inspiration: z.boolean().optional(), // PHB 2014 p. 125. Only the initial binding imports the sheet's flag.
@@ -94,7 +102,7 @@ const profile = z.strictObject({
   // The character may have changed prepared spells since casting this one.
   concentration: z.strictObject({ id, slot: spellLevel }).nullable(),
 }).refine(p => {
-  // PHB 2014 p. 291. The sheet already displays the exhausted walking speed.
+  // PHB 2014 pp. 7, 291. The sheet already displays the exhausted walking speed.
   if (p.travel) {
     const level = p.travel.conditions?.exhaustion ?? 0;
     const walk = level >= 5 ? 0 : level >= 2 ? Math.floor(p.travel.walk / 2) : p.travel.walk;
@@ -109,7 +117,8 @@ const profile = z.strictObject({
     if (sources.has(key) || (s.resourceId && !resources.has(s.resourceId))) return false;
     sources.add(key);
     if (p.concentration?.id === s.id && (!s.concentration || p.concentration.slot < s.level)) return false;
-    // PHB 2014 p. 116, Spell Mastery and Signature Spells.
+    // PHB 2014 p. 115, SRD 5.1 pp. 53–54. Total level is a necessary
+    // bound. The sheet checks wizard level and spellbook selections.
     if (s.feature && (s.classId !== 'wizard' || s.resourceId)) return false;
     if (s.feature === 'mastery' && (p.level < 18 || ![1, 2].includes(s.level))) return false;
     if (s.feature === 'signature' && (p.level < 20 || s.level !== 3 || !resources.has('signature-spell:' + s.id))) return false;

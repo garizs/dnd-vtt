@@ -139,6 +139,16 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 }
 .avatar img, .avatar canvas { border-radius: inherit; position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .avatar.mob { background: radial-gradient(#54342c,#251b1a); }
+.avatar .hero-symbol, .piece > .hero-symbol {
+  position: absolute; pointer-events: none; color: #fff; fill: currentColor;
+  background: #0e1516; border-radius: 50%; forced-color-adjust: none;
+}
+.avatar .hero-symbol { bottom: -15%; right: -15%; width: 53%; height: 53%; padding: 5%; }
+/* The upper corner leaves the faction, HP, conditions and caption free.
+   Switch corners if the bearing points here and the other corner is clear. */
+.piece > .hero-symbol { top: 0; right: 0; width: 32%; height: 32%; padding: 3%; }
+.piece:has(.token-health) > .hero-symbol { width: 27%; height: 27%; padding: 2%; }
+.piece:not(.area-hit):not(:has(.token-locked)) > .hero-symbol[data-flip] { left: 0; right: auto; }
 .eye { position: absolute; bottom: -5%; right: -10%; color: white; background: #191e1f; border-radius: 50%; padding: 2px; width: 46%; height: 46%; }
 .piece, .spot {
   position: absolute; width: calc(100% / var(--cols)); height: calc(100% / var(--rows));
@@ -282,7 +292,7 @@ input::-webkit-inner-spin-button { appearance: none; }
 .editor input[readonly] { color: var(--muted); }
 .editor .pair > label { min-width: 0; }
 .phone .portraitButton { gap: 14px; width: 100%; justify-content: flex-start; padding: 0; background: none; border: 0; }
-.portraitButton svg { margin-left: auto; color: var(--gold); }
+.portraitButton > svg { margin-left: auto; color: var(--gold); }
 .phone footer .plain { padding-inline: 2px; }
 .phone .scroller { touch-action: pan-x pan-y; }
 .phone .scroller .board { touch-action: manipulation; }

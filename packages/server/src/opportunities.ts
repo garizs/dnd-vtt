@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { spendMovement } from '@vtt/shared/table/movement-speed.ts';
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
-import { canPlace, fits } from '@vtt/shared/table/footprint.ts';
+import { canPlace, fits, fullyVisible } from '@vtt/shared/table/footprint.ts';
+import { revealedCells } from '@vtt/shared/table/fog.ts';
 import { planMove, riskyDestinations, spansWall, type MovePlan } from '@vtt/shared/table/movement.ts';
 import {
   defaultGrid, sameCell, type Cell, type Command, type PendingMove, type ReachExit, type Token, type View,
@@ -19,6 +20,32 @@ export type PendingRoute = PendingMove & {
   // Pre-fog saves have no author flag. Only an explicit GM move bypasses fog.
   wasPlayer?: boolean;
 };
+
+export type CompletedMove = { token: Token; path: Cell[]; gm: boolean; waypoints?: Cell[] };
+type OnMove = (move: CompletedMove) => void;
+
+// A trail is an event, never part of a Scene or its journal. Check the
+// starting board before broadcasting the committed destination. Never clip
+// the route: even the point at which a trail disappears can give away a path.
+export function displayTrail(campaign: Campaign, before: Scene, move: CompletedMove): View['trail'] {
+  const { token, path, gm, waypoints } = move;
+  if (before.id !== campaign.activeId || campaign.curtain || campaign.presentation || token.hidden
+      || path.length < 2 || !sameCell(token, path.at(-1)!)) return;
+  const start = before.tokens.find(t => t.id === token.id);
+  if (!start || start.hidden || !sameCell(start, path[0]!)) return;
+  const grid = before.grid ?? defaultGrid;
+  const open = revealedCells(before.fog, grid);
+  if (!path.every(({ x, y }) => fullyVisible({ ...token, x, y }, grid, open))) return;
+  // A GM's detour could reveal a partially obscured creature or a hidden
+  // obstacle even when all steps are open. A player's plan already used fog.
+  if (gm && open) {
+    const plan = planMove(before.tokens, start, before.turn, token, false, grid, before.fog,
+      options(before, false, campaign, waypoints));
+    const cells = plan.path?.cells;
+    if (!cells || cells.length !== path.length || !cells.every((at, i) => sameCell(at, path[i]!))) return;
+  }
+  return { id: randomUUID(), token: token.id, path: path.map(({ x, y }) => ({ x, y })), expiresAt: Date.now() + 2000 };
+}
 
 // Warn about geometry only. A spent reaction must not change the warning,
 // the wait for the GM or any other field sent to the moving player.
@@ -75,6 +102,7 @@ export function checkRoute(scene: Scene, campaign: Campaign, cmd: Extract<Comman
 
 export function moveToken(
   scene: Scene, token: Token, cmd: Extract<Command, { type: 'move' }>, gm: boolean, opportunities: boolean, rules: Rules = {},
+  onMove?: OnMove,
 ) {
   if (!gm && (token.defeated || cmd.override || cmd.relocate)) return 'access';
   if (scene.pendingMove?.id === token.id) return 'pending';
@@ -89,7 +117,8 @@ export function moveToken(
   // Even explicit GM overrides must land on the board and fit between walls.
   if (gm && (!fits(token, grid, cmd.at) || !canPlace(scene.tokens, token, cmd.at)
       || (rules.strictness !== 'off' && spansWall(token, cmd.at, grid, route.ground)))) return 'blocked';
-  // SRD 5.1 p. 95. Teleportation and involuntary movement have no walking path.
+  // PHB 2014 p. 195 / SRD 5.1 p. 95. Relocation models teleportation or
+  // displacement without the mover's own movement, action or reaction.
   if (cmd.relocate) {
     Object.assign(token, cmd.at);
     if (plan.mine) reviseActions(token);
@@ -104,11 +133,7 @@ export function moveToken(
   // Partially obscured figures cannot affect previews, reactions or error
   // precedence. Refuse only a final overlap without identifying the occupant.
   if (!gm && !canPlace(scene.tokens, token, cmd.at)) return 'blocked';
-  if (!plan.mine) {
-    Object.assign(token, cmd.at);
-    return;
-  }
-  if (risk) {
+  if (plan.mine && risk) {
     if (cmd.revision == null || cmd.initiativeRevision == null) return 'stale';
     // Retire the submitted preview even if this request is subsequently cancelled.
     reviseActions(token);
@@ -119,7 +144,10 @@ export function moveToken(
     };
     return;
   }
-  commitMove(token, cmd.at, plan.path?.cost ?? plan.remaining, plan.path?.cells);
+  const path = plan.path?.cells;
+  if (plan.mine) commitMove(token, cmd.at, plan.path?.cost ?? plan.remaining, path);
+  else Object.assign(token, cmd.at);
+  if (path) onMove?.({ token, path, gm, waypoints: cmd.waypoints });
 }
 
 // Recheck the offered path after roster or geometry edits, including changes
@@ -142,7 +170,9 @@ export function checkPendingMove(scene: Scene, rules: Rules = {}) {
   }
 }
 
-export function resolveMove(scene: Scene, cmd: Extract<Command, { type: 'resolveMove' | 'cancelMove' }>, rules: Rules = {}) {
+export function resolveMove(
+  scene: Scene, cmd: Extract<Command, { type: 'resolveMove' | 'cancelMove' }>, rules: Rules = {}, onMove?: OnMove,
+) {
   const pending = scene.pendingMove;
   if (!pending || pending.request !== cmd.request) return 'stale';
   if (cmd.type === 'cancelMove') {
@@ -153,12 +183,15 @@ export function resolveMove(scene: Scene, cmd: Extract<Command, { type: 'resolve
   checkPendingMove(scene, rules);
   if (!scene.pendingMove) return 'stale';
   if (new Set(cmd.reactions).size !== cmd.reactions.length) return 'invalid';
+  // PHB 2014 pp. 190, 195. Each chosen enemy spends its reaction once.
   // These are draft tokens. Any rejected choice discards the entire transaction.
   for (const id of cmd.reactions) {
     if (!pending.exits.some(exit => exit.id === id)) return 'access';
     const enemy = scene.tokens.find(t => t.id === id)!;
     if (applyAction(enemy, scene.turn, true, { kind: 'reaction' })) return 'stale';
   }
-  commitMove(scene.tokens.find(t => t.id === pending.id)!, pending.at, pending.cost, pending.path);
+  const token = scene.tokens.find(t => t.id === pending.id)!;
+  commitMove(token, pending.at, pending.cost, pending.path);
   delete scene.pendingMove;
+  onMove?.({ token, path: pending.path, gm: pending.wasPlayer === false, waypoints: pending.waypoints });
 }

@@ -412,7 +412,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {!view.tokens.length && <p>{ru.noOne}</p>}
           {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
             <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}>
-              <Avatar token={t} images={images} />
+              <Avatar token={t} images={images} view={view} />
               <span><strong>{t.name}</strong><small>{coord(t)}
                 {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
                 {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
@@ -519,7 +519,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     { ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: pending ? pending.waypoints : waypoints });
   return <main className="phone">
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
-      <Avatar token={me} images={images} /><h2>{me.name}</h2><Pencil />
+      <Avatar token={me} images={images} view={view} /><h2>{me.name}</h2><Pencil />
     </button>
       <Dice {...{ view, send, disabled, error }} />
       <Slots token={me} {...{ send, disabled, error }} />

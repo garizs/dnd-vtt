@@ -8,7 +8,8 @@ function scoresFor(order: string[], scores: Record<string, number>): Record<stri
   return Object.fromEntries(order.filter(id => Object.hasOwn(scores, id)).map(id => [id, scores[id]!]));
 }
 
-/** The caller supplies only visible participants. The selected participant opens round one. */
+// PHB 2014 p. 189. Each participant gets a turn per round. Choosing the
+// opener manually and skipping defeated participants are table controls.
 export function startInitiative(ids: string[], first: string): Initiative {
   const index = ids.indexOf(first);
   if (index < 0 || new Set(ids).size !== ids.length) {
@@ -79,7 +80,7 @@ export function reconcileInitiative(
   return { initiative: { order, round, scores: scoresFor(order, state.scores) }, turn };
 }
 
-/** Accept a manual permutation and optional scores; the active id lives separately in scene.turn. */
+/** The editor bounds scores to ±999. The active id lives separately in scene.turn. */
 export function editInitiative(
   state: Initiative,
   order: string[],
@@ -93,7 +94,7 @@ export function editInitiative(
   return { order: [...order], round: state.round, scores: scoresFor(order, scores) };
 }
 
-/** Scores descend; unscored participants follow. Stable ties preserve the manually chosen order. */
+/** PHB 2014 p. 189. Scores descend. Preserve the table's order for ties and put missing scores last. */
 export function sortInitiative(order: string[], scores: Record<string, number>): string[] {
   return [...order].sort((a, b) => {
     const aScored = Object.hasOwn(scores, a);

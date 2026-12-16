@@ -84,7 +84,9 @@ const stats = z.object({
 const id = z.uuid();
 const revision = z.int().nonnegative();
 const fraction = z.number().min(0).max(1);
-export const camera = z.strictObject({ x: fraction, y: fraction, zoom: z.number().min(1).max(maxZoom) });
+export const camera = z.strictObject({
+  x: fraction, y: fraction, zoom: z.number().min(1).max(maxZoom), follow: z.literal(true).optional(),
+}).refine(c => !c.follow || (c.x === 0.5 && c.y === 0.5 && c.zoom > 1));
 export type Camera = z.infer<typeof camera>;
 const location = z.object({ name: z.string().trim().min(1).max(48), music: youtubeTrack.nullable() });
 export type LocationInfo = z.infer<typeof location> & { id: string };
@@ -237,6 +239,8 @@ export interface View {
   camera?: Camera;
   cameraRevision?: number;
   signal?: { id: string; points: Cell[]; from?: string };
+  /** One display frame after a committed move. The path includes both endpoints. */
+  trail?: { id: string; token: string; path: Cell[]; expiresAt: number };
   alternating?: boolean;
   strictness?: Strictness;
   terrain?: Terrain;
@@ -258,7 +262,7 @@ export interface View {
   art?: { id: string };
   mapRevision?: number;
   grid?: Grid;
-  undo?: { id: string; label: string };
+  undo?: { id: string; label: string; healthTarget?: string };
   rolls?: Roll[];
   area?: Area;
   areaRevision?: number;

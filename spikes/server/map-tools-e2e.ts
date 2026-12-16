@@ -230,6 +230,47 @@ await rehearseTable('map-tools-e2e', async ({
   assert.deepEqual(master.latest().tokens, original);
   assert.equal(master.sent.filter(c => c.type === 'move').length, 2);
   assert.equal(master.sent.filter(c => c.type === 'camera').length, 2);
+  // Follow must respond to projected turns without sending the GM's map position.
+  const follow = gm.getByTestId('camera-follow');
+  await follow.click();
+  await follow.and(gm.locator('[aria-pressed=true]')).waitFor();
+  await checkFrame(tv, screen, full);
+  const followCamera = { ...full, zoom: 2, follow: true };
+  assert.deepEqual(display.latest().camera, followCamera);
+  for (const name of ['Дозорный', 'Ивар']) {
+    if (!await gm.locator('.chosen .person').getByText(name, { exact: true }).count()) {
+      await gm.locator('.person').getByText(name, { exact: true }).click();
+    }
+    await gm.getByText('Передать ход', { exact: true }).click();
+    await tv.locator('[data-initiative-role=current]').getByText(name).waitFor();
+    const at = original.find(t => t.name === name)!;
+    const verify = async () => {
+      const stage = await tv.locator('.camera-stage').elementHandle();
+      await tv.waitForFunction(({ stage, x, y, ratio }) => {
+        const viewport = stage.getBoundingClientRect();
+        const board = stage.querySelector('.board')!.getBoundingClientRect();
+        const bounded = (pos: number, size: number, frame: number) =>
+          Math.min(size - frame / 2, Math.max(frame / 2, size * pos));
+        return Math.abs(board.width - 2 * Math.min(viewport.width, viewport.height * ratio)) < 2 &&
+          Math.abs(viewport.x + viewport.width / 2 - board.x - bounded(x, board.width, viewport.width)) < 2 &&
+          Math.abs(viewport.y + viewport.height / 2 - board.y - bounded(y, board.height, viewport.height)) < 2;
+      }, { stage, x: (at.x + .5) / cols, y: (at.y + .5) / rows, ratio: cols / rows }, { timeout: 3500 });
+    };
+    await verify();
+    assert.deepEqual(display.latest().camera, followCamera);
+    if (name === 'Дозорный') {
+      await tv.reload();
+      await verify();
+      await capture(tv, 'tv-follow');
+    }
+  }
+  await follow.click();
+  await follow.and(gm.locator('[aria-pressed=false]')).waitFor();
+  await reset.and(gm.locator(':disabled')).waitFor();
+  await tv.waitForFunction(stage => stage.scrollWidth === stage.clientWidth && stage.scrollHeight === stage.clientHeight,
+    await tv.locator('.camera-stage').elementHandle());
+  assert.equal(display.latest().camera, undefined);
+  assert.equal(master.sent.filter(c => c.type === 'camera').length, 4);
   assert.deepEqual(master.sent.filter(c => c.type === 'signal').map(c => c.points), [[guard]]);
   assert.deepEqual(owner.sent.filter(c => c.type === 'signal').map(c => c.points), [[a]]);
   assert.deepEqual(guest.sent.filter(c => c.type === 'signal').map(c => c.points), [[b], route]);

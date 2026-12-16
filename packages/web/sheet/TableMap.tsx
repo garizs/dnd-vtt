@@ -1,5 +1,5 @@
 import { msg } from '../src/table/i18n.ts';
-import { useCallback, useEffect, useMemo, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize, Minimize, Swords } from 'lucide-react';
 import { areaCells } from '@vtt/shared/table/areas.ts';
@@ -16,6 +16,7 @@ import { PhoneInitiative } from '../src/table/Initiative.tsx';
 import { Meter, MovePreview } from '../src/table/Movement.tsx';
 import { PendingMove } from '../src/table/Opportunities.tsx';
 import { ru } from '../src/table/ru.ts';
+import { useMapZoom } from './useMapZoom.ts';
 import styles from './TableMap.css?inline';
 
 type MapProps = { view: View; images: Map<string, string>; disabled: boolean };
@@ -48,10 +49,40 @@ type MapBoardProps = ComponentProps<typeof Board> & {
 
 function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
   const { view, placement } = board;
-  const [zoom, setZoom] = useState(true);
+  const grid = view.grid ?? defaultGrid;
+  const { scroller, zoom, toggleZoom, pinching } = useMapZoom(grid.cols, grid.rows);
   const [pan, setPan] = useState(false);
   const title = view.locationName ?? (view.map || view.art ? ru.custom : ru.scene);
   useEffect(() => { setPan(false); }, [placement?.preview?.kind]);
+
+  // AimArea starts on pointerdown. The first finger may instead be the
+  // beginning of a pinch. Preview drags locally and commit only a solo lift.
+  const touch = useRef<{ id: number; area?: Area } | null>(null);
+  const [draft, setDraft] = useState<Area>();
+  function endAim(commit: boolean) {
+    const area = touch.current?.area;
+    touch.current = null;
+    setDraft(undefined);
+    if (commit && area) placement?.change({
+      x: String(area.origin.x), y: String(area.origin.y), angle: String(area.angle),
+    });
+  }
+  const aim: AreaPlacement | undefined = placement && {
+    ...placement, ...(draft ? { preview: draft, cells: areaCells(draft, grid) } : {}),
+    change(fields) {
+      if (pinching.current) return;
+      if (!touch.current || !placement.preview) return placement.change(fields);
+      const { x, y, angle } = fields;
+      const previous = touch.current.area;
+      const next = { ...(previous ?? placement.preview),
+        ...(x != null && y != null ? { origin: { x: Number(x), y: Number(y) } } : {}),
+        ...(angle != null ? { angle: Number(angle) } : {}),
+      };
+      // A first contact alone must not move the visible template.
+      if (previous) setDraft(next);
+      touch.current.area = next;
+    },
+  };
   function navigate(event: KeyboardEvent) {
     if (!onArrow || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
@@ -75,9 +106,22 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
     );
   }
   return <>
-    <div className={'scroller' + (pan && zoom && placement ? ' pan' : '')}
-      role="group" tabIndex={0} aria-label={title + ' · ' + coord(me) + '. ' + hint} onKeyDown={navigate}>
-      <Board {...board} zoom={zoom} />
+    <div ref={scroller} className={'scroller' + (pan && zoom && placement ? ' pan' : '')}
+      role="group" tabIndex={0} aria-label={title + ' · ' + coord(me) + '. ' + hint + msg(' Масштаб меняется двумя пальцами.')}
+      onKeyDown={navigate}
+      onPointerDownCapture={event => {
+        if (event.pointerType !== 'touch') return;
+        if (!event.isPrimary || pinching.current) {
+          if (touch.current) endAim(false);
+          event.stopPropagation();
+        } else if (placement && event.target instanceof Element && event.target.closest('.area-aim')) {
+          touch.current = { id: event.pointerId };
+        }
+      }}
+      onPointerUp={event => { if (touch.current?.id === event.pointerId) endAim(!pinching.current); }}
+      onPointerCancel={event => { if (touch.current?.id === event.pointerId) endAim(false); }}
+      onLostPointerCapture={event => { if (touch.current?.id === event.pointerId) endAim(false); }}>
+      <Board {...board} placement={aim} zoom={zoom} />
     </div>
     <footer>
       <span><span className="phone-location">{board.selected === me.id ? msg('Вы') : title}</span> · {coord(me)}</span>
@@ -85,7 +129,7 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
       {board.signals && <EnemyList key={view.locationId} view={view} images={board.images} />}
       {placement && zoom && <button type="button" title={msg("Сдвигать карту, сохраняя область")} aria-pressed={pan}
         onClick={() => setPan(!pan)}>{msg('Сдвиг')}</button>}
-      <button type="button" className="plain" onClick={() => { setZoom(!zoom); setPan(false); }}>
+      <button type="button" className="plain" onClick={() => { toggleZoom(); setPan(false); }}>
         {zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}
       </button>
     </footer>
@@ -170,8 +214,10 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
   const placement: AreaPlacement | undefined = template && {
     grid, preview: template, cells, directed: !!directed,
     change: ({ x, y, angle }) => {
-      if (x != null && y != null) aim({ origin: { x: Number(x), y: Number(y) } });
-      else if (angle != null) aim({ angle: Number(angle) });
+      aim({
+        ...(x != null && y != null ? { origin: { x: Number(x), y: Number(y) } } : {}),
+        ...(angle != null ? { angle: Number(angle) } : {}),
+      });
     },
   };
   const hits = areaTargets(tokens, cells);

@@ -1,9 +1,21 @@
-import type { Camera } from './protocol.ts';
+import { span } from './footprint.ts';
+import type { Camera, Grid, View } from './protocol.ts';
 
 type Size = { width: number; height: number };
 
 export const fullMap: Camera = { x: 0.5, y: 0.5, zoom: 1 };
 export const maxZoom = 8;
+
+// Resolve only from the projection sent to the TV. A saved follow preference
+// never contains an actor id or a previous (possibly now private) position.
+export function displayCamera({ camera, turn, tokens }: Pick<View, 'camera' | 'turn' | 'tokens'>,
+  { cols, rows }: Pick<Grid, 'cols' | 'rows'>): Camera {
+  if (!camera?.follow) return camera ?? fullMap;
+  const actor = turn && tokens.find(t => t.id === turn && !t.hidden);
+  if (!actor) return fullMap;
+  const middle = span(actor) / 2;
+  return { x: (actor.x + middle) / cols, y: (actor.y + middle) / rows, zoom: camera.zoom };
+}
 
 // The short axis can still fit after zooming, especially on a panoramic TV.
 // Keep it centred and avoid exposing empty space past a scrollable edge.

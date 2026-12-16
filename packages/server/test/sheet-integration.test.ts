@@ -270,6 +270,37 @@ it('spends cards and bonus strikes once, against a confirmed profile, without ex
   for (const client of [tv, other]) privateTraffic(client, res, use.operation, 'flurry-of-blows', '"turnActs"');
 });
 
+// PHB 2014 pp. 197–198 / SRD 5.1 pp. 97–98. Starting at zero and
+// falling to zero use different massive damage thresholds.
+it.each([
+  { current: 17, amount: 43, fail: 0 }, { current: 17, amount: 44, fail: 3 },
+  { current: 0, amount: 1, fail: 1 }, { current: 0, amount: 23, fail: 1 },
+  { current: 0, amount: 24, fail: 3 }, { current: 0, amount: 1, critical: true, fail: 2 },
+])('applies $amount damage at $current HP with 3 temporary HP, critical $critical', async ({ current, amount, critical, fail }) => {
+  const { gm, tv, player, code } = await setup();
+  const id = ack(await player.send(join(code))).id!;
+  const hp = { max: 24, current, temp: 3 };
+  if (!current) {
+    ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'set', ...hp },
+      deathSaves: { ok: 0, fail: 0, stable: true } }));
+  }
+  const damage = { type: 'health' as const, id, revision: token(player).healthRevision ?? 0,
+    change: { kind: 'damage' as const, amount, critical: critical ? true as const : undefined } };
+  if (current) expect(await gm.send({ ...damage, change: { ...damage.change, critical: true } })).toEqual(rejected('invalid'));
+  ack(await gm.send(damage));
+  expect(token(player).health).toEqual({ max: 24, current: 0, temp: Math.max(0, 3 - amount) });
+  expect(player.view.sheet?.deathSaves).toEqual({ ok: 0, fail });
+  expect(gm.view.undo?.healthTarget).toBe(id);
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(token(player).health).toEqual(hp);
+  expect(player.view.sheet?.deathSaves).toEqual(current ? undefined : { ok: 0, fail: 0, stable: true });
+  ack(await gm.send({ ...damage, revision: token(player).healthRevision! }));
+  ack(await gm.send({ type: 'health', id, revision: token(player).healthRevision!, change: { kind: 'heal', amount: 1 } }));
+  expect(token(player).health?.current).toBe(1);
+  expect(player.view.sheet?.deathSaves).toBeUndefined();
+  privateTraffic(tv, '"deathSaves"', '"healthTarget"', '"critical"');
+});
+
 it('rejects stale or foreign counter corrections, projects death saves only to the owner and restores them on undo', async () => {
   const { player, gm, tv, code } = await setup();
   const id = ack(await player.send(join(code))).id!;

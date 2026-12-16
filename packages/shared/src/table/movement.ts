@@ -65,7 +65,8 @@ function leavesReach(enemy: Token, actor: Token, from: Cell, to: Cell, alternati
   return inReach(enemy, actor, from, alternating) && !inReach(enemy, actor, to, alternating);
 }
 
-// One prompt per opponent, in path order.
+// PHB 2014 pp. 190, 192, 195 / SRD 5.1 p. 95. Mark the first exit for
+// each opponent. The GM adjudicates visibility and whether to spend a reaction.
 export function reachExits(tokens: Token[], actor: Token, cells: Cell[], alternating = false): ReachExit[] {
   const enemies = opponents(tokens, actor);
   if (!enemies.length) return [];
@@ -200,7 +201,7 @@ export function planMove(
   const isRevealed = (t: Token) => fullyVisible(t, grid, revealed);
   // Geometry, occupancy errors and reactions must all use the same player projection.
   const visible = tokens.filter(isRevealed);
-  const allowStep = checked ? options.allowStep ?? fearLimit(actor, visible) : undefined;
+  const allowStep = checked ? options.allowStep ?? fearLimit(actor, visible, alternating) : undefined;
   const occupied = new Map<number, { forbidden: boolean; full: boolean; count: number }>();
   for (const other of visible) {
     if (other.id === actor.id || !!other.hidden !== !!actor.hidden) continue;
@@ -217,7 +218,7 @@ export function planMove(
     });
   }
   // Inspect each anchor at most once. One difficult square is enough, no
-  // matter how many cells of the footprint overlap the brush (PHB 2014 p. 190).
+  // matter how many cells of the footprint overlap the brush (PHB 2014 pp. 190–191, spec §6).
   const clear = 1, rough = 2, barrier = 3;
   const cache = side > 1 && (revealed || difficult || blocked) ? new Uint8Array(cols * rows) : undefined;
   function terrain(x: number, y: number, key: number) {

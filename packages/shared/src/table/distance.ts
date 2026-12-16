@@ -1,9 +1,12 @@
 import { revealedCells } from './fog.ts';
 import type { Cell, Grid } from './protocol.ts';
 
+// Input limit for the shared ruler, independent of movement and spell ranges.
 export const maxSignalPoints = 24;
-// PHB 2014 p. 192. DMG 2014 pp. 251–252, alternating diagonal variant.
+// PHB 2014 p. 192, square grid.
 export const feetPerCell = 5;
+// PHB 2014 p. 192 / DMG 2014 pp. 251–252. Count every second diagonal
+// on the complete polyline, including diagonals separated by straight legs.
 export function distance(points: Cell[], alternating = false) {
   let squares = 0, diagonals = 0;
   for (let i = 1; i < points.length; i++) {

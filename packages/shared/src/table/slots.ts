@@ -18,7 +18,8 @@ export type SpellSlots = {
   levels: { level: number; current: number; max: number }[];
 };
 
-// Preserve expenditure when editing capacities. A new level starts full.
+// Table policy for manual edits. Keep expenditure, start a new level full.
+// PHB 2014 pp. 164–165. Class progression comes from the sheet.
 export function configureSlots(levels: SpellSlots['levels'], limits: number[]): SpellSlots['levels'] {
   return limits.flatMap((max, index) => {
     if (!max) return [];

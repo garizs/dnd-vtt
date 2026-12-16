@@ -15,7 +15,9 @@ import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '@vtt/shared/table/marks.ts';
 import { applyGroup } from '@vtt/shared/table/groups.ts';
 import { artFor, locationForGM, registerMaps, replaceMap, validGrid } from './maps.ts';
-import { checkPendingMove, checkRoute, moveToken, playerMovement, resolveMove } from './opportunities.ts';
+import {
+  checkPendingMove, checkRoute, displayTrail, moveToken, playerMovement, resolveMove, type CompletedMove,
+} from './opportunities.ts';
 import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createLobby, type Join } from './lobby.ts';
@@ -207,7 +209,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     return undefined;
   }
 
-  function publish() {
+  function publish(trail?: View['trail']) {
     lobby.refresh(campaign);
     const signal = signals.current(campaign);
     const seats = [...clients.values()].map(c => c.seat);
@@ -259,8 +261,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.online = [...new Set(seats.flatMap(s => s.role === 'play' && scene.tokens.some(t => t.id === s.id) ? [s.id] : []))];
       }
       const snapshot = JSON.stringify({ type: 'view', view } satisfies Response);
-      // Avoid even a redundant update when the GM changes a private field.
-      if (client.previous === snapshot) continue;
+      // Compare only persistent projections. A private edit must not send
+      // a public frame merely to remove an old trail. A round trip may
+      // also create a new trail with no change to the token's position.
+      const display = seat.role === 'display' ? view : seat.role === 'gm' ? view.preview : undefined;
+      const showTrail = trail && display?.locationId === campaign.activeId
+        && display.tokens.some(t => t.id === trail.token);
+      if (client.previous === snapshot && !showTrail) continue;
       client.previous = snapshot;
       // Only transfer artwork referenced by this seat's projection, once per connection.
       for (const hash of [view.presentation?.image, view.map, ...view.tokens.map(t => t.portrait)]) {
@@ -268,7 +275,10 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         send(socket, { type: 'image', hash, data: String(read.get(hash)!.data) });
         sent.add(hash);
       }
-      socket.send(snapshot);
+      if (showTrail) {
+        display.trail = trail;
+        send(socket, { type: 'view', view });
+      } else socket.send(snapshot);
     }
   }
 
@@ -346,6 +356,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     }
     const draft = draftCampaign(campaign);
     const next = currentScene(draft, seat?.role === 'gm');
+    let trail: View['trail'];
+    const moved = (move: CompletedMove) => { trail = displayTrail(campaign, scene, move); };
     let key: string | undefined;
     let id: string | undefined;
     let transfer: { target: WebSocket; id: string; key: string } | undefined;
@@ -469,7 +481,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         if (draft.scenes.some(s => s.pendingMove)) return reject('pending');
         draft.opportunities = cmd.enabled;
       } else if (cmd.type === 'resolveMove' || cmd.type === 'cancelMove') {
-        const reason = resolveMove(next, cmd, draft);
+        const reason = resolveMove(next, cmd, draft, moved);
         if (reason) return reject(reason);
       } else if (cmd.type === 'copyScene') {
         id = copyScene(draft, cmd.id);
@@ -777,6 +789,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             if (!health && cmd.change.kind !== 'clear') return reject('invalid');
             const binding = draft.sheets?.[token.id];
             if (cmd.deathSaves && (!binding || health?.current !== 0 || cmd.change.kind !== 'set')) return reject('invalid');
+            if (cmd.change.kind === 'damage' && cmd.change.critical && (!binding || token.health?.current !== 0)) return reject('invalid');
             if (binding && health) {
               // Damage at zero, unconsciousness and concentration. PHB 2014 pp. 197, 203, 292.
               const p = binding.profile;
@@ -785,11 +798,16 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
                 p.concentration = null;
                 if (cmd.deathSaves) p.deathSaves = cmd.deathSaves;
                 else if (cmd.change.kind === 'damage' && token.health) {
-                  const lost = Math.max(0, cmd.change.amount - token.health.temp);
-                  const instant = lost - token.health.current >= health.max;
+                  // PHB 2014 pp. 197–198, SRD 5.1 pp. 97–98. At zero the
+                  // trigger is damage taken, even if temp HP absorbs it. When
+                  // dropping to zero instead, compare only the overflow.
+                  const atZero = token.health.current === 0;
+                  const overflow = cmd.change.amount - token.health.temp - token.health.current;
+                  const instant = (atZero ? cmd.change.amount : overflow) >= health.max;
                   const old = p.deathSaves;
-                  const prev = old && !old.stable && old.ok < 3 ? old : { ok: 0, fail: 0 };
-                  p.deathSaves = { ok: prev.ok, fail: instant ? 3 : Math.min(3, prev.fail + (token.health.current ? 0 : 1)) };
+                  const prev = atZero && old && !old.stable && old.ok < 3 ? old : { ok: 0, fail: 0 };
+                  const failures = !atZero ? 0 : cmd.change.critical ? 2 : 1;
+                  p.deathSaves = { ok: prev.ok, fail: instant ? 3 : Math.min(3, prev.fail + failures) };
                 } else p.deathSaves ??= { ok: 0, fail: 0 };
               } else delete p.deathSaves;
               if (!health.current || !token.health?.current) binding.revision++;
@@ -806,7 +824,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             }
             break;
           case 'move': {
-            const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false, draft);
+            const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false, draft, moved);
             if (reason) return reject(reason);
             break;
           }
@@ -933,7 +951,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     recoveries.delete(socket);
     if (!clients.has(socket)) clients.set(socket, { seat, sent: new Set() });
     send(socket, { type: 'ack', key, id });
-    publish();
+    publish(trail);
   }
 
   for (const path of ['/gm', '/play', '/display', '/j/:code']) {

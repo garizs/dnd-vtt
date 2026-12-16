@@ -1,6 +1,7 @@
 import { msg } from './i18n.ts';
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
 import { EnemyCard } from './EnemyCard.tsx';
+import { HeroSymbol } from './HeroSymbol.tsx';
 import { boardMarkers, ConditionRing, type Marker } from './ConditionRing.tsx';
 import { CircleSlash2, EyeOff, LockKeyhole } from 'lucide-react';
 import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '@vtt/shared/table/protocol.ts';
@@ -13,6 +14,7 @@ import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 import { FogLayer, type FogPlacement } from './Fog.tsx';
 import { MarksLayer, type MarkPlacement } from './Marks.tsx';
 import { SignalLayer, type BoardSignals } from './Signals.tsx';
+import { MoveTrail } from './MoveTrail.tsx';
 import { TerrainLayer, type TerrainPlacement } from './Terrain.tsx';
 import { TileLayer } from './TileLayer.tsx';
 import './token-health.css';
@@ -34,7 +36,9 @@ const Landscape = memo(function Landscape() {
   return <canvas ref={canvas} width="1600" height="900" />;
 });
 
-export function Avatar({ token, images, marker }: { token: Token; images: Map<string, string>; marker?: Marker }) {
+export function Avatar({ token, images, marker, view }: {
+  token: Token; images: Map<string, string>; marker?: Marker; view?: View;
+}) {
   const number = token.kind === 'mob' && / (\d{1,3})$/.exec(token.name)?.[1];
   return <span className={'avatar ' + token.kind + (token.defeated ? ' defeated' : '')} style={{ color: token.color, borderColor: token.color }}>
     {token.portrait ? <img alt="" src={images.get(token.portrait)} /> : token.name[0]?.toUpperCase()}
@@ -45,6 +49,7 @@ export function Avatar({ token, images, marker }: { token: Token; images: Map<st
     </span>}
     {number && <span className="badge">{number}</span>}
     {token.hidden && <EyeOff className="eye" />}
+    {view && <HeroSymbol token={token} view={view} />}
   </span>;
 }
 
@@ -148,7 +153,10 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       top: focus.y*board.clientHeight/rows - scroller.clientHeight/2,
     });
     center();
-    const observer = new ResizeObserver(center);
+    const observer = new ResizeObserver(() => {
+      // The sheet keeps the point between two fingers stationary while resizing.
+      if (!scroller.hasAttribute('data-map-gesture')) center();
+    });
     observer.observe(scroller);
     return () => observer.disconnect();
   }, [zoom, focus?.x, focus?.y, self?.defeated, cols, rows, inCombat, myTurn]);
@@ -283,6 +291,8 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
       {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}
     </svg>}
+    {view.trail && mode !== 'play' && !view.preview && !view.self &&
+      <MoveTrail key={view.trail.id} view={view} trail={view.trail} center={center} />}
     {(view.fog || fogPlacement) && <FogLayer grid={grid} mask={view.fog} master={view.fogRevision != null} placement={fogPlacement} />}
     {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
     {plan && route && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
@@ -333,6 +343,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         onLostPointerCapture={e => { e.currentTarget.style.transform = ''; }}>
         <Avatar token={t} images={images} marker={marker} />
         <span className="figure-side" aria-hidden="true" />
+        {t.kind === 'hero' && <HeroSymbol token={t} view={view} />}
         {marker?.restriction && <LockKeyhole className="token-locked" aria-hidden="true" />}
         <span className="tag" style={label(t)}>{t.name}
           {view.preview && marker && <span className="token-summary">{marker.label}

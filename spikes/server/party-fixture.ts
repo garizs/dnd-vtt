@@ -35,11 +35,15 @@ function observe(page: Page, errors: Error[]) {
   return { sent, received, views, latest: () => views.at(-1)! };
 }
 
-async function joinSheet(sheet: Page, origin: string, code: string) {
+type Options = { burningHands?: boolean };
+
+async function joinSheet(sheet: Page, origin: string, code: string, options: Options) {
+  const hero = options.burningHands
+    ? { ...mage, spells: [{ id: 'burning-hands', classId: 'wizard', prepared: true }] } : mage;
   await sheet.goto(origin + '/sheet/?code=' + code);
   const picker = sheet.waitForEvent('filechooser');
   await sheet.getByRole('button', { name: /Загрузить героя/ }).tap();
-  await (await picker).setFiles({ name: 'hero.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(mage)) });
+  await (await picker).setFiles({ name: 'hero.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
   await sheet.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
@@ -48,7 +52,7 @@ async function joinSheet(sheet: Page, origin: string, code: string) {
   await sheet.getByTestId('sheet-connected').waitFor();
 }
 
-async function connect(browser: Browser, origin: string, key: string, errors: Error[], folder: string) {
+async function connect(browser: Browser, origin: string, key: string, errors: Error[], folder: string, options: Options) {
   const screenshots = ensureDir(resolve(DATA, folder));
   async function capture(page: Page, name: string) {
     assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
@@ -69,7 +73,7 @@ async function connect(browser: Browser, origin: string, key: string, errors: Er
   assert(link?.startsWith('/display#'));
   await tv.goto(origin + link);
   const code = await tv.locator('.invitation strong').innerText();
-  await joinSheet(sheet, origin, code);
+  await joinSheet(sheet, origin, code, options);
   const profile = owner.sent.find(c => c.type === 'join')?.profile;
   assert(profile && profile.initiative === 2);
   await phone.goto(origin + '/play');
@@ -93,7 +97,7 @@ async function connect(browser: Browser, origin: string, key: string, errors: Er
 
 type Session = Awaited<ReturnType<typeof connect>>;
 
-export async function rehearseTable(folder: string, run: (session: Session) => Promise<void>) {
+export async function rehearseTable(folder: string, run: (session: Session) => Promise<void>, options: Options = {}) {
   await access(resolve(WEB_DIST, 'sheet/index.html'));
   const app = Fastify();
   await app.register(fastifyStatic, { root: WEB_DIST });
@@ -104,7 +108,7 @@ export async function rehearseTable(folder: string, run: (session: Session) => P
   try {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
     try {
-      const session = await connect(browser, origin, key, errors, folder);
+      const session = await connect(browser, origin, key, errors, folder, options);
       await run(session);
       const { master, display, owner, guest, leader, profile } = session;
       for (const client of [owner, guest, display]) {

@@ -3,8 +3,9 @@ import type { Token } from './protocol.ts';
 import { configureSlots } from './slots.ts';
 import type { MovementState } from './movement-speed.ts';
 
-// Initial conditions come from the sheet. On a build revision retain the
-// table's live effects, mode and debit, including the diagonal counter.
+// PHB 2014 pp. 190–191, 291. Keep the unpenalized speed so exhaustion
+// is applied once. Retain live effects, mode and movement expenditure,
+// including the diagonal counter, on a build revision.
 export function profileMovement(profile: HeroProfile, previous?: MovementState, old?: HeroProfile): MovementState {
   const result: MovementState = { spent: 0, ...previous, speed: profile.travel?.walk ?? profile.speed };
   if (profile.travel?.speeds) result.speeds = { ...profile.travel.speeds };
@@ -79,6 +80,8 @@ export function updateBuild(
   });
   if (spent.size) return;
 
+  // PHB 2014 pp. 197–198, 203, 292. Keep temporary HP apart and preserve
+  // death save counters. The table treats zero HP as loss of concentration.
   // HP and ordinary slots can change without updating the original binding.
   // Validate the actual spend before configureSlots could clamp it away.
   const used = incoming.slots.max.map(() => 0);

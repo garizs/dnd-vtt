@@ -1,8 +1,8 @@
 import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'lucide-react';
-import { fullMap, maxZoom, panCamera, zoomCamera } from '@vtt/shared/table/camera.ts';
-import type { Camera, View } from '@vtt/shared/table/protocol.ts';
+import { Check, Focus, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'lucide-react';
+import { displayCamera, fullMap, maxZoom, panCamera, zoomCamera } from '@vtt/shared/table/camera.ts';
+import { defaultGrid, type Camera, type View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import './camera.css';
 
@@ -15,7 +15,7 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
   const [local, setLocal] = useState(fullMap);
   const [hand, setHand] = useState(false);
   const master = !!send;
-  const camera = master ? local : view.camera ?? fullMap;
+  const camera = master ? local : displayCamera(view, view.grid ?? defaultGrid);
   const panning = hand && camera.zoom > 1;
 
   // Use real board dimensions and native scrolling so TileLayer, cell hit tests
@@ -88,7 +88,8 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
     view.activeId !== view.locationId || view.cameraRevision == null;
   const reason = view.curtain ? msg('Сначала откройте показ игрокам')
     : view.activeId !== view.locationId ? msg('Доступно в текущей локации игроков') : undefined;
-  const shared = !reason && view.camera?.zoom === local.zoom && view.camera.x === local.x && view.camera.y === local.y;
+  const following = !!view.camera?.follow;
+  const shared = !reason && !following && view.camera?.zoom === local.zoom && view.camera.x === local.x && view.camera.y === local.y;
   function broadcast(next: Camera | null) {
     if (!blocked && view.cameraRevision != null) send?.({ type: 'camera', camera: next, revision: view.cameraRevision });
   }
@@ -118,6 +119,12 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
         title={reason ?? (shared ? msg('Этот ракурс уже на экране стола') : msg('Передать текущий ракурс на экран стола'))}
         onClick={() => broadcast(local)}>
         {shared ? <Check /> : <MonitorUp />}{msg('Мой вид на ТВ')}
+      </button>
+      <button type="button" data-testid="camera-follow" aria-pressed={following} disabled={blocked}
+        title={reason ?? (following ? msg('Отключить слежение и показать всю карту на ТВ')
+          : msg('На ТВ следить за фигурой, чей сейчас ход. Если она скрыта, показать всю карту'))}
+        onClick={() => broadcast(following ? null : { ...fullMap, follow: true, zoom: local.zoom > 1 ? local.zoom : 2 })}>
+        <Focus />{msg('Следить на ТВ')}
       </button>
       <button type="button" data-testid="camera-reset" disabled={blocked || !view.camera}
         title={reason ?? msg('Показать на ТВ всю карту, сохранив ракурс мастера')} onClick={() => broadcast(null)}>

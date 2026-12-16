@@ -99,7 +99,8 @@ export function MovePreview({ actor, view, plan, at, gm, send, disabled, cancel,
     const frame = requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [at.x, at.y, pinned, risk, reason]);
-  const fear = reason === 'blocked' && plan.strictness !== 'off' && fearLimit(actor, view.tokens)?.(actor, at) === false;
+  const fear = reason === 'blocked' && plan.strictness !== 'off' &&
+    fearLimit(actor, view.tokens, plan.alternating)?.(actor, at) === false;
   const details = fear ? msg('Нельзя приближаться к источнику страха.')
     : reason === 'range' ? [ru.missing, path!.cost - remaining, ru.feet].join(' ')
     : reason === 'access' ? ru.waiting : reason ? ru[reason]

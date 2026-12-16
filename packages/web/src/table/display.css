@@ -13,12 +13,33 @@
   font-size: var(--tv-text); text-align: center; line-height: 1.08;
 }
 .display .piece .avatar { align-self: start; width: 76%; }
-.display .piece .figure-side { bottom: 29%; }
 .display .piece[data-size=tiny] .tag { max-width: 100%; }
 .display .piece[data-quarter] .tag { display: none; }
 .display .piece:not([data-span="1"]) .avatar { align-self: center; width: 70%; }
 .display .piece:not([data-span="1"]) .tag { max-width: 99%; }
 .display .avatar .badge { top: 0; right: -18%; font-size: var(--tv-text); line-height: 1; min-width: 1.1em; }
+/* Keep the public HP gauge clear. The label already ends in the copy
+   number, so retain that end when space is tight. Small pieces with no
+   label still need their number, on the opposite rim from the gauge. */
+.display .piece .token-health ~ .badge { top: auto; bottom: -12%; right: 50%; transform: translateX(50%); }
+@container (width >= 3.65vw) {
+  /* Keep the allegiance visible between the top corner and the full TV
+     caption. The enemy diamond is a square rotated by 45 degrees. */
+  .display .piece:not([data-quarter]) .figure-side {
+    --caption: calc(1.08 * var(--tv-text));
+    --room: calc(66cqw - var(--caption));
+    bottom: max(29%, var(--caption) + 1cqw);
+    max-width: var(--room);
+  }
+  .display .piece[data-side=enemy]:not([data-quarter]) .figure-side {
+    max-width: calc(.7 * var(--room)); translate: 0 -21%;
+  }
+  .display .piece:not([data-quarter]) .token-health ~ .badge { display: none; }
+  .display .piece:not([data-quarter]):has(.token-health ~ .badge) .tag {
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: end;
+    white-space: normal; max-height: 1.08em; padding-inline: .1em;
+  }
+}
 /* At overview scale, an unreadable label would obscure the miniature. */
 @container (width < 3.65vw) {
   .display .piece .tag { display: none; }
@@ -81,23 +102,35 @@
 .initiative-display .initiative-person > div { gap: .06em; }
 .initiative-display .initiative-person small { font-size: 1em; }
 .initiative-display .initiative-person strong {
-  font-size: 1.16em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: 1.16em; line-height: 1.04; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
 }
 .initiative-display .initiative-current {
   background: #383426; border-left: .14em solid var(--gold); border-radius: .14em;
 }
 .initiative-display .initiative-current small { color: var(--gold); }
+.initiative-display .initiative-current:last-child { grid-column: 2 / -1; }
 .initiative-display .initiative-current strong { font-size: 1.32em; }
 .initiative-display .initiative-person strong[data-long=true] { font-size: 1em; }
-.initiative-display .initiative-current .avatar { width: 2.3em; font-size: 1.25em; }
-.initiative-display .initiative-next .avatar { width: 2.3em; }
+.initiative-display .initiative-current .avatar {
+  width: 2.3em; font-size: 1.25em;
+  outline: .055em solid #ffe09a; outline-offset: .09em; box-shadow: 0 0 .45em #ffce7240;
+}
+.initiative-display .initiative-next .avatar { width: 2.4em; }
+.initiative-display .initiative-person .badge { top: -.42em; }
 .display-upcoming {
-  list-style: none; margin: 0; padding: .2em .5em; border-left: 1px solid #42514e;
+  list-style: none; margin: 0; padding: .2em .5em .2em 0;
   display: flex; align-items: center; gap: .35em; color: var(--muted); font-variant-numeric: tabular-nums;
 }
-.display-upcoming .avatar { width: 1.8em; }
-.display-portrait .avatar .badge { top: -.22em; }
+.display-upcoming::before {
+  content: ''; width: .36em; height: .36em; margin-right: .16em;
+  border: solid currentColor; border-width: .09em .09em 0 0; transform: rotate(45deg);
+}
+.display-upcoming .avatar { width: 2em; }
+/* The number of a copy can have three digits. Give it space below the
+   portrait instead of covering the initial or touching the next portrait. */
+.display-upcoming .avatar:has(.badge) { bottom: .3em; }
+.display-upcoming .avatar .badge { top: calc(100% - .2em); right: 50%; transform: translateX(50%); }
 
 /* Stable height across automatically paged enemy cards and descriptions. */
 .enemy-strip {

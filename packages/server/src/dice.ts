@@ -5,6 +5,7 @@ import { defaultGrid } from '@vtt/shared/table/protocol.ts';
 import { visibleToken } from '@vtt/shared/table/fog.ts';
 
 type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
+// Feed limits per table and per private author. The display shows only the latest public roll.
 const publicLimit = 12;
 const privateLimit = 6;
 
@@ -26,6 +27,7 @@ export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targ
       visibleToken(scene.fog, scene.grid ?? defaultGrid, t))) return 'access';
   const hero = seat.role === 'play' ? scene.tokens.find(t => t.kind === 'hero' && t.id === seat.id) : undefined;
   if (seat.role === 'play' && !hero) return 'access';
+  // PHB 2014 pp. 6–7. Faces run from 1 through the die size, inclusive.
   const result = roll.kind === 'physical' ? roll : rollDice(roll, sides => randomInt(1, sides + 1));
   if (!result) return 'invalid';
   const entry: Roll = {

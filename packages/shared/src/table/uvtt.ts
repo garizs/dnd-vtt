@@ -158,6 +158,8 @@ export function parseUvtt(text: string) {
   if (width > 16_384 || height > 16_384 || text.length > 100 * 1024 * 1024) {
     warnings.push('Большая карта. Для загрузки может потребоваться много памяти.');
   }
+  // PHB 2014 p. 192. UVTT supplies pixels per cell. The table assigns
+  // the same five-foot scale to imported and hand-calibrated square grids.
   const grid = {
     type: 'square' as const, cellPx, cols, rows, origin, feetPerCell,
     offsetX: (Math.ceil(origin.x) - origin.x) * cellPx,

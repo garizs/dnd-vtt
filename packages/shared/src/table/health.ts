@@ -6,7 +6,8 @@ const points = z.int().min(0).max(healthLimit);
 const positive = points.min(1);
 
 export const healthChange = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('damage'), amount: positive }),
+  // PHB 2014 p. 197. Critical refers to failures at 0 HP. The input is final damage.
+  z.object({ kind: z.literal('damage'), amount: positive, critical: z.literal(true).optional() }),
   z.object({ kind: z.literal('heal'), amount: positive }),
   z.object({ kind: z.literal('temp'), amount: points }),
   z.object({ kind: z.literal('clear') }),
@@ -21,7 +22,8 @@ export function startingHealth(hp: number | null): Health | undefined {
   return hp === null ? undefined : { current: hp, max: hp, temp: 0 };
 }
 
-// SRD 5.1 pp. 96–98, Damage and Healing, Temporary Hit Points.
+// PHB 2014 pp. 196–198 / SRD 5.1 pp. 96–98. The player chooses
+// whether to replace temporary HP. Successive grants never stack.
 // https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=98
 // Use the same calculation for a private preview and the authoritative update.
 export function changeHealth(hp: Health | undefined, change: HealthChange): Health | undefined {

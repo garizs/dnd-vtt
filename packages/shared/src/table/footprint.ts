@@ -26,6 +26,8 @@ export function hostile(a: Token, b: Token) {
   const left = sideOf(a), right = sideOf(b);
   return left !== right && left !== 'neutral' && right !== 'neutral';
 }
+// PHB 2014 pp. 191–192 / SRD 5.1 p. 92. Convert 5, 10, 15 and ≥20 ft
+// to cell widths. Tiny has a single anchor and uses the table capacity above.
 export function span(t: Piece) {
   switch (sizeOf(t)) {
     case 'large': return 2;

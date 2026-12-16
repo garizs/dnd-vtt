@@ -84,6 +84,7 @@ export function collect(campaign: Campaign, scene: Scene, seat: Seat, cmd: Reque
   if (cmd.type === 'finishInitiative') {
     if (cmd.revision !== call.revision) return 'stale';
     if (cmd.start) {
+      // PHB 2014 p. 189. Highest initiative starts round one.
       const scores = Object.fromEntries(Object.entries(call.entries).map(([id, row]) => [id, row.total]));
       const order = sortInitiative(visibleIds(scene), scores);
       const active = new Set(scene.tokens.filter(eligible).map(t => t.id));
@@ -109,6 +110,7 @@ export function collect(campaign: Campaign, scene: Scene, seat: Seat, cmd: Reque
     // profile includes the sheet's proficiency, feats and special modifiers.
     const fixed = participant.kind === 'mob' ? participant.stats?.creature?.initiative : campaign.sheets?.[cmd.id]?.profile.initiative;
     if (fixed != null && roll.bonus != null && fixed !== roll.bonus) return 'access';
+    // No sheet or manual modifier means an unmodified roll at this table.
     const bonus = fixed ?? roll.bonus ?? 0;
     const faces = [randomInt(1, 21)];
     if (roll.mode !== 'normal') faces.push(randomInt(1, 21));

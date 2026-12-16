@@ -55,7 +55,8 @@ function HealthValue({ health }: { health: Health }) {
   </span>;
 }
 
-export function HealthDialog({ token, gm, send, disabled, error, close, initial }: {
+export function HealthDialog({ token, gm, bound, send, disabled, error, close, initial }: {
+  bound: boolean;
   token: Token; gm: boolean; send: Send; disabled: boolean; error: string; close: () => void; initial?: Initial;
 }) {
   const [editing, setEditing] = useState(() => draft(token, initial?.digit));
@@ -63,6 +64,7 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
   const [kind, setKind] = useState<Operation>(initial?.heal ? 'heal' : 'damage');
   const [amount, setAmount] = useState(token.health?.max ? initial?.digit ?? '' : '');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [critical, setCritical] = useState(false);
   const amountInput = useRef<HTMLInputElement>(null);
   const maxInput = useRef<HTMLInputElement>(null);
   const conflict = token.id !== editing.id || (token.healthRevision ?? 0) !== editing.revision;
@@ -76,6 +78,7 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
   const quickChange: HealthChange | undefined = editing.health && value !== undefined ? { kind, amount: value } : undefined;
   const change = manual ? manualChange : quickChange;
   const preview = change ? changeHealth(editing.health, change) : undefined;
+  const atZero = bound && editing.health?.current === 0;
 
   useEffect(() => {
     const input = manual ? maxInput.current : amountInput.current;
@@ -85,7 +88,8 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
 
   function submit(next: HealthChange | undefined) {
     if (locked || !next) return;
-    send({ type: 'health', id: editing.id, revision: editing.revision, change: next }, close);
+    const change = atZero && critical && next.kind === 'damage' ? { ...next, critical: true as const } : next;
+    send({ type: 'health', id: editing.id, revision: editing.revision, change }, close);
   }
 
   function save(event: FormEvent) {
@@ -116,6 +120,7 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
   }
 
   function reload() {
+    setCritical(false);
     setEditing(draft(token));
     setManual(!token.health?.max);
     setConfirmClear(false);
@@ -159,7 +164,7 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
             const Icon = operations[operation].icon;
             return <button key={operation} type="button" data-testid={'health-kind-' + operation}
               className={'health-kind health-kind-' + operation} aria-pressed={kind === operation} disabled={locked}
-              onClick={() => { setKind(operation); amountInput.current?.focus(); }}><Icon />{operations[operation].label}</button>;
+              onClick={() => { setKind(operation); setCritical(false); amountInput.current?.focus(); }}><Icon />{operations[operation].label}</button>;
           })}
         </div>
         <label className="health-amount">{kind === 'temp' ? msg('Новое количество временных HP') : kind === 'heal' ? msg('Сколько восстановить') : msg('Сколько урона')}
@@ -167,7 +172,16 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
             maxLength={4} autoComplete="off" required value={amount} disabled={locked} placeholder="0" onKeyDown={key}
             onChange={event => { if (/^\d{0,4}$/.test(event.target.value)) setAmount(event.target.value); }} />
         </label>
-        <small>{kind === 'temp' ? msg('Заменяют прежние без сложения. 0 снимает временные HP.')
+        {atZero && kind === 'damage' && <label className="health-critical">
+          <input type="checkbox" checked={critical} disabled={locked} data-testid="health-critical"
+            onChange={event => setCritical(event.target.checked)} />
+          {msg('Критическое попадание при 0 HP')}
+        </label>}
+        <small>{atZero && kind === 'damage'
+          ? value && value >= editing.health!.max ? msg('Урон достиг максимума HP. В листе будут отмечены три провала.')
+            : critical ? msg('Введите итоговый урон. Герой получит два провала спасброска от смерти.')
+            : msg('Герой получит один провал спасброска от смерти, даже если урон поглотят временные HP.')
+          : kind === 'temp' ? msg('Заменяют прежние без сложения. 0 снимает временные HP.')
           : kind === 'heal' ? msg('Лечение до максимума. Временные HP сохранятся.') : msg('Сначала расходуются временные HP, затем текущие.')}</small>
       </>}
       {preview && <div className={'health-preview health-preview-' + (manual ? 'set' : kind)} data-testid="health-preview" aria-live="polite">
@@ -182,13 +196,13 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
       {gm && !manual && <small className="health-shortcut">Enter — {kind === 'heal' ? msg('лечение') : kind === 'temp' ? msg('временные HP') : msg('урон')}{msg(' · Shift + Enter — лечение')}</small>}
       {editing.health && <div className="health-management">
         {!!editing.health.max && <button type="button" className="plain" disabled={locked} data-testid="health-manual"
-          onClick={() => { setManual(!manual); setConfirmClear(false); }}>
+          onClick={() => { setManual(!manual); setConfirmClear(false); setCritical(false); }}>
           {manual ? <ArrowRight /> : <Pencil />}{manual ? msg('К урону и лечению') : msg('Исправить вручную')}
         </button>}
-        {!confirmClear && <button type="button" className="plain health-disable" disabled={locked}
+        {!bound && !confirmClear && <button type="button" className="plain health-disable" disabled={locked}
           data-testid="health-clear" onClick={() => setConfirmClear(true)}>{msg('Отключить учёт HP')}</button>}
       </div>}
-      {confirmClear && <div className="health-clear-confirm">
+      {!bound && confirmClear && <div className="health-clear-confirm">
         <p>{msg('Убрать текущие, максимальные и временные HP? Их можно будет задать заново.')}</p>
         <div><button type="button" className="danger" data-testid="health-clear-confirm" disabled={locked}
           onClick={() => submit({ kind: 'clear' })}><X />{msg('Отключить')}</button>

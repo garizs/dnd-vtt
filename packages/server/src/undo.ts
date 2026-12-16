@@ -28,7 +28,10 @@ const edits = {
 export function rememberEdit(before: Campaign, cmd: Command): Undo | undefined {
   if (!Object.hasOwn(edits, cmd.type)) return;
   if (cmd.type === 'remove' && Object.values(before.owners).includes(cmd.id)) return;
-  return { before, ticket: { id: randomUUID(), label: edits[cmd.type as keyof typeof edits] } };
+  return { before, ticket: {
+    id: randomUUID(), label: edits[cmd.type as keyof typeof edits],
+    healthTarget: cmd.type === 'health' ? cmd.id : undefined,
+  } };
 }
 
 // A late command sent against the old state must not suddenly become valid again.

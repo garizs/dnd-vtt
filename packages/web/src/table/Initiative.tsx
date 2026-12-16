@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swords, Trash2 } from 'lucide-react';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '@vtt/shared/table/initiative.ts';
@@ -40,11 +40,12 @@ export function participants(view: View) {
   return { active, next };
 }
 
-function Person({ token, images, label, role, portrait }: {
-  token: Token; images: Map<string, string>; label: string; role: 'current' | 'next'; portrait?: ReactNode;
+function Person({ token, images, view, label, role, display }: PublicProps & {
+  token: Token; label: string; role: 'current' | 'next'; display?: boolean;
 }) {
-  return <div className={'initiative-person initiative-' + role} data-initiative-role={role}>
-    {portrait ?? <Avatar token={token} images={images} />}
+  return <div className={'initiative-person initiative-' + role} data-initiative-role={role}
+    aria-current={role === 'current' ? 'step' : undefined}>
+    {display ? <DisplayPortrait {...{ token, view, images }} /> : <Avatar {...{ token, view, images }} />}
     <div><small>{label}</small><strong title={token.name} data-long={token.name.length > 12}>{token.name}</strong></div>
   </div>;
 }
@@ -115,7 +116,7 @@ function InitiativeEditor({ view, initiative, images, send, disabled, close }: P
           return <li key={id} data-token-id={id}
             className={[id === view.turn && 'is-current', token.defeated && 'is-skipped'].filter(Boolean).join(' ')}>
             <span className="initiative-position">{index + 1}</span>
-            <Avatar token={token} images={images} />
+            <Avatar token={token} images={images} view={view} />
             <label><span>{token.name}</span>
               {token.defeated && <small className="initiative-skipped">{text.skipped}</small>}
               <input type="number" min={-999} max={999} step={1} placeholder="—"
@@ -197,7 +198,7 @@ function DelayTurn({ view, initiative, active, images, send, disabled, close }: 
               send({ type: 'delay', id: active.id, revision: initiative.revision, after: token.id });
               close();
             }}>
-            <Avatar token={token} images={images} />
+            <Avatar token={token} images={images} view={view} />
             <span>{token.name}<small>{coord(token)}</small></span>
             <ArrowRight />
           </button>)}
@@ -244,8 +245,8 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
         <button className="plain" title={text.endCombat} disabled={disabled}
           onClick={() => setEditing('end')}>{text.endCombat}</button></header>
       <div className="initiative-pair">
-        <Person token={active} images={images} label={text.current} role="current" />
-        {next && <Person token={next} images={images} label={text.next} role="next" />}
+        <Person token={active} {...{ images, view }} label={text.current} role="current" />
+        {next && <Person token={next} {...{ images, view }} label={text.next} role="next" />}
       </div>
       <div className="actions">
         <button className="primary wide" title={text.nextTurn + msg(' · Пробел')} disabled={disabled}
@@ -273,8 +274,8 @@ export function PhoneInitiative({ view, images, send, disabled }: Props) {
       {mine ? <strong className="initiative-your-turn">{text.yourTurn}</strong>
         : next?.id === view.self && <span className="initiative-you-next">{text.youNext}</span>}</header>
     <div className="initiative-pair">
-      {!mine && <Person token={active} images={images} label={text.current} role="current" />}
-      {next && <Person token={next} images={images} label={text.next} role="next" />}
+      {!mine && <Person token={active} {...{ images, view }} label={text.current} role="current" />}
+      {next && <Person token={next} {...{ images, view }} label={text.next} role="next" />}
       {mine && <button disabled={disabled}
         onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
         <Check />{text.endTurn}</button>}
@@ -282,28 +283,34 @@ export function PhoneInitiative({ view, images, send, disabled }: Props) {
   </section>;
 }
 
-export function DisplayInitiative({ view, images }: PublicProps) {
-  const { active, next } = participants(view);
+export function DisplayInitiative({ view: source, images }: PublicProps) {
+  // A GM frame can contain names and portraits that have never been revealed.
+  const view = source.preview ?? source;
   const initiative = view.initiative;
-  if (!view.turn || !initiative || !active || active.hidden) return null;
+  if (view.activeId || view.curtain || view.paused || view.presentation || !view.turn || !initiative) return null;
   const { order } = initiative;
-  const start = order.indexOf(active.id);
-  if (start < 0) return null;
-  const available = new Map(view.tokens.filter(t => !t.hidden && !t.defeated && t.id !== next?.id).map(t => [t.id, t]));
-  const upcoming = [...order.slice(start + 1), ...order.slice(0, start)]
+  const start = order.indexOf(view.turn);
+  const available = new Map(view.tokens.filter(t => !t.hidden && !t.defeated).map(t => [t.id, t]));
+  const active = available.get(view.turn);
+  if (start < 0 || !active) return null;
+  // Show each eligible portrait once, even when only the current actor can
+  // take a turn. The overflow count must exclude absent and skipped actors.
+  const [next, ...upcoming] = [...order.slice(start + 1), ...order.slice(0, start)]
     .map(id => available.get(id)).filter(token => token !== undefined);
   const limit = view.invite ? 4 : 8;
-  const portrait = (token: Token) => <DisplayPortrait {...{ token, view, images }} />;
+  const remaining = upcoming.length - limit;
   return <>
-    <div className="banner initiative-display" data-initiative="display" aria-label={text.initiative}>
+    <section className="banner initiative-display" data-initiative="display" aria-label={text.initiative}>
       <span className="initiative-round" data-initiative-role="round">{text.round}<strong>{initiative.round}</strong></span>
-      <Person token={active} images={images} label={text.current} role="current" portrait={portrait(active)} />
-      {next && <Person token={next} images={images} label={text.next} role="next" portrait={portrait(next)} />}
-      {!!upcoming.length && <ol className="display-upcoming" aria-label={text.upcoming}>
-        {upcoming.slice(0, limit).map(token => <li key={token.id} aria-label={token.name}>{portrait(token)}</li>)}
-        {upcoming.length > limit && <li>+{upcoming.length - limit}</li>}
+      <Person token={active} {...{ images, view }} label={text.current} role="current" display />
+      {next && <Person token={next} {...{ images, view }} label={text.next} role="next" display />}
+      {!!upcoming.length && <ol className="display-upcoming" data-initiative-role="upcoming" start={3} aria-label={text.upcoming}>
+        {upcoming.slice(0, limit).map(token => <li key={token.id} aria-label={token.name}>
+          <DisplayPortrait {...{ token, view, images }} />
+        </li>)}
+        {remaining > 0 && <li aria-label={msg`Ещё участников в очереди — ${remaining}`}>+{remaining}</li>}
       </ol>}
-    </div>
+    </section>
     <EnemyStrip key={active.id} view={view} images={images} />
   </>;
 }

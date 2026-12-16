@@ -14,6 +14,7 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
   const [undo, setUndo] = useState<Undo>();
   const target = view.tokens.find(t => t.id === edit?.id);
   const updated = undo && view.tokens.find(t => t.id === undo.id && t.healthRevision === undo.revision);
+  const bound = (id: string) => gm && !!view.lobby?.sheetHeroes.includes(id);
 
   useEffect(() => {
     setEdit(undefined);
@@ -39,10 +40,15 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
   };
   const open = (token: Token, initial?: Edit['initial']) => setEdit({ id: token.id, initial });
   const dialog = target && !view.paused && <HealthDialog key={target.id} token={target} gm={gm}
-    initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
-  const undoButton = updated && undo && <button type="button" className="plain hp-undo" disabled={disabled}
+    bound={bound(target.id)} initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
+  // Reverting HP alone can leave a sheet's saves, concentration or rage
+  // changed. Only the matching server snapshot can restore them together.
+  const revert = updated && undo && (bound(undo.id)
+    ? view.undo?.healthTarget === undo.id ? { type: 'undo' as const, id: view.undo.id } : undefined
+    : { type: 'health' as const, ...undo });
+  const undoButton = updated && revert && <button type="button" className="plain hp-undo" disabled={disabled}
     data-testid="health-undo" title={msg('Отменить последнее изменение HP · ') + updated.name}
-    onClick={() => send({ type: 'health', ...undo }, () => setUndo(undefined))}>
+    onClick={() => send(revert, () => setUndo(undefined))}>
     <Undo2 />{msg('Отменить изменение HP')}{gm && <span> · {updated.name}</span>}
   </button>;
   return { open, dialog, undoButton };

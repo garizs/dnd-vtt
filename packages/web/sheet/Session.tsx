@@ -76,7 +76,7 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
   }
   if (!view.initiative || entered) return null;
   return <div className="session-banner">
-    <span><b>{msg('Начался бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative?.round}</small></span>
+    <span role="status"><b>{msg('Начался бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative?.round}</small></span>
     <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>{msg('Вступить в бой')}</button>
   </div>;
 }
@@ -131,27 +131,39 @@ function Join({ c, sheet }: TableCombatProps) {
     <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>{msg('Получить новый код')}</button>
     <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
   </div>;
+  const canJoin = !!profile && code.length === 4 && !busy && !submit && target != null;
+  function join() {
+    if (!canJoin) return;
+    setSubmit('join');
+    connect(target);
+  }
   return <details className="session-card" open={!!invite || active || undefined}>
     <summary>{msg('Подключиться к столу')}</summary>
-    <p>{msg('Подключитесь к Wi-Fi мастера. На его ПК попадут боевые параметры только этого героя. Заметки и другие герои останутся на телефоне.')}</p>
-    {profile && <div className="session-profile"><strong>{profile.name}</strong>
+    <p>{msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
+    {profile && <div className="session-profile">
+      <div className="session-name">
+        <strong>{profile.name}</strong>
+        <span role="status">{msg('Цвет')} · {ru.colors[colors.indexOf(color)]}</span>
+      </div>
       <span>HP {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{profile.ac}</span>
       <span>{msg('Инициатива ')}{profile.initiative >= 0 ? '+' : ''}{profile.initiative}</span>
       <span>{profile.speed}{msg(' фт')}</span></div>}
     <div className="session-colors" role="group" aria-label={msg("Цвет миниатюры")}>
       {colors.map((value, i) => <button key={value} type="button" aria-label={msg('Цвет ') + (i + 1)}
-        aria-pressed={color === value} style={{ background: value }} onClick={() => setColor(value)}>
-        {color === value ? '✓' : ''}</button>)}
+        title={ru.colors[i]} aria-pressed={color === value} onClick={() => setColor(value)}>
+        <span aria-hidden="true" style={{ background: value }}>{color === value ? '✓' : ''}</span>
+      </button>)}
     </div>
     {installedSheet && <TableAddress address={address} setAddress={setAddress} setCode={setCode}
       disabled={(active && !unavailable) || busy || !!submit} />}
     <label>{msg('Код с экрана стола')}
-      <input type="text" inputMode="numeric" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
+      <input type="text" inputMode="numeric" enterKeyHint="go" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.repeat && !event.nativeEvent.isComposing) join(); }}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
     {(derived.problem || error) && <p ref={notice} role="alert">{derived.problem || error}</p>}
-    <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || !!submit || target == null}
-      onClick={() => { setSubmit('join'); connect(target!); }}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение') : msg('Подключиться')}</button>
+    <button className="primary" data-testid="sheet-join" disabled={!canJoin}
+      onClick={join}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение') : msg('Подключиться')}</button>
     <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
       onClick={() => { setSubmit('recover'); connect(target!); }}>{msg('Продолжить с другого телефона')}</button>
     {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
@@ -171,6 +183,11 @@ function Combat(props: TableCombatProps) {
   const session = useSession();
   const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict, canSave } = session;
   const [confirm, setConfirm] = useState(false);
+  const disconnect = useRef<HTMLButtonElement>(null);
+  function cancelExit() {
+    setConfirm(false);
+    disconnect.current?.focus();
+  }
   const selected = useStore(s => s.rollMode);
   const set = useStore(s => s.setRollMode);
   const storageError = useStore(s => s.storageError);
@@ -178,14 +195,16 @@ function Combat(props: TableCombatProps) {
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b>
-      <button className="small" data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>{msg('Отключиться')}</button>
+      <button ref={disconnect} aria-expanded={confirm} data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}
+        onKeyDown={e => { if (confirm && e.key === 'Escape') cancelExit(); }}>{msg('Отключиться')}</button>
     </div>
-    {confirm && <div>
+    {confirm && <div className="session-leave" role="group" aria-label={msg('Выход из сессии')}
+      onKeyDown={e => { if (e.key === 'Escape') cancelExit(); }}>
       <p>{storageError ?? (!canSave ? msg('При выходе останется последняя сохранённая версия героя.')
         : msg('Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.'))}</p>
       {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>{msg('Сохранить и выйти')}</button>}
       {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>{msg('Выйти без новых изменений')}</button>}
-      <button onClick={() => setConfirm(false)}>{msg('Отмена')}</button>
+      <button onClick={cancelExit}>{msg('Отмена')}</button>
     </div>}
     {error && <p role="alert">{error}</p>}
     {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
@@ -230,7 +249,7 @@ function Turn({ sheet, c }: TableCombatProps) {
     ['reaction', msg('Реакция'), actions.reaction], ['dash', msg('Рывок'), action],
     ['disengage', msg('Отход'), action], [actions.prone ? 'stand' : 'prone', actions.prone ? msg('Встать') : msg('Лечь'), actions.prone && !canStandUp(token)],
   ] as const;
-  return <><div className="session-turn">{buttons.map(([kind, label, used]) => <button key={kind}
+  return <><div className="session-turn" role="group" aria-label={msg('Действия в бою')}>{buttons.map(([kind, label, used]) => <button key={kind}
     title={kind === 'stand' ? (used ? msg('Недостаточно движения') : msg('Встать за ') + standCost(effectiveSpeed(token)) + msg(' фт')) : undefined}
     disabled={disabled || token.defeated || !!used || view.pendingMove?.id === token.id || (!mine && kind !== 'reaction')}
     onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,

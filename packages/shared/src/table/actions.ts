@@ -67,12 +67,14 @@ export function canStandUp(token: Token) {
   return speed > 0 && token.movement!.spent + standCost(speed) <= movementBudget(token);
 }
 
-// Apply to the server's draft only. PHB 2014 pp. 189–192 / SRD 5.1 pp. 90–93.
+// Apply to the server's draft only. PHB 2014 pp. 189–193 / SRD 5.1 pp. 90–93.
 // The table adjudicates triggers, special abilities and bonus action eligibility.
 export function applyAction(
   token: Token, turn: string | null, gm: boolean, change: ActionChange,
 ): 'access' | 'range' | undefined {
   if (change.kind !== 'conditions' && (token.defeated || (!turn && change.kind !== 'mode'))) return 'access';
+  // PHB 2014 pp. 189–190, 290–292. Incapacitation prevents actions,
+  // bonus actions and reactions. Zero speed alone does not.
   // Selecting a mode or trying to stand uses the normal movement checks.
   // Standing at zero speed reports the same movement error for every cause.
   if (!gm && change.kind !== 'mode' && change.kind !== 'stand' && incapacitated(token.movement?.conditions)) return 'access';
@@ -84,6 +86,7 @@ export function applyAction(
     case 'ready':
     case 'dash':
     case 'disengage': {
+      // One tracked Ready per participant is a table constraint.
       if (!mine || (change.kind === 'ready' && state.ready)) return 'access';
       // PHB 2014 p. 72. Every new main action ends the previous Attack
       // sequence. Replace the object so a failed spell can discard its draft.

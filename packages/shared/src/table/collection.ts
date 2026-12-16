@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
+// Same editor range as manual initiative. A physical roll supplies its total.
 const score = z.int().min(-999).max(999);
+// PHB 2014 pp. 173, 189. One Dexterity check, with one extra d20
+// for advantage or disadvantage. Add the modifier once.
 const die = z.int().min(1).max(20);
 const mode = z.enum(['normal', 'advantage', 'disadvantage']);
 export const initiativeInput = z.discriminatedUnion('kind', [
