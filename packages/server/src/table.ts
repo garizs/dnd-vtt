@@ -249,6 +249,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           view.pendingMove = { request, id, at, cost, exits, waypoints };
         }
         const active = currentScene(campaign);
+        if (active !== scene && !campaign.curtain && !campaign.presentation) {
+          view.live = projectFor(campaign, active, { role: 'display' }, invite);
+          publicRoster(view.live);
+          if (signal) view.live.signal = signal;
+        }
         view.awaitingLocation = active !== scene && active.pendingMove
           ? active.id : campaign.scenes.find(s => s !== scene && s.pendingMove)?.id;
         view.soundtrack = campaign.soundtrack;
@@ -264,13 +269,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       // Compare only persistent projections. A private edit must not send
       // a public frame merely to remove an old trail. A round trip may
       // also create a new trail with no change to the token's position.
-      const display = seat.role === 'display' ? view : seat.role === 'gm' ? view.preview : undefined;
+      const display = seat.role === 'display' ? view : seat.role === 'gm' ? view.live ?? view.preview : undefined;
       const showTrail = trail && display?.locationId === campaign.activeId
         && display.tokens.some(t => t.id === trail.token);
       if (client.previous === snapshot && !showTrail) continue;
       client.previous = snapshot;
       // Only transfer artwork referenced by this seat's projection, once per connection.
-      for (const hash of [view.presentation?.image, view.map, ...view.tokens.map(t => t.portrait)]) {
+      const extra = view.live ? [view.live.map, ...view.live.tokens.map(t => t.portrait)] : [];
+      for (const hash of [view.presentation?.image, view.map, ...view.tokens.map(t => t.portrait), ...extra]) {
         if (!hash || sent.has(hash)) continue;
         send(socket, { type: 'image', hash, data: String(read.get(hash)!.data) });
         sent.add(hash);
@@ -748,6 +754,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             next.casts ??= [];
             next.casts.push({
               id: cmd.id, operation: cmd.operation, label: cmd.label, targets: cmd.targets, area: cmd.area, level,
+              range: cmd.range, attack: spell.attack ?? undefined, save: spell.save ?? undefined,
             });
             break;
           }

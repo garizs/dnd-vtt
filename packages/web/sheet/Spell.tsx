@@ -12,6 +12,8 @@ import { ru } from '../src/table/ru.ts';
 import { operationId } from './operation.ts';
 import { useSession } from './Session.tsx';
 import { SpellMap, type SpellSelection } from './TableMap.tsx';
+import { SpellDistance } from '../src/table/SpellDistance.tsx';
+import { sheetRange } from './spellRange.ts';
 import './Spell.css';
 
 function cost({ access, result, source, sheet }: TableSpellProps) {
@@ -62,6 +64,7 @@ export function Spell(props: TableSpellProps) {
       type: 'cast', id: me.id, operation, revision: profile.revision,
       initiativeRevision: view.initiative?.revision ?? null, actionRevision: actionsOf(me).revision,
       slotRevision, request, targets: value.targets, area: value.area, label: result.spell.name,
+      range: sheetRange(result.spell.range),
     }, onAck);
   };
   const unavailable = me.defeated ? msg('Герой повержен.') : incapacitated(me.movement?.conditions)
@@ -92,6 +95,7 @@ function Draft(props: DraftProps) {
   const ritualBlocked = combat ? msg('Завершить ритуал можно вне боя.') : ritual?.blocked;
   const replacing = spell.conc && c.concentration && catalog.spells[c.concentration];
   const targets = view.tokens.filter(token => !token.hidden && value.targets.includes(token.id));
+  const actor = view.tokens.find(t => t.id === view.self);
   const locked = disabled || !!unavailable || targets.length !== value.targets.length;
   const cast = (asRitual: boolean) => {
     if (locked || (asRitual ? !ritual || ritualBlocked : access.ritualOnly || blocked)) return;
@@ -101,9 +105,9 @@ function Draft(props: DraftProps) {
   return <section className="table-spell" aria-label={msg("Применение за столом")}>
     <SpellMap view={view} images={images} disabled={disabled}
       value={value} onChange={setValue} aoe={spell.aoe} />
-    {!value.area && <div className="tip" role="status">
-      {targets.length ? msg('Цели · ') + targets.map(token => token.name).join(', ') : msg('Без целей на карте')}
-    </div>}
+    {actor && <SpellDistance actor={actor} targets={targets} origin={value.area?.origin}
+      range={sheetRange(spell.range)} alternating={view.alternating} />}
+    {!value.area && !targets.length && <div className="tip" role="status">{msg('Без целей на карте')}</div>}
     {replacing && <div className="warn-box">{msg('Концентрация на «')}{replacing.name}{msg('» закончится.')}</div>}
     {error && <div className="bad-box" role="alert">{error}</div>}
     {unavailable && <div className="warn-box" role="status">{unavailable}</div>}

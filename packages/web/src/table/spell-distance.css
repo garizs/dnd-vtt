@@ -1,0 +1,12 @@
+.spell-distances {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
+  margin-block: 6px; font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.4;
+}
+.spell-distances > strong { font-size: 13px; }
+.spell-distance { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.spell-distance span { overflow-wrap: anywhere; }
+.spell-distance small {
+  grid-column: 1 / -1; font-size: 13px; font-weight: 600;
+  border-inline-start: 3px solid currentColor; padding-inline-start: 6px;
+  color: var(--bad, #ffb790);
+}

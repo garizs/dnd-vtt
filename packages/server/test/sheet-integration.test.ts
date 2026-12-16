@@ -440,13 +440,31 @@ it('rejects invalid templates, hidden or removed targets and stale drafts withou
   expect(player.view).toEqual(before);
   expect(gm.view.casts).toBeUndefined();
   ack(await player.send({ ...cmd, targets: [visible!.id] }));
-  expect(gm.view.casts).toEqual([{ id: cmd.id, operation: cmd.operation, targets: [visible!.id], label: cmd.label, level: 2 }]);
+  expect(gm.view.casts).toEqual([{ id: cmd.id, operation: cmd.operation, targets: [visible!.id], label: cmd.label,
+    level: 2, save: { ability: 'wis', dc: 15 } }]);
   const resolve = { type: 'resolveCast' as const, operation: cmd.operation, context: cmd.context, revision: 0, show: true };
   expect(await gm.send(resolve)).toEqual(rejected('stale'));
   ack(await gm.send({ ...resolve, show: false }));
   expect(gm.view.casts).toEqual([]);
   expect(token(player).slots?.revision).toBe(1);
   privateTraffic(player, hidden.id, hidden.name);
+});
+
+it('takes the spell attack from the registered source and treats distance as private advice for the GM', async () => {
+  const { gm, tv, player, code } = await setup();
+  const claim = join(code);
+  claim.profile.spells[0]!.attack = 0;
+  claim.profile.spells[0]!.save = null;
+  ack(await player.send(claim));
+  const target = player.view.tokens.find(t => t.kind === 'mob')!;
+  const cmd = { ...cast(player), range: 5, attack: 99, save: { ability: 'dex', dc: 99 }, targets: [target.id] };
+  const before = tv.traffic.length;
+  ack(await player.send(cmd));
+  expect(gm.view.casts?.[0]).toMatchObject({ attack: 0, range: 5, targets: [target.id] });
+  expect(gm.view.casts?.[0]?.save).toBeUndefined();
+  expect(gm.view.preview?.casts).toBeUndefined();
+  expect(tv.traffic).toHaveLength(before);
+  expect(token(player).slots?.revision).toBe(1);
 });
 
 it('sends the private cast only to the GM and publishes just its area after the GM confirms', async () => {
@@ -456,10 +474,11 @@ it('sends the private cast only to the GM and publishes just its area after the 
   ack(await other.send(join(code, 'hero-private-b')));
   ack(await gm.send({ type: 'turn', id }));
   const hidden = gm.view.tokens.find(t => t.hidden)!;
-  const cmd = { ...cast(player), area: sphere };
+  const cmd = { ...cast(player), area: sphere, range: 30 };
   const before = [tv.traffic.length, other.traffic.length];
   ack(await player.send(cmd));
-  expect(gm.view.casts).toEqual([{ id, operation: cmd.operation, area: sphere, label: cmd.label, level: 2, targets: [] }]);
+  expect(gm.view.casts).toEqual([{ id, operation: cmd.operation, area: sphere, label: cmd.label, level: 2, targets: [],
+    range: 30, save: { ability: 'wis', dc: 15 } }]);
   expect(player.view.sheet).toMatchObject({
     operation: cmd.operation, revision: 1, turnSpells: [{ economy: 'action', level: 2 }],
     concentration: { id: cmd.request.spellId, slot: 2 },

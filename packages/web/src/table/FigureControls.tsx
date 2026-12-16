@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ArrowUp, ChevronDown, RotateCcw, RotateCw } from 'lucide-react';
 import { sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { figureOf, sideNames, span, type Figure } from '@vtt/shared/table/footprint.ts';
@@ -7,14 +7,15 @@ import type { Token } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import './figure-controls.css';
 
-type Props = { token: Token; send: Send; disabled: boolean };
+type Props = { token: Token; send: Send; disabled: boolean; openRef?: Ref<HTMLButtonElement> };
 type Draft = Pick<Figure, 'size' | 'side'> & { revision: number; facing: string; space: string };
 
-function Editor({ token, send, disabled }: Props) {
+function Editor({ token, send, disabled, openRef }: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(openRef, () => trigger.current!, []);
   const panel = useId();
   const saved = figureOf(token);
   const revision = token.figureRevision ?? 0;

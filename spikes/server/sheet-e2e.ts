@@ -341,6 +341,9 @@ try {
   const spellMap = wizard.getByTestId('spell-map');
   await spellMap.getByRole('button', { name: /Конус/ }).tap();
   await spellMap.locator('.area-aim').waitFor();
+  const distances = wizard.getByTestId('spell-distances');
+  await distances.getByText('От себя', { exact: true }).waitFor();
+  await distances.getByText('0 фт', { exact: true }).waitFor();
   await capture(wizard, 'area-360');
   await wizard.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
   await wizard.locator('[data-spell=magic-missile]').tap();
@@ -352,6 +355,10 @@ try {
   const wolf = spellMap.getByRole('button', { name: /Волк/ });
   await wolf.tap();
   assert.equal(await wolf.getAttribute('aria-pressed'), 'true');
+  // PHB 2014 pp. 192, 257. D5 to M6 is nine squares. The target is in range.
+  await distances.getByText('Дальность 120 фт').waitFor();
+  await distances.getByText('45 фт', { exact: true }).waitFor();
+  assert.equal(await wizard.getByTestId('distance-warning').count(), 0);
   assert.equal(await spellMap.getByText(/Вожак/).count(), 0);
   assert.equal(owner.sent.length, before);
   await capture(wizard, 'target-360');
@@ -379,6 +386,8 @@ try {
   const missile = gm.getByRole('dialog', { name: 'Волшебная стрела' });
   await missile.getByText('Мира · Уровень 2').waitFor();
   await missile.getByText('Волк · M6').waitFor();
+  await missile.getByTestId('spell-distances').getByText('45 фт', { exact: true }).waitFor();
+  await missile.getByText('Дальность 120 фт').waitFor();
   await capture(gm, 'gm-target');
   await missile.getByRole('button', { name: 'Принято' }).click();
   await pending.waitFor({ state: 'hidden' });

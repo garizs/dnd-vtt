@@ -48,6 +48,36 @@ it('plans only two coarse layers within five tiles for large and fractional pyra
   }
 });
 
+it('keeps a live masked TV projection while editing another map and revokes access behind the curtain', async () => {
+  const { gm, tv, player, key, seats, active, id, full, publicId, get } = await prepare();
+  ack(await gm.send({ type: 'showScene', id }));
+  expect(gm.view.live).toBeUndefined();
+  const publicTile = await get(publicId, seats[0]);
+  expect(publicTile.statusCode).toBe(200);
+  ack(await gm.send({ type: 'selectScene', id: active }));
+  expect(gm.view.preview!.locationId).toBe(active);
+  expect(gm.view.live).toEqual(tv.view);
+  expect(gm.view.live!.art!.id).toBe(publicId);
+  expect(gm.view.live!.tokens.some(t => t.hidden || t.stats || t.health)).toBe(false);
+  expect((await get(publicId, key)).statusCode).toBe(404);
+  expect((await get(publicId, gm.view.displayKey)).rawPayload).toEqual(publicTile.rawPayload);
+  expect((await get(publicId, gm.view.displayKey, 0, 1)).statusCode).toBe(404);
+  expect((await get(full, key)).statusCode).toBe(404);
+  expect((await get(publicId, gm.view.displayKey, 1, 0, 'https://garizs.github.io')).statusCode).toBe(404);
+  for (const receiver of [tv, player]) {
+    expect(receiver.view.live).toBeUndefined();
+    expect(receiver.view.preview).toBeUndefined();
+    expect(JSON.stringify(receiver.traffic)).not.toContain(full);
+  }
+  ack(await gm.send({ type: 'curtain', closed: true }));
+  expect(gm.view.live).toBeUndefined();
+  expect((await get(publicId, key)).statusCode).toBe(404);
+  expect((await get(publicId, gm.view.displayKey)).statusCode).toBe(404);
+  ack(await gm.send({ type: 'curtain', closed: false }));
+  expect(gm.view.live).toEqual(tv.view);
+  expect((await get(publicId, gm.view.displayKey)).statusCode).toBe(200);
+});
+
 it('preloads an unselected map for the GM alone, then reuses the masked server tile only after reveal', async () => {
   const { gm, tv, player, key, seats, active, id, plan, full, publicId, asset, get, initial, traffic } = await prepare();
   expect(plan.art).toBe(full);

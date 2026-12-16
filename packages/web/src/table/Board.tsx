@@ -59,6 +59,7 @@ type Props = {
   selected?: string;
   at?: Cell;
   select?: (id: string) => void;
+  tokenMenu?: (id: string, x: number, y: number) => void;
   target?: (cell: Cell, dragged?: string) => void;
   zoom?: boolean;
   plan?: MovePlan;
@@ -114,7 +115,7 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, target, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view, images, selected, at, select, tokenMenu, target, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -122,6 +123,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   const measuring = !!signals?.points;
   // The separate targeting board for spells must keep its normal tap gesture.
   const inspect = mode === 'play' && !!signals && !measuring && !aiming;
+  const menu = mode === 'gm' && !measuring && !aiming ? tokenMenu : undefined;
   const [details, setDetails] = useState<string>();
   const enemy = inspect && details ? view.tokens.find(t => t.id === details && t.kind === 'mob') : undefined;
   useLayoutEffect(() => { if (!enemy && details) setDetails(undefined); }, [enemy, details]);
@@ -320,7 +322,27 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
         aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
-        {...(inspect && t.kind === 'mob' ? {
+        {...(menu ? {
+          role: 'button', tabIndex: 0, 'aria-haspopup': 'menu', 'aria-keyshortcuts': 'Shift+F10',
+          'aria-label': msg('Меню фигуры · ') + name,
+          onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
+            // Keep long presses on touch screens available for pings.
+            if ('pointerType' in e.nativeEvent && e.nativeEvent.pointerType === 'touch') return;
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+            e.currentTarget.focus({ preventScroll: true });
+            menu(t.id, e.clientX, e.clientY);
+          },
+          onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+            if (!(e.key === 'F10' && e.shiftKey) && !['ContextMenu', 'Enter', ' '].includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+            const rect = e.currentTarget.getBoundingClientRect();
+            menu(t.id, rect.left + rect.width / 2, rect.top + rect.height / 2);
+          },
+        } : inspect && t.kind === 'mob' ? {
           role: 'button', tabIndex: 0, 'aria-label': msg('Карточка · ') + name,
           onKeyDown: (e: React.KeyboardEvent) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;

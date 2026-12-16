@@ -1,7 +1,7 @@
 /** Run with node server/preload-e2e.ts against the already built client. */
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import type { Page, Response } from 'playwright';
+import type { FrameLocator, Page, Response } from 'playwright';
 import sharp from 'sharp';
 import { rehearseTable } from './party-fixture.ts';
 
@@ -22,7 +22,7 @@ function observe(page: Page) {
   return { requests, tiles };
 }
 
-async function decoded(page: Page, count: number) {
+async function decoded(page: Page | FrameLocator, count: number) {
   const images = page.locator('.board > .tile-layer img[src^="blob:"]:not([style*="clip-path"])');
   await images.nth(count - 1).waitFor();
   await images.evaluateAll(items => Promise.all(items.map(item => {
@@ -107,5 +107,42 @@ await rehearseTable('preload-e2e', async ({ gm, tv, phone, sheet, master, displa
   }
   assert.equal(loads.requests.length, plan.tiles.length, 'GM downloaded the map again at reveal');
   await capture(gm, 'gm-shown');
+
+  // Only the TV credential can fetch the masked live scene while the GM edits another map.
+  await gm.getByTestId('fog-open').click();
+  await gm.getByTestId('fog-hide-all').click();
+  await gm.getByTestId('fog-aim').click();
+  const masked = tv.waitForResponse(r => r.status() === 200 && new URL(r.url()).pathname.startsWith(tilePath));
+  await gm.getByTestId('fog-apply').click();
+  const tvTile = await masked;
+  await gm.getByTestId('fog-editor').waitFor({ state: 'detached' });
+  await library.click();
+  await row(initial).getByTestId('location-prepare').click();
+  await gm.getByTestId('location-name').filter({ hasText: initial }).waitFor();
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('locations-dialog').waitFor({ state: 'detached' });
+  const { live, displayKey } = master.latest();
+  assert(displayKey && live?.art && live.art.id !== plan.id && live.locationId === scene);
+  const prefix = tilePath + live.art.id + '/';
+  assert(new URL(tvTile.url()).pathname.startsWith(prefix));
+  const miniTile = gm.waitForResponse(r => r.status() === 200 && new URL(r.url()).pathname.startsWith(prefix));
+  await gm.getByTestId('broadcast-pin').click();
+  const tile = await miniTile;
+  assert.equal(tile.status(), 200);
+  assert((await tile.request().headerValue('authorization')) === 'Bearer ' + displayKey);
+  // The scaled preview can choose a coarser tile than a full-sized TV.
+  const bytes = await tile.body();
+  const alpha = await sharp(bytes).extractChannel('alpha').raw().toBuffer();
+  assert(alpha.includes(0) && alpha.includes(255), 'Expected both concealed and open squares');
+  const matching = await tv.request.get(tile.url(), { headers: { Authorization: 'Bearer ' + displayKey } });
+  assert.equal(matching.status(), 200);
+  assert.equal(digest(bytes), digest(await matching.body()));
+  const mini = gm.getByTestId('broadcast-mini-frame').contentFrame();
+  await decoded(mini, 1);
+  await capture(gm, 'gm-masked-live');
+  await gm.getByTestId('broadcast-curtain').click();
+  await mini.getByTestId('intermission').waitFor();
+  assert.equal(await mini.locator('.tile-layer').count(), 0);
+  assert.equal(master.latest().live, undefined);
   console.log('ГМ загрузил пять тайлов и показал обзор из памяти. До показа ТВ и оба телефона не получили данных.');
 });

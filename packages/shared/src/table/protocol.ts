@@ -9,7 +9,7 @@ import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
 import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
 import { actRequest, type TurnActs } from './abilities.ts';
-import { castRequest } from './casting.ts';
+import { castRequest, spellRange, type SpellRange } from './casting.ts';
 import { markChange, type MapMark, type PublicMark } from './marks.ts';
 import { groupCommand } from './groups.ts';
 import { initiativeInput, type CollectionView } from './collection.ts';
@@ -147,7 +147,7 @@ export const command = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('cast'), id, operation: id, revision, initiativeRevision: revision.nullable(),
-    actionRevision: revision, slotRevision: revision, request: castRequest,
+    actionRevision: revision, slotRevision: revision, request: castRequest, range: spellRange.optional(),
     targets: z.array(id).max(128), area: area.optional(), label: z.string().trim().min(1).max(120),
   }),
   z.object({ type: z.literal('resolveCast'), operation: id, show: z.boolean(), revision }),
@@ -249,7 +249,10 @@ export interface View {
   terrainRevision?: number;
   terrainSource?: boolean;
   fogRevision?: number;
-  casts?: { id: string; operation: string; label: string; targets: string[]; area?: Area; level: number }[];
+  casts?: {
+    id: string; operation: string; label: string; targets: string[]; area?: Area; level: number;
+    range?: SpellRange; attack?: number; save?: NonNullable<HeroProfile['spells'][number]['save']>;
+  }[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
     build: string;
     level: number;
@@ -287,7 +290,10 @@ export interface View {
   initiative?: { order: string[]; round: number; scores?: Record<string, number>; revision: number; canDelay?: boolean };
   presentation?: { image: string; caption: string };
   curtain?: boolean;
+  // GM only. preview is the selected scene after opening. live is the TV
+  // projection when the GM is preparing another location behind the scenes.
   preview?: View;
+  live?: View;
   paused?: boolean;
   self?: string;
   invite?: string;

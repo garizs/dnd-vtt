@@ -221,6 +221,12 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
           case 'view':
             connected = true;
             if (seat) remoteTiles.set(message.view, { origin, key: credential });
+            // When the GM edits another location, load the live TV frame
+            // with the display credential. Never extend the GM tile grant
+            // across scenes or expose the credential in the projected data.
+            if (mode === 'gm' && message.view.live && message.view.displayKey) {
+              remoteTiles.set(message.view.live, { origin: '', key: message.view.displayKey });
+            }
             setView(message.view);
             setPin(undefined);
             setWaiting(undefined);

@@ -38,6 +38,8 @@ import { Locations } from './Locations.tsx';
 import { Soundtrack } from './Soundtrack.tsx';
 import { HealthButton } from './Health.tsx';
 import { useHealthPanel } from './HealthPanel.tsx';
+import { useSessionFeed } from './SessionFeed.tsx';
+import { TokenMenu, type TokenMenuAction } from './TokenMenu.tsx';
 import { Casts } from './Casts.tsx';
 import { Dice, DisplayRoll } from './Dice.tsx';
 import { Slots } from './Slots.tsx';
@@ -107,6 +109,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const preparing = view.activeId !== view.locationId;
   const lockedHero = preparing && current?.kind === 'hero';
   const hp = useHealthPanel(view, true, send, disabled, error);
+  const sessionFeed = useSessionFeed(view);
+  const live = view.live ?? view.preview;
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
+  const speedButton = useRef<HTMLButtonElement>(null);
+  const figureButton = useRef<HTMLButtonElement>(null);
+  const ownerButton = useRef<HTMLButtonElement>(null);
   const active = view.tokens.find(t => t.id === view.turn);
   const { pendingMove: pending, awaitingLocation } = view;
   const area = useAreaTool(view, send, disabled);
@@ -117,6 +125,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   const signals = useSignals(view, send, disabled || placing);
   const drawing = placing || signals.active;
   const browsing = bestiary && !drawing && !view.paused && !pending;
+  const interactive = !drawing && !browsing && !pending && !view.paused && !modal;
+  useEffect(() => {
+    if (!interactive || !current) setMenu(undefined);
+  }, [interactive, current?.id]);
   useEffect(() => {
     if (!browsing) setBestiary(false);
     return () => { dropRequest.current++; };
@@ -236,7 +248,46 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       setModal('add');
     } catch { setFileError(true); }
   }
-  function choose(next?: string) { setCatalogError(''); select(next); cancelPlan(); }
+  function choose(next?: string) { setMenu(undefined); setCatalogError(''); select(next); cancelPlan(); }
+  function tokenMenu(id: string, x: number, y: number) {
+    if (!interactive || disabled) return;
+    choose(id);
+    setMenu({ id, x, y });
+  }
+  function passTurn(token: Token) {
+    send({ type: 'turn', id: token.id, revision: view.initiative?.revision ?? null }, cancelPlan);
+  }
+  function menuAction(action: TokenMenuAction) {
+    if (!current || !interactive || disabled) return;
+    switch (action) {
+      case 'damage': case 'heal': return hp.open(current, { digit: '', heal: action === 'heal' });
+      case 'visibility': return toggle(current);
+      case 'turn': return passTurn(current);
+      case 'revive': return send({ type: 'defeat', id: current.id, defeated: false });
+      case 'conditions': return speedButton.current?.click();
+      case 'owner': return ownerButton.current?.click();
+      case 'size': {
+        const trigger = figureButton.current;
+        if (!trigger) return;
+        if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+        requestAnimationFrame(() => {
+          const panel = trigger.getAttribute('aria-controls');
+          if (panel) document.getElementById(panel)?.querySelector('select')?.focus();
+        });
+        return;
+      }
+      case 'lobby':
+        setModal('invite');
+        requestAnimationFrame(() => {
+          const row = document.querySelector<HTMLElement>('.lobby-row[data-id="' + CSS.escape(current.id) + '"]');
+          if (!row) return;
+          row.tabIndex = -1;
+          row.focus();
+          row.scrollIntoView({ block: 'nearest' });
+        });
+        return;
+    }
+  }
   function move(dest: Cell, dragged?: string) {
     const actor = dragged ? view.tokens.find(t => t.id === dragged) : current;
     if (!actor) return place(dest);
@@ -251,6 +302,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (menu) return;
       if (browsing) {
         if (!e.defaultPrevented && e.key === 'Escape' && !document.querySelector('dialog[open]')) exitCatalog();
         return;
@@ -342,7 +394,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}
         <b>{view.lobby?.requests.length ? msg('Ждут ') + view.lobby.requests.length : view.online?.length}</b>
       </button>
-      <Broadcast view={view} send={send} disabled={disabled} error={error}>
+      <Broadcast view={view} send={send} disabled={disabled} error={error}
+        live={view.curtain ? <Intermission phone={false} handout={false} />
+          : live && <Display key={live.locationId} view={live} images={images} />}>
         {view.preview && <Display view={view.preview} images={images} />}
       </Broadcast>
     </header>
@@ -365,6 +419,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <div className="table-area">
         <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
           <Board {...{ view, images, plan }} signals={signals.board}
+          tokenMenu={interactive && !disabled ? tokenMenu : undefined}
           at={destination} selected={actor?.id} select={browsing ? undefined : choose}
           target={browsing ? dest => { place(dest); setCatalogError(''); } : move}
           drop={browsing ? undefined : drop} dropMonster={browsing ? dropMonster : undefined}
@@ -377,6 +432,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <footer>{drawing ? <span>{terrain.placement ? msg('Стены и местность · Ctrl+Z — отменить') : marks.placement ? msg('Метки') : fog.placement ? msg('Туман · Ctrl+Z — отменить правку') : msg('Примерка')}{msg(' · Esc — выйти')}</span> : hp.undoButton ?? <span>{pending ? msg('Выберите реакции справа или разрешите пройти без них.')
           : current?.health?.max && !lockedHero ? msg('Введите число. Enter — урон, Shift + Enter — лечение.')
           : current ? ru.gmHint : ru.cellHint}</span>}
+          {sessionFeed}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
@@ -411,7 +467,19 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <div className="list">
           {!view.tokens.length && <p>{ru.noOne}</p>}
           {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
-            <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}>
+            <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}
+              aria-haspopup="menu" onKeyDown={event => {
+                if (!interactive || disabled || !(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
+                event.preventDefault();
+                const rect = event.currentTarget.getBoundingClientRect();
+                tokenMenu(t.id, rect.left, rect.bottom);
+              }} onContextMenu={event => {
+                if (!interactive || disabled) return;
+                event.preventDefault();
+                event.currentTarget.focus({ preventScroll: true });
+                const rect = event.currentTarget.getBoundingClientRect();
+                tokenMenu(t.id, event.clientX || rect.left, event.clientY || rect.bottom);
+              }}>
               <Avatar token={t} images={images} view={view} />
               <span><strong>{t.name}</strong><small>{coord(t)}
                 {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
@@ -428,7 +496,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         </div>
         {current && <section className="details">
           <header><h3>{current.name}</h3><span className="spacer" />
-            {current.kind === 'hero' && !preparing && <TransferHero key={current.id} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
+            {current.kind === 'hero' && !preparing && <TransferHero key={current.id} openRef={ownerButton} hero={current} send={send} disabled={disabled} playUrl={view.playUrl}
               online={!!view.online?.includes(current.id)} error={error} />}
             {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available && sizeOf(current) !== 'tiny'} onClick={() => duplicate(current)}><Copy /></button>}
             <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
@@ -451,17 +519,15 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.defeated ? <p className="defeated-note">{msg('Ход пропускается. Миниатюра остаётся на карте.')}</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
-          <SpeedControls key={'speed-' + view.locationId + ':' + current.id} actor={current} view={view} send={send}
+          <SpeedControls openRef={speedButton} key={'speed-' + view.locationId + ':' + current.id} actor={current} view={view} send={send}
             disabled={disabled || lockedHero || !!view.paused || !!pending} error={error} />
-          <FigureControls key={view.locationId} token={current} send={send} disabled={disabled || !!view.paused || !!pending} />
+          <FigureControls openRef={figureButton} key={view.locationId} token={current} send={send} disabled={disabled || !!view.paused || !!pending} />
           {current.kind === 'mob' && <RevealControls key={'reveal-' + current.id} token={current} send={send} disabled={disabled || !!view.paused} />}
           {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">
             {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
-              : !current.defeated && !view.initiativeCall && <button onClick={() => send({
-                type: 'turn', id: current.id, revision: view.initiative?.revision ?? null,
-              }, () => place(undefined))}>
+              : !current.defeated && !view.initiativeCall && <button onClick={() => passTurn(current)}>
                 <Swords />{active === current ? ru.restart : ru.turn}</button>}
             <button disabled={lockedHero} onClick={() => setModal('edit')} title={lockedHero ? ru.party : ru.edit}><Pencil />{ru.edit}</button>
             <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
@@ -471,6 +537,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       </>}
     </aside>}
     {hp.dialog}
+    {menu && current?.id === menu.id && interactive && <TokenMenu token={current} view={view} x={menu.x} y={menu.y}
+      disabled={disabled} close={() => setMenu(undefined)} onAction={menuAction} />}
     {modal === 'invite' && <Modal title={ru.players} close={close}>
       <Lobby view={view} send={send} images={images} disabled={disabled} />
       {alert}

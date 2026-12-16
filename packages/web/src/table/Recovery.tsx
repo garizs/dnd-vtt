@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { KeyRound, RefreshCw, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
 import { recoveryLifetime, type Token } from '@vtt/shared/table/protocol.ts';
@@ -101,6 +101,9 @@ type TransferProps = Props & { hero: Token; online: boolean; error: string; play
 function TransferDialog({ hero, online, send, disabled, error, close, playUrl }: TransferProps & { close: () => void }) {
   const [pin, setPin] = useState('');
   const [qr, setQR] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  // Native dialog focus is assigned by Modal.showModal() after the initial render.
+  useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
     if (playUrl) void QRCode.toDataURL(playUrl, { width: 320, margin: 3 }).then(setQR);
   }, [playUrl]);
@@ -123,7 +126,7 @@ function TransferDialog({ hero, online, send, disabled, error, close, playUrl }:
       </div>
       <label>{text.enterCode}
         <input name="pin" type="text" inputMode="numeric" autoComplete="one-time-code"
-          pattern="[0-9]{6}" maxLength={6} minLength={6} required autoFocus
+          pattern="[0-9]{6}" maxLength={6} minLength={6} required ref={input}
           aria-describedby={hintId} placeholder="000000" disabled={disabled} value={pin}
           onPaste={event => {
             const digits = event.clipboardData.getData('text').replace(/\s/g, '');
@@ -138,13 +141,13 @@ function TransferDialog({ hero, online, send, disabled, error, close, playUrl }:
   </Modal>;
 }
 
-export function TransferHero(props: TransferProps) {
+export function TransferHero(props: TransferProps & { openRef?: Ref<HTMLButtonElement> }) {
   const { hero, disabled } = props;
   const [openId, setOpenId] = useState<string>();
   if (hero.kind !== 'hero') return null;
   return <>
     <button className="icon" type="button" title={text.transferTitle} aria-label={text.transferTitle}
-      data-recovery="transfer" disabled={disabled} onClick={() => setOpenId(hero.id)}><KeyRound /></button>
+      ref={props.openRef} data-recovery="transfer" disabled={disabled} onClick={() => setOpenId(hero.id)}><KeyRound /></button>
     {openId === hero.id && <TransferDialog key={hero.id} {...props} close={() => setOpenId(undefined)} />}
   </>;
 }

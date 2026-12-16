@@ -1,0 +1,38 @@
+dialog.token-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  width: min(264px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #0009;
+}
+.token-menu::backdrop { background: transparent; }
+.token-menu [role=menu] { padding: 5px; }
+.token-menu-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 5px 4px;
+  padding: 5px 3px 8px;
+  border-bottom: 1px solid var(--edge);
+}
+.token-menu-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.token-menu-name span { margin-left: auto; color: var(--muted); white-space: nowrap; font-size: 13px; }
+.token-menu button {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  justify-content: flex-start;
+  text-align: left;
+  background: transparent;
+}
+.token-menu button:enabled:hover, .token-menu button:focus-visible { background: #314042; outline-offset: -2px; }
+.token-menu svg { color: var(--gold); width: 17px; height: 17px; }
+.token-menu-damage svg { color: #ffac98; }
+.token-menu-heal svg { color: #88dfbe; }

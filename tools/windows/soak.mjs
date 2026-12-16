@@ -74,10 +74,10 @@ function stopping() {
   check(true);
   return interrupted || existsSync(join(cwd, 'STOP'));
 }
-async function until(condition) {
+async function until(condition, reason = 'syncTimeout') {
   const end = performance.now() + 10000;
   while (!condition()) {
-    check(performance.now() < end, 'syncTimeout');
+    check(performance.now() < end, reason);
     await sleep(25);
   }
 }
@@ -134,16 +134,22 @@ async function screen(role, options) {
     report.sockets++;
     socket.on('close', () => { if (!closing) problem('socketClosed'); });
     socket.on('socketerror', () => { if (!closing) problem('socketError'); });
-    socket.on('framesent', ({ payload }) => {
-      report.sent++;
-      const raw = payload.toString();
-      if (raw.includes(note)) problem('sheetNote');
-      if (raw.includes('"type":"move"')) lastMove = performance.now();
-    });
-    socket.on('framereceived', ({ payload }) => {
-      state.received = performance.now();
-      try { receive(state, payload.toString()); } catch { problem('invalidFrame'); }
-    });
+  });
+  // Receipt order in Node across different Playwright pages is not wire order.
+  // Use Chromium's common monotonic clock for all six WebSocket endpoints.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+  cdp.on('Network.webSocketFrameSent', ({ timestamp, response: { payloadData: raw } }) => {
+    report.sent++;
+    if (raw.includes(note)) problem('sheetNote');
+    if (raw.includes('"type":"move"')) lastMove = timestamp;
+  });
+  cdp.on('Network.webSocketFrameReceived', ({ timestamp, response: { payloadData: raw } }) => {
+    try {
+      const previous = state.view;
+      receive(state, raw);
+      if (state.view !== previous) state.received = timestamp;
+    } catch { problem('invalidFrame'); }
   });
   return state;
 }
@@ -206,9 +212,12 @@ async function move(gm, player, i) {
   lastMove = undefined;
   await page.getByTestId('move-confirm').tap();
   await Promise.all(screens.map(s => s.page.getByTitle(title).first().waitFor()));
-  check(lastMove && screens.every(s => s.received >= lastMove &&
-    s.view.tokens.some(t => t.id === player.id && t.x === x && t.y === y)), 'position');
-  samples.push(Math.ceil(Math.max(...screens.map(s => s.received)) - lastMove));
+  // Each DOM and its independently observed frame must agree. Allow CDP events
+  // already queued behind DOM notifications to reach the test driver first.
+  await until(() => lastMove && screens.every(s => s.view.tokens.some(t =>
+    t.id === player.id && t.x === x && t.y === y)), 'position');
+  check(screens.every(s => s.received >= lastMove), 'moveTimestamp');
+  samples.push(Math.ceil((Math.max(...screens.map(s => s.received)) - lastMove) * 1000));
   report.moves[i]++;
   // PHB 2014 p. 192. A new turn must have reset the previous step.
   for (const s of [gm, player]) check(s.view.tokens.find(t => t.id === player.id).movement.spent === 5, 'budget');

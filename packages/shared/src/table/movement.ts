@@ -9,6 +9,7 @@ import { revealedCells } from './fog.ts';
 import { blockedStep } from './barriers.ts';
 import { maxWaypoints, type Ground, type Strictness } from './terrain.ts';
 import { distance, feetPerCell } from './distance.ts';
+import { distanceToTargetAt } from './spell-distance.ts';
 import { fits, fullyVisible, hostile, sizeOf, sizeRank, span, tinyCapacity } from './footprint.ts';
 
 export { feetPerCell } from './distance.ts';
@@ -48,11 +49,7 @@ export type MovePlan = {
 // PHB 2014 pp. 191–192, 195 / DMG 2014 pp. 251–252. The nearest occupied
 // squares minimize both axis gaps, including with alternating diagonals.
 function inReach(enemy: Token, actor: Token, at: Cell, alternating: boolean) {
-  const a = span(actor) - 1, b = span(enemy) - 1;
-  if (!a && !b) return distance([enemy, at], alternating) <= (enemy.reach ?? defaultReach);
-  const x = Math.max(0, enemy.x - at.x - a, at.x - enemy.x - b);
-  const y = Math.max(0, enemy.y - at.y - a, at.y - enemy.y - b);
-  return distance([{ x: 0, y: 0 }, { x, y }], alternating) <= (enemy.reach ?? defaultReach);
+  return distanceToTargetAt(actor, at, enemy, alternating) <= (enemy.reach ?? defaultReach);
 }
 
 // Reaction availability is private and must never affect route warnings.

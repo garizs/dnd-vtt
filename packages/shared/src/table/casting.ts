@@ -14,6 +14,12 @@ export const castRequest = z.strictObject({
   ritual: z.boolean(),
 });
 export type CastRequest = z.infer<typeof castRequest>;
+// Descriptive only, like the localized spell label. Never grants access to a
+// target or changes the resource cost. Distances on the map come from tokens.
+export const spellRange = z.union([
+  z.int().positive().max(10_000_000), z.enum(['self', 'touch', 'sight', 'unlimited', 'special']),
+]);
+export type SpellRange = z.infer<typeof spellRange>;
 type Spell = HeroProfile['spells'][number];
 
 // PHB 2014 pp. 106–107, 165. Abilities and spells spend the same live slots. A pact

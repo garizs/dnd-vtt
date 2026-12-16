@@ -173,10 +173,14 @@ it('never stages trails behind a curtain or carries them into another location',
   expect(gm.view.preview?.trail).toBeUndefined();
   ack(await player.send(move(player, id, at(4))));
   expect(tv.view.trail?.path).toEqual([at(3), at(4)]);
+  expect(gm.view.live).toEqual(tv.view);
+  expect(tv.view.live).toBeUndefined();
+  expect(player.view.live).toBeUndefined();
   expect(gm.view.preview?.locationId).toBe(second);
   expect(gm.view.preview?.trail).toBeUndefined();
   for (const location of [second, first]) {
     ack(await gm.send({ type: 'showScene', id: location }));
+    expect(gm.view.live).toBeUndefined();
     expect(tv.view.trail).toBeUndefined();
     expect(gm.view.preview?.trail).toBeUndefined();
   }

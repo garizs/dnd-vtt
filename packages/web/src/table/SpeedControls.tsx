@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { BookOpen, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { actionsOf, movementBudget } from '@vtt/shared/table/actions.ts';
 import { sizeNames } from '@vtt/shared/table/bestiary.ts';
@@ -151,7 +151,7 @@ function ConditionEditor({ actor, view, send, disabled, error, close }: Props & 
   </Modal>;
 }
 
-export function SpeedControls(props: Props) {
+export function SpeedControls(props: Props & { openRef?: Ref<HTMLButtonElement> }) {
   const [open, setOpen] = useState<'conditions' | 'guide'>();
   const guide = useRef<HTMLButtonElement>(null);
   const mode = modeOf(props.actor);
@@ -160,7 +160,7 @@ export function SpeedControls(props: Props) {
   }, [open]);
   return <>
     <div className="speed-buttons">
-      <button type="button" className="speed-open" data-testid="speed-open" aria-haspopup="dialog"
+      <button type="button" ref={props.openRef} className="speed-open" data-testid="speed-open" aria-haspopup="dialog"
         disabled={props.disabled || !!props.view.pendingMove} onClick={() => setOpen('conditions')}>
         <SlidersHorizontal />{msg('Скорости и состояния')}
       </button>
