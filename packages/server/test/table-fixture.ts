@@ -48,12 +48,12 @@ export async function connect(app: FastifyInstance) {
   };
 }
 
-export async function setup(path = ':memory:') {
+export async function setup(path = ':memory:', origin: Parameters<typeof registerTable>[2] = 'http://192.168.1.10:8080') {
   const app = Fastify();
   apps.add(app);
   app.addHook('onClose', async () => { apps.delete(app); });
   await app.register(websocket);
-  const key = registerTable(app, path, 'http://192.168.1.10:8080');
+  const key = registerTable(app, path, origin);
   await app.ready();
   const gm = await connect(app);
   await gm.send({ type: 'login', key });

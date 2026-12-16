@@ -46,7 +46,7 @@ export async function run(home, args) {
   if (test && !process.connected) throw Error('Нужен локальный процесс проверки.');
   const requested = test ? 0 : values.port === undefined ? undefined : Number(values.port);
   if (requested !== undefined && (!Number.isInteger(requested) || requested < 0 || requested > 65535)) throw Error('Некорректный порт.');
-  const lan = test || values.local ? undefined : lanAddresses()[0]?.ip;
+  const lan = test || values.local ? [] : lanAddresses();
   const secure = test || values.local ? undefined : readHttps(home);
   const db = test ? join(mkdtempSync(join(home, 'browser-')), 'test.sqlite') : join(home, 'rehearsal.sqlite');
   const saved = !test && await beforeUpdate(home);
@@ -61,7 +61,7 @@ export async function run(home, args) {
     console.log('База партии', db);
     if (saved) console.log('Резервная копия перед обновлением', saved);
     console.log(secure ? 'Стол доступен по HTTPS. Приглашение в окне мастера.'
-      : lan ? 'Игроки могут присоединиться по QR в окне мастера.' : 'Локальный режим. Доступ только с этого ПК.');
+      : lan.length ? 'Игроки могут присоединиться по QR в окне мастера.' : 'Локальный режим. Доступ только с этого ПК.');
     console.log('M и Enter — заново открыть стол мастера. Enter на пустой строке — сохранить и завершить.');
     const show = () => {
       if (test) return;

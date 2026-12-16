@@ -5,41 +5,82 @@ import { readiness } from './connection.ts';
 import './readiness.css';
 
 type Report = { files: number; problems: string[]; freeMiB: number | null; id: string };
+type Timing = {
+  status: 'running' | 'complete' | 'partial';
+  sent: number; received: number; median: number | null; p95: number | null;
+};
+type Network = { page: boolean; socket: boolean; timing?: Timing };
+
+function delay(ms: number) {
+  return msg`${ms.toLocaleString('ru', { maximumFractionDigits: 1 })} мс`;
+}
+
+function TimingResult({ timing }: { timing?: Timing }) {
+  return <section className="check-timing">
+    <strong>{msg('Задержка WebSocket')}</strong>
+    {timing ? <div data-testid="rtt-result" data-status={timing.status}>
+      <span>{msg('Ответов ')}<span data-testid="rtt-count">{msg`${timing.received} из 20`}</span></span>
+      {timing.status === 'running' && <small>{msg`Идёт замер · запрос ${timing.sent} из 20`}</small>}
+      {timing.median != null && timing.p95 != null &&
+        <strong>{msg('Медиана ')}<span data-testid="rtt-median">{delay(timing.median)}</span>
+          {' · p95 '}<span data-testid="rtt-p95">{delay(timing.p95)}</span></strong>}
+      {timing.status === 'partial' && <small className="check-partial">
+        {msg('Не все ответы получены. Повторите замер на телефоне или откройте новый QR-код.')}
+      </small>}
+    </div> : <p>{msg('Для замера нажмите «Измерить задержку» на телефоне. Оставьте оба окна открытыми.')}</p>}
+    <small>{msg('Только обмен сообщениями между ПК и телефоном. Время хода и отрисовки сюда не входит.')}</small>
+  </section>;
+}
 
 export function Readiness({ playUrl }: { playUrl?: string }) {
   const [report, setReport] = useState<Report>();
   const [qr, setQR] = useState('');
-  const [network, setNetwork] = useState({ page: false, socket: false });
+  const [network, setNetwork] = useState<Network>({ page: false, socket: false });
   const [error, setError] = useState('');
   const [pass, repeat] = useState(0);
   const local = !playUrl || ['localhost', '127.0.0.1', '[::1]'].includes(new URL(playUrl).hostname);
   useEffect(() => {
     let stopped = false;
     let timer: number;
+    let probe: string | undefined;
     setError('');
     setReport(undefined);
     setQR('');
     setNetwork({ page: false, socket: false });
     async function check() {
       const info: Report = await readiness();
-      if (stopped) return;
+      probe = info.id;
+      if (stopped) return release();
       setReport(info);
-      if (!playUrl || local) return;
+      if (!playUrl || local) return release();
       const data = await QRCode.toDataURL(new URL('/check/' + info.id, playUrl).href, { width: 360, margin: 3 });
       if (stopped) return;
       setQR(data);
       async function poll() {
         if (stopped) return;
-        const result = await readiness(info.id);
+        const result: Network = await readiness(info.id);
         if (stopped) return;
         setNetwork(result);
-        if (!result.socket) timer = window.setTimeout(() => { void poll().catch(fail); }, 1500);
+        // Timing is started or repeated on the phone. Never poll outside
+        // this dialog or after the two-minute ticket has expired.
+        timer = window.setTimeout(() => { void poll().catch(fail); }, result.timing?.status === 'running' ? 400 : 1500);
       }
       await poll();
     }
-    function fail() { if (!stopped) setError(msg('Проверка прервана или код устарел. Запустите её ещё раз.')); }
+    function release() {
+      stopped = true;
+      clearTimeout(timer);
+      if (probe) void readiness(probe, 'cancel').catch(() => {});
+      probe = undefined;
+    }
+    function fail() {
+      if (stopped) return;
+      setError(msg('Проверка прервана или код устарел. Запустите её ещё раз.'));
+      release();
+    }
+    window.addEventListener('pagehide', release);
     void check().catch(fail);
-    return () => { stopped = true; clearTimeout(timer); };
+    return () => { window.removeEventListener('pagehide', release); release(); };
   }, [pass, playUrl, local]);
   const disk = report?.freeMiB;
   return <div className="check-table" data-testid="readiness">
@@ -54,7 +95,10 @@ export function Readiness({ playUrl }: { playUrl?: string }) {
     </> : !error && <p>{msg('Проверяем файлы…')}</p>}
     <h3>{msg('Связь с телефоном')}</h3>
     {local ? <p>{msg('Сейчас стол доступен только на этом ПК. Подключите ПК к домашней сети и перезапустите стол в сетевом режиме.')}</p>
-      : network.socket ? <p role="status" data-testid="link-ok">{msg('Страница открылась, связь для игры работает.')}</p>
+      : network.socket ? <>
+        <p role="status" data-testid="link-ok">{msg('Страница открылась, связь для игры работает.')}</p>
+        {(!error || (network.timing && network.timing.status !== 'running')) && <TimingResult timing={network.timing} />}
+      </>
       : !error && <><p>{msg('Откройте этот QR с телефона в той же сети Wi-Fi. Проверка действует две минуты и не занимает место игрока.')}</p>
         {qr && <img src={qr} alt={msg("Проверить связь со столом")} />}
         {network.page ? <p role="status">{msg('Страница открылась. Ждём соединения для игры.')}</p>

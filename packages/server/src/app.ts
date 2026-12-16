@@ -9,7 +9,7 @@ export interface HostOptions {
   root: string;
   db: string;
   port: number;
-  address?: string;
+  address?: string | { ip: string; iface: string }[];
   secureOrigin?: string;
   onReady?: () => void;
 }
@@ -62,8 +62,13 @@ export async function createApp({ root, db, port, address, secureOrigin, onReady
     app.get('/sheet', (req, reply) => reply.redirect('/sheet/' + new URL(req.url, 'http://localhost').search));
     // A WebSocket close publishes once more after server.address() becomes null.
     let boundPort = port;
-    const gm = registerTable(app, db, () => secureOrigin ?? 'http://' + (address ?? 'localhost') + ':' + boundPort, redeem);
-    await app.listen({ host: address && !secureOrigin ? '0.0.0.0' : '127.0.0.1', port });
+    const adapters = typeof address === 'string' ? [{ ip: address, iface: '' }] : address ?? [];
+    const gm = registerTable(app, db, () => {
+      if (secureOrigin) return secureOrigin;
+      if (!adapters.length) return 'http://localhost:' + boundPort;
+      return adapters.map(a => ({ origin: 'http://' + a.ip + ':' + boundPort, label: a.iface }));
+    }, redeem);
+    await app.listen({ host: adapters.length && !secureOrigin ? '0.0.0.0' : '127.0.0.1', port });
     const bound = app.server.address();
     if (!bound || typeof bound === 'string') throw Error('Не удалось определить порт стола.');
     boundPort = bound.port;

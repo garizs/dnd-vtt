@@ -57,6 +57,20 @@ import { About } from './About.tsx';
 import { Campaigns } from './Campaigns.tsx';
 import { Readiness } from './Readiness.tsx';
 
+function InviteAddress({ view, send, disabled }: Pick<TableProps, 'view' | 'send' | 'disabled'>) {
+  if (!view.addresses || !view.playUrl) return null;
+  return <label className="invite-network">
+    {msg('Сеть для подключения телефонов')}
+    <select data-testid="invite-addresses" value={new URL(view.playUrl).origin} disabled={disabled}
+      onChange={e => send({ type: 'selectAddress', origin: e.currentTarget.value })}>
+      {view.addresses.map(a => <option key={a.origin} value={a.origin}>
+        {a.label} · {new URL(a.origin).host}
+      </option>)}
+    </select>
+    <small>{msg('Сменится только адрес в QR. Код и места игроков сохранятся.')}</small>
+  </label>;
+}
+
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
   useEffect(() => { void QRCode.toDataURL(url, { width: 420, margin: 3 }).then(setQR); }, [url]);
@@ -545,6 +559,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     {menu && current?.id === menu.id && interactive && <TokenMenu token={current} view={view} x={menu.x} y={menu.y}
       disabled={disabled} close={() => setMenu(undefined)} onAction={menuAction} />}
     {modal === 'invite' && <Modal title={ru.players} close={close}>
+      <InviteAddress {...{ view, send, disabled }} />
       <Lobby view={view} send={send} images={images} disabled={disabled} />
       {alert}
       {!view.curtain && !view.paused && <>
@@ -556,6 +571,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <About />
     </Modal>}
     {modal === 'check' && <Modal title={msg("Проверка перед игрой")} close={close}>
+      <InviteAddress {...{ view, send, disabled }} />
       <Readiness playUrl={view.playUrl} />
       <button className="plain wide" onClick={() => setModal('invite')}>{msg('К приглашению')}</button>
     </Modal>}

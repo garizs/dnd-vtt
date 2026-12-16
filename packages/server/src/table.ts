@@ -131,9 +131,20 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
 }
 
 /** One active campaign per host. The catalogue is private to the master. */
-export function registerTable(app: FastifyInstance, file: string, origin: string | (() => string),
+export function registerTable(app: FastifyInstance, file: string,
+  origin: string | (() => string | NonNullable<View['addresses']>),
   redeemDesktop?: (ticket: string, req: FastifyRequest) => boolean) {
   registerPlayerOrigin(app);
+  // Invitation routing is local to this host. Never store an adapter in a
+  // campaign, accept an arbitrary URL, or modify the bound server sockets.
+  let selectedOrigin: string | undefined;
+  function invitation() {
+    const options = typeof origin === 'function' ? origin() : origin;
+    if (typeof options === 'string') return { base: options };
+    if (options.length === 0) throw Error('Нет адреса для подключения.');
+    const selected = options.find(a => a.origin === selectedOrigin) ?? options[0]!;
+    return { base: selected.origin, addresses: options.length > 1 ? options : undefined };
+  }
   const gmKey = secret();
   const games = openGames(app, file, gmKey);
   let campaign = games.initial;
@@ -228,7 +239,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     lobby.refresh(campaign);
     const signal = signals.current(campaign);
     const seats = [...clients.values()].map(c => c.seat);
-    const base = typeof origin === 'function' ? origin() : origin;
+    const { base, addresses } = invitation();
     const invite = campaign.open && !campaign.presentation ? base + '/j/' + code : undefined;
     const online = new Set(seats.flatMap(s => s.role === 'play' ? [s.id] : []));
     function publicRoster(frame: View) {
@@ -275,6 +286,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.lobby = lobby.view(campaign);
         view.displayKey = displayKey;
         view.playUrl = base + '/play';
+        view.addresses = addresses;
         const owned = new Set(Object.values(campaign.owners));
         view.gmHeroes = scene.tokens.filter(t => t.kind === 'hero' && !owned.has(t.id)).map(t => t.id);
         for (const token of scene.tokens) {
@@ -342,6 +354,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       return send(socket, { type: 'ack', pin });
     }
     const scene = currentScene(campaign, seat?.role === 'gm');
+    if (cmd.type === 'selectAddress') {
+      if (seat?.role !== 'gm') return reject('access');
+      if (!invitation().addresses?.some(a => a.origin === cmd.origin)) return reject('invalid');
+      selectedOrigin = cmd.origin;
+      send(socket, { type: 'ack' });
+      return publish();
+    }
     if (cmd.type === 'drag') {
       const owner = clients.get(socket);
       if (owner?.seat.role !== 'gm') return reject('access');

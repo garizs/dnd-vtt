@@ -26,7 +26,13 @@ await rehearseTable('shortcuts-e2e', async ({
 
   await select('Мира');
   await details.getByText('Передать ход', { exact: true }).click();
-  await sheet.getByText('Ваш ход', { exact: true }).waitFor();
+  // The wolf is visible even before initiative starts. A rendered turn on
+  // the sheet alone cannot tell us that all three other views have arrived.
+  await Promise.all([
+    sheet.getByText('Ваш ход', { exact: true }).waitFor(),
+    ...[gm, tv, phone].map(page => page.locator('[data-initiative-role=current]')
+      .getByText('Мира', { exact: true }).waitFor()),
+  ]);
   await checkWolf('shown');
 
   // Keep Shift down for the whole amount and Enter. The second physical

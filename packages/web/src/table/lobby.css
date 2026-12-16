@@ -93,3 +93,28 @@ dialog > .lobby ~ .invitation { padding-block: .5em; }
   .lobby-row { grid-template-columns: minmax(0, 1fr); }
   .lobby-actions { grid-column: 1; grid-row: auto; }
 }
+
+@media (min-width: 620px) {
+  dialog:has(> .lobby):not(:has(.lobby-row)) > .invitation:has(img) {
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 20px;
+    padding-block: .5em 1em;
+  }
+  dialog:has(> .lobby):not(:has(.lobby-row)) > .invitation img {
+    grid-area: 1 / 1 / 5 / 2;
+  }
+  dialog:has(> .lobby):not(:has(.lobby-row)) > .invitation p { margin: 0; }
+}
+@media (min-width: 930px) {
+  dialog:has(> .lobby) > .invite-network {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 14px;
+  }
+  dialog:has(> .lobby) > .invite-network small { grid-column: 1 / -1; }
+  dialog:has(> .invitation) > .invite-network ~ .lobby:has(.lobby-row) {
+    grid-row: 3 / span 5;
+    max-height: min(62dvh, 590px);
+  }
+}

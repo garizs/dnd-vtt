@@ -192,6 +192,7 @@ export const command = z.discriminatedUnion('type', [
     ]).nullable(),
   }),
   z.object({ type: z.literal('invite'), open: z.boolean() }),
+  z.object({ type: z.literal('selectAddress'), origin: z.string().min(1).max(256) }),
   z.object({ type: z.literal('startSession') }),
   z.object({ type: z.literal('withdraw') }),
   z.object({ type: z.literal('chooseHero'), hero: id.nullable() }),
@@ -301,6 +302,7 @@ export interface View {
   self?: string;
   invite?: string;
   playUrl?: string;
+  addresses?: { origin: string; label: string }[];
   displayKey?: string;
   displays?: number;
   online?: string[];

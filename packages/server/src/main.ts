@@ -8,7 +8,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Некор
 const root = resolve(import.meta.dirname, '../../web/dist');
 const data = resolve(import.meta.dirname, '../../../.data');
 mkdirSync(data, { recursive: true });
-const address = process.argv.includes('--lan') ? lanAddresses()[0]?.ip : undefined;
+const address = process.argv.includes('--lan') ? lanAddresses() : undefined;
 const host = await createApp({ db: resolve(data, 'product.sqlite'), port, address, root });
 console.log('Ссылка мастера для этого компьютера на 90 секунд', host.launch());
 console.log('Для новой ссылки нажмите M и Enter. Завершение через Ctrl+C.');

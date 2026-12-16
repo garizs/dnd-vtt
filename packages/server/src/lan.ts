@@ -8,12 +8,14 @@ function isPrivate(ip: string): boolean {
 }
 
 /** Private IPv4 addresses of physical adapters, 192.168.* first. */
-export function lanAddresses(): { ip: string; iface: string }[] {
+export function lanAddresses(interfaces = networkInterfaces()): { ip: string; iface: string }[] {
   const out: { ip: string; iface: string }[] = [];
-  for (const [iface, list] of Object.entries(networkInterfaces())) {
+  for (const [iface, list] of Object.entries(interfaces)) {
     if (VIRTUAL.test(iface)) continue;
     for (const n of list ?? []) {
-      if (n.family === 'IPv4' && !n.internal && isPrivate(n.address)) out.push({ ip: n.address, iface });
+      if (n.family === 'IPv4' && !n.internal && isPrivate(n.address) && !out.some(a => a.ip === n.address)) {
+        out.push({ ip: n.address, iface });
+      }
     }
   }
   const rank = (ip: string) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);

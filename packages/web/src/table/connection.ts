@@ -41,10 +41,13 @@ export function confirmDesktop() {
 
 export type Send = (cmd: Command, onSuccess?: (id?: string) => void) => void;
 
-export async function readiness(id?: string) {
+export async function readiness(id?: string, action?: 'cancel') {
+  const cancel = !!id && action === 'cancel';
   const response = await fetch('/api/table/readiness' + (id ? '/' + id : ''), {
-    method: id ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + key }, cache: 'no-store',
+    method: cancel ? 'DELETE' : id ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + key },
+    cache: 'no-store', redirect: 'error', keepalive: cancel, signal: AbortSignal.timeout(6000),
   });
+  if (cancel) return;
   if (!response.ok) throw Error(response.status === 404 ? msg('Срок проверки истёк.') : msg('Проверка недоступна.'));
   return response.json();
 }
