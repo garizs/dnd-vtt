@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { rollCommand } from '@vtt/shared/table/dice.ts';
 import { heroProfile } from '@vtt/shared/table/profile.ts';
 import { profileMovement, sameBuild } from '@vtt/shared/table/reconcile.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
@@ -7,7 +8,7 @@ import type { Character } from '@sheet/rules/character';
 
 // The sibling and its generated books are optional in a standalone VTT checkout.
 // Exercise the actual serializer and validator used by Session and checkpoint.
-const files = import.meta.glob('../../../../dnd-sheet/src/{data/gen/spells.json,rules/character.ts,table/profile.ts}');
+const files = import.meta.glob('../../../../dnd-sheet/src/{data/gen/spells.json,rules/character.ts,table/profile.ts,ui/roll.ts}');
 const root = '../../../../dnd-sheet/src/';
 describe.skipIf(!files[root + 'data/gen/spells.json'] || !files[root + 'table/profile.ts'])('sheet → table', () => {
   let blankCharacter: typeof import('@sheet/rules/character').blankCharacter;
@@ -163,6 +164,50 @@ describe.skipIf(!files[root + 'data/gen/spells.json'] || !files[root + 'table/pr
       c.classes = [{ ...role('fighter', level), subclassId: level < 3 ? null : 'champion' }];
       const p = send(c);
       expect(p.attacks.find(a => a.id === 'unarmed')).toMatchObject({ toHit, damage: '4', critFrom });
+    }
+  });
+
+  it('passes passive Perception, size and darkvision to the GM reference (PHB 2014 pp. 15, 23, 28, 175, 191)', () => {
+    const c = blankCharacter();
+    c.raceId = 'elf';
+    c.base.wis = 16;
+    c.skills = ['perception'];
+    // Passive check 10 + WIS 3 + proficiency 2. Elven darkvision reaches 60 feet.
+    const elf = send(c);
+    expect(elf).toMatchObject({ size: 'medium', passivePerception: 15, darkvision: 60 });
+    expect(elf).not.toHaveProperty('senses');
+    c.raceId = 'halfling';
+    c.skills = [];
+    const halfling = send(c);
+    expect(halfling).toMatchObject({ size: 'small', passivePerception: 13 });
+    expect(halfling).not.toHaveProperty('darkvision');
+    // Extending a v1 profile with reference-only fields preserves its binding.
+    const { size, darkvision, passivePerception, ...legacy } = elf;
+    expect(sameBuild(elf, heroProfile.parse(legacy))).toBe(true);
+  });
+
+  it('uses the retained physical d20 face locally and sends only the total (PHB 2014 pp. 7, 173, 194)', async () => {
+    const { installTableRolls, rollCheck } = await files[root + 'ui/roll.ts']() as typeof import('@sheet/ui/roll');
+    for (const [strength, natural, total, outcome] of [
+      [10, 18, 20, 'ordinary'], [3, 20, 19, 'critical'], [3, 1, 0, 'fumble'],
+      [10, undefined, 20, 'reject'], [10, 20, 20, 'reject'],
+    ] as const) {
+      const c = blankCharacter();
+      c.base.str = strength;
+      const { toHit, critFrom } = send(c).attacks.find(a => a.id === 'unarmed')!;
+      const wire = { type: 'roll', visibility: 'gm', roll: { kind: 'physical', total } };
+      const { roll } = rollCommand.parse(wire);
+      if (roll.kind !== 'physical') throw Error('Missing physical result');
+      expect(rollCommand.safeParse({ ...wire, roll: { ...roll, natural } }).success).toBe(false);
+      const finish = vi.fn();
+      const disconnect = installTableRolls({ request: (_formula, _mode, resolve) => resolve({ ...roll, natural }) });
+      try {
+        rollCheck('Атака', { value: toHit, parts: [] }, { critFrom, onResult: finish });
+        if (outcome === 'reject') expect(finish).not.toHaveBeenCalled();
+        else expect(finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          kept: natural, total, crit: outcome === 'critical', fumble: outcome === 'fumble',
+        }));
+      } finally { disconnect(); }
     }
   });
 });

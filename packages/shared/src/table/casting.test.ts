@@ -202,3 +202,23 @@ it('allows only one reaction on another turn, independent of a prior bonus spell
   expect(token.turnSpells).toEqual([{ economy: 'bonus', level: 2 }]);
   deny(state, reaction, 'other');
 });
+
+it('grants one free cast of each signature spell independently (PHB 2014 p. 115, SRD 5.1 pp. 53–54)', () => {
+  const fly: Spell = { ...hold, id: 'fly', level: 3, feature: 'signature' };
+  const haste: Spell = { ...fly, id: 'haste' };
+  const spells = [fly, haste];
+  const state = caster(spells, spells.map(spell => ({
+    id: 'signature-spell:' + spell.id, max: 1, used: 0, reset: 'short', unlimited: false,
+  })));
+  const { profile, token } = state;
+  const slots = structuredClone(token.slots);
+  const first = source(fly, 'signature-spell:fly');
+  const second = source(haste, 'signature-spell:haste');
+  expect(applySpell(profile, token, null, first)).toBeUndefined();
+  expect(profile.resources.map(r => r.used)).toEqual([1, 0]);
+  deny(state, first, null);
+  expect(applySpell(profile, token, null, second)).toBeUndefined();
+  expect(profile.resources.map(r => r.used)).toEqual([1, 1]);
+  expect(profile.concentration).toEqual({ id: haste.id, slot: 3 });
+  expect(token.slots).toStrictEqual(slots);
+});

@@ -25,6 +25,20 @@ it('uses the origin, not the farthest target, for the spell range', () => {
   expect(html).not.toContain(target.name);
 });
 
+// PHB 2014 pp. 192, 195, 202. Five feet is the table's advisory touch
+// threshold, not a hard limit on a creature's actual reach.
+it('warns for touch only past 5 feet and for self only past the caster’s occupied space', () => {
+  const touch = (x: number) => renderToStaticMarkup(
+    <SpellDistance actor={actor} targets={[{ ...target, x, y: 0 }]} range="touch" />);
+  expect(touch(1)).toContain('5 фт');
+  expect(touch(1)).not.toContain('distance-warning');
+  expect(touch(2)).toContain('Проверьте досягаемость');
+  const self = (x: number) => renderToStaticMarkup(
+    <SpellDistance actor={actor} origin={{ x, y: 1 }} targets={[]} range="self" />);
+  expect(self(1)).not.toContain('distance-warning');
+  expect(self(2)).toContain('Проверьте точку отсчёта');
+});
+
 it('counts the far corner of a large figure in a cone once even when its anchor is outside', () => {
   const cone: Area = { kind: 'cone', origin: { x: 4, y: 4 }, size: 15, width: 5, angle: 0 };
   const large: Token = { ...target, x: 3, y: 3, figure: { size: 'large', side: 'enemy', facing: 0 } };

@@ -421,6 +421,17 @@ it('rejects stale or foreign counter corrections, projects death saves only to t
   privateTraffic(tv, '"deathSaves"', '"concentration"', '"resources"');
 });
 
+it('caps failures at three after a critical hit at zero HP (PHB 2014 p. 197)', async () => {
+  const { gm, player, tv, code } = await setup();
+  const id = ack(await player.send(join(code))).id!;
+  ack(await gm.send({ type: 'health', id, revision: 0, deathSaves: { ok: 1, fail: 2 },
+    change: { kind: 'set', max: 24, current: 0, temp: 0 } }));
+  ack(await gm.send({ type: 'health', id, revision: 1, change: { kind: 'damage', amount: 1, critical: true } }));
+  expect(player.view.sheet?.deathSaves).toEqual({ ok: 1, fail: 3 });
+  expect(token(player).health?.current).toBe(0);
+  privateTraffic(tv, '"deathSaves"', '"healthTarget"', '"critical"');
+});
+
 it('rebinds only a matching profile after a GM transfer and rejects an outdated local balance', async () => {
   const { app, gm, tv, player, code } = await setup();
   const original = join(code);

@@ -183,12 +183,13 @@ export function resolveMove(
   checkPendingMove(scene, rules);
   if (!scene.pendingMove) return 'stale';
   if (new Set(cmd.reactions).size !== cmd.reactions.length) return 'invalid';
-  // PHB 2014 pp. 190, 195. Each chosen enemy spends its reaction once.
-  // These are draft tokens. Any rejected choice discards the entire transaction.
+  // PHB 2014 pp. 190, 195, 290–292. Resolving a move spends a normal
+  // reaction, not a GM correction. Check incapacitation privately here,
+  // leaving geometric warnings unchanged. Reject the whole draft on failure.
   for (const id of cmd.reactions) {
     if (!pending.exits.some(exit => exit.id === id)) return 'access';
     const enemy = scene.tokens.find(t => t.id === id)!;
-    if (applyAction(enemy, scene.turn, true, { kind: 'reaction' })) return 'stale';
+    if (applyAction(enemy, scene.turn, false, { kind: 'reaction' })) return 'stale';
   }
   const token = scene.tokens.find(t => t.id === pending.id)!;
   commitMove(token, pending.at, pending.cost, pending.path);

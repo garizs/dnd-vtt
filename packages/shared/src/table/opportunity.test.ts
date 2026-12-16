@@ -71,3 +71,17 @@ it('only prompts for valid moves in combat and respects Disengage (PHB 2014 p. 1
   expect(plan.exits).toEqual([]);
   expect(plan.path).toEqual(planMove(tokens, hero, hero.id, dest).path);
 });
+
+// PHB 2014 pp. 191–192, 195 / SRD 5.1 p. 95. The Medium mover can
+// pass through a Tiny enemy. A printed 0 ft reach covers only that square.
+it('distinguishes zero reach from the five-foot default on a pass through an enemy', () => {
+  const tiny: Token = { ...enemy, ...cell(1), figure: { size: 'tiny', side: 'enemy', facing: 0 } };
+  const route = (reach?: number) => planMove([hero, { ...tiny, reach }], hero, hero.id,
+    cell(2), false, { cols: 3, rows: 1 });
+  const zero = route(0);
+  expect(zero.path?.cells).toEqual([cell(0), cell(1), cell(2)]);
+  expect(zero.path?.cost).toBe(15);
+  expect(zero.exits).toEqual([{ id: tiny.id, from: cell(1), to: cell(2) }]);
+  expect(route(5).exits).toEqual([]);
+  expect(route().exits).toEqual([]);
+});

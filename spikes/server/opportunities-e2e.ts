@@ -38,14 +38,31 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
     for (const page of [player, observer, tv, gm]) await page.getByTitle(name + ' · J' + row).waitFor();
   }
 
+  // PHB 2014 pp. 190, 195, 292. Incapacitation prevents a reaction.
+  // The warning sent to the player must not disclose the guard's condition.
+  async function stunGuard(stunned: boolean) {
+    await gm.locator('.board').getByTitle('Дозорный · K5').click();
+    await gm.getByTestId('speed-open').click();
+    await gm.getByTestId('condition-stunned').setChecked(stunned);
+    await gm.getByTestId('speed-save').click();
+    await gm.getByTestId('speed-save').waitFor({ state: 'detached' });
+  }
+
   await approach(astrid, 'Астрид', 4);
   await approach(grom, 'Гром', 5);
+  await stunGuard(true);
+  await gm.locator('.board').getByTitle('Астрид · J4').click();
   await gm.getByText('Начать бой', { exact: true }).click();
   await request(astrid, grom, 'Астрид', 4, true);
+  const unavailable = 'Состояние не позволяет реагировать';
+  await decision.getByText(unavailable).waitFor();
+  assert(await reaction.isDisabled() && !await reaction.isChecked());
+  for (const page of [astrid, grom, tv]) assert.equal(await page.getByText(unavailable).count(), 0);
   await astrid.getByTestId('move-cancel').tap();
   await decision.waitFor({ state: 'detached' });
   await astrid.getByTestId('move-pending').waitFor({ state: 'detached' });
   await astrid.getByText('20 / 20 фт').waitFor();
+  await stunGuard(false);
   await request(astrid, grom, 'Астрид', 4);
   await reaction.check();
   // The GM can still record damage or rescue a disconnected phone mid-decision.

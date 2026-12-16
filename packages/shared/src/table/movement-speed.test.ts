@@ -216,3 +216,28 @@ it('accepts old movement records and rejects malformed changes and inconsistent 
   expect(actionChange.safeParse({ kind: 'mode', mode: 'fly', speeds: { fly: 60 } }).success).toBe(false);
   expect(actionChange.safeParse({ kind: 'conditions', conditions: {}, fearSource: 'fake' }).success).toBe(false);
 });
+
+// PHB 2014 pp. 190, 192 / SRD 5.1 pp. 91, 256. A creature with a
+// walking speed of zero can still fly. Switching modes cannot refund a step.
+it('keeps a native 30 ft flight budget when walking speed is zero', () => {
+  const token: Token = {
+    ...actor({ speed: 0 }), kind: 'mob',
+    stats: { ac: 12, note: '', creature: {
+      size: 'medium', type: 'Зверь', initiative: 2, darkvision: 0, speeds: { fly: 30 }, attacks: [],
+    } },
+  };
+  const route = () => planMove([token], token, token.id, cell(6), false, { cols: 8, rows: 1 });
+  expect(route().reachable.size).toBe(0);
+  expect(mode(token, 'fly')).toBeUndefined();
+  expect(route().reachable.size).toBe(6);
+  expect(route().reachable.get('G1')?.cost).toBe(30);
+  spendMovement(token, 5);
+  token.x = 1;
+  expect(mode(token, 'walk')).toBeUndefined();
+  expect(route()).toMatchObject({ reason: 'range', remaining: 0 });
+  expect(mode(token, 'fly')).toBeUndefined();
+  expect(route().remaining).toBe(25);
+  expect(route().reachable.get('G1')?.cost).toBe(25);
+  expect(route().reachable.has('H1')).toBe(false);
+  expect(spentByMode(token)).toEqual({ fly: 5 });
+});

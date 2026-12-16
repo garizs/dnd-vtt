@@ -44,7 +44,7 @@ function advance(client: Client) {
   return client.send({ type: 'advance', id: client.view.self!, revision: client.view.initiative!.revision });
 }
 
-function act(client: Client, id: string, kind: 'reaction' | 'disengage') {
+function act(client: Client, id: string, kind: 'reaction' | 'restoreReaction' | 'disengage') {
   return client.send({
     type: 'action', id, revision: actionsOf(token(client, id)).revision,
     initiativeRevision: client.view.initiative!.revision, change: { kind },
@@ -314,4 +314,70 @@ it('restores the pending decision after a phone transfer and a SQLite restart', 
   ack(await restored.gm.send(resolve(pending.request, guard)));
   expect(token(restored.player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
   expect(token(restored.gm, guard).actions?.reaction).toBe(true);
+});
+
+const cases = [
+  ['grappled', true], ['restrained', true], ['paralyzed', false], ['petrified', false],
+  ['stunned', false], ['unconscious', false],
+] as const;
+
+function condition(gm: Client, id: string, key: typeof cases[number][0] | null) {
+  return gm.send({
+    type: 'action', id, revision: actionsOf(token(gm, id)).revision, initiativeRevision: gm.view.initiative!.revision,
+    change: { kind: 'conditions', conditions: key ? { [key]: true } : {}, fearSource: null },
+  });
+}
+
+// PHB 2014 pp. 190, 195, 290–292. Having zero speed alone does not
+// preclude reactions. Neither case may change the public route warning.
+it.each(cases)('checks a guard’s reaction privately when %s', async (key, allowed) => {
+  const { gm, player, other, tv, id, guard } = await encounter();
+  const counts = () => [player, other, tv].map(client => client.traffic.length);
+  const before = counts();
+  ack(await condition(gm, guard, key));
+  expect(counts()).toEqual(before);
+  expect(player.view.riskyCells).toContain(coord(end));
+  ack(await player.send(move(player)));
+  const request = gm.view.pendingMove!.request;
+  expect(player.view.pendingMove).toEqual({ id, request, at: end, cost: 10 });
+  const waiting = counts();
+  const response = await gm.send(resolve(request, guard));
+  if (allowed) ack(response);
+  else {
+    expect(response).toEqual({ type: 'reject', reason: 'stale' });
+    expect(counts()).toEqual(waiting);
+    expect(gm.view.pendingMove?.request).toBe(request);
+    expect(token(player, id)).toMatchObject({ ...start, movement: { spent: 0 } });
+    ack(await gm.send(resolve(request)));
+  }
+  expect(actionsOf(token(gm, guard)).reaction).toBe(allowed);
+  expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
+  for (const client of [player, other, tv]) expect(JSON.stringify(client.traffic)).not.toContain(key);
+});
+
+// PHB 2014 pp. 190, 195, 292. Recheck at resolution, even when the
+// condition changed after the move was proposed. GM corrections stay separate.
+it('rejects a late stun without consuming either reaction and preserves explicit GM corrections', async () => {
+  const { gm, player, other, tv, id, guard } = await encounter();
+  const second = ack(await gm.send({ ...sentry, name: 'Второй', at: { x: 1, y: 3 } })).id!;
+  ack(await player.send(move(player)));
+  const request = gm.view.pendingMove!.request;
+  const counts = () => [player, other, tv].map(client => client.traffic.length);
+  const before = counts();
+  ack(await condition(gm, second, 'stunned'));
+  const both = resolve(request, guard, second);
+  expect(await gm.send(both)).toMatchObject({ reason: 'stale' });
+  for (const key of [guard, second]) expect(actionsOf(token(gm, key)).reaction).toBe(false);
+  expect(token(gm, id)).toMatchObject({ ...start, movement: { spent: 0 } });
+  ack(await act(gm, second, 'reaction'));
+  expect(actionsOf(token(gm, second)).reaction).toBe(true);
+  ack(await act(gm, second, 'restoreReaction'));
+  expect(actionsOf(token(gm, second)).reaction).toBe(false);
+  expect(await gm.send(both)).toMatchObject({ reason: 'stale' });
+  ack(await condition(gm, second, null));
+  expect(counts()).toEqual(before);
+  expect(player.view.pendingMove?.request).toBe(request);
+  ack(await gm.send(both));
+  for (const key of [guard, second]) expect(actionsOf(token(gm, key)).reaction).toBe(true);
+  expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
 });

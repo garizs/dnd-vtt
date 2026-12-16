@@ -218,3 +218,19 @@ it('keeps both parities across twelve long legs on a 200 × 200 board', () => {
   expect(plan.path?.cells).toHaveLength(diagonals + 1);
   expect(plan.reachable.size).toBe(0);
 });
+
+// PHB 2014 pp. 190–192 / DMG 2014 pp. 251–252. The second diagonal
+// costs 10 ft before crawling doubles it. A step needs its full cost.
+it('charges 20 ft for a second diagonal while crawling and rejects a one-foot shortfall', () => {
+  const target = cell(1, 1);
+  for (const remaining of [20, 19]) {
+    const actor = { ...hero, actions: { ...actionsOf(hero), prone: true },
+      movement: { speed: 30, spent: 30 - remaining, odd: true } };
+    const plan = planMove([actor], actor, actor.id, target, false, grid, undefined, { alternating: true });
+    expect(plan.path?.cells).toEqual([cell(0), target]);
+    expect(plan.path?.cost).toBe(20);
+    expect(plan.remaining).toBe(remaining);
+    expect(plan.reason).toBe(remaining === 20 ? undefined : 'range');
+    expect(plan.reachable.has('B2')).toBe(remaining === 20);
+  }
+});

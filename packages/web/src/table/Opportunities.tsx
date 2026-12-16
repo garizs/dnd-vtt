@@ -2,6 +2,7 @@ import { msg } from './i18n.ts';
 import { useState, type ReactNode } from 'react';
 import { Check, Hourglass, TriangleAlert, X } from 'lucide-react';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 import type { Send } from './connection.ts';
@@ -35,12 +36,16 @@ export function PendingMove({ actor, pending, send, disabled }: Props) {
 export function MoveDecision({ actor, pending, tokens, images, send, disabled, children }: Props & {
   tokens: Token[]; images: Map<string, string>; children: ReactNode;
 }) {
-  const [choices, setChoices] = useState<string[]>([]);
+  // A change in a participant's actions or conditions invalidates that choice.
+  const [choices, setChoices] = useState(new Map<string, number>());
   const exits = (pending.exits ?? []).map(exit => {
     const enemy = tokens.find(t => t.id === exit.id)!;
-    return { ...exit, enemy, spent: actionsOf(enemy).reaction };
+    const { reaction, revision } = actionsOf(enemy);
+    const reason = reaction ? msg('Реакция потрачена') : incapacitated(enemy.movement?.conditions)
+      ? msg('Состояние не позволяет реагировать') : null;
+    return { ...exit, enemy, reason, revision };
   });
-  const reactions = exits.filter(exit => !exit.spent && choices.includes(exit.id)).map(exit => exit.id);
+  const reactions = exits.filter(exit => !exit.reason && choices.get(exit.id) === exit.revision).map(exit => exit.id);
   return <section className="move-decision" data-testid="move-decision">
     <div role="status">
       <h3><TriangleAlert />{msg('Атаки по возможности')}</h3>
@@ -52,15 +57,20 @@ export function MoveDecision({ actor, pending, tokens, images, send, disabled, c
     <div className="actions">{children}</div>
     <p>{msg('Отметьте, кто тратит реакцию. Разыграйте атаки за столом до подтверждения пути.')}</p>
     <div className="move-exits" role="group" aria-label={msg("Реакции противников")}>
-      {exits.map(({ id, enemy, from, to, spent }) => <label className="check" key={id}>
+      {exits.map(({ id, enemy, from, to, reason, revision }) => <label className="check" key={id}>
         <Avatar token={enemy} images={images} />
         <span>
           <strong>{enemy.name}</strong>
           <small>{msg('Выход ')}{coord(from)} → {coord(to)}</small>
-          {spent && <small>{msg('Реакция потрачена')}</small>}
+          {reason && <small>{reason}</small>}
         </span>
-        <input type="checkbox" data-testid="move-reaction" disabled={disabled || spent} checked={reactions.includes(id)}
-          onChange={event => setChoices(event.target.checked ? [...choices, id] : choices.filter(value => value !== id))} />
+        <input type="checkbox" data-testid="move-reaction" disabled={disabled || !!reason} checked={reactions.includes(id)}
+          onChange={event => {
+            const next = new Map(choices);
+            if (event.target.checked) next.set(id, revision);
+            else next.delete(id);
+            setChoices(next);
+          }} />
       </label>)}
     </div>
     <button className="primary" data-testid="move-resolve" disabled={disabled}

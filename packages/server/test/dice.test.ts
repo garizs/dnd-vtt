@@ -46,7 +46,7 @@ it('rejects malformed or oversized expressions before drawing any dice', () => {
 
 // PHB 2014 p. 173 / SRD 5.1 p. 76. Only the single d20 is doubled.
 it.each([
-  ['advantage', 1, 20, 20, 0], ['advantage', 17, 5, 17, 1],
+  ['advantage', 1, 20, 20, 0], ['advantage', 17, 5, 17, 1], ['advantage', 20, 20, 20, 1],
   ['disadvantage', 1, 20, 1, 1], ['disadvantage', 17, 5, 5, 0], ['disadvantage', 5, 5, 5, 1],
 ] as const)('uses %s on %i and %i and rolls a bonus die once', (mode, first, second, natural, dropped) => {
   const faces = [first, second, 3];
