@@ -173,6 +173,15 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
   }
   function label(t: Token) {
     const width = span(t), y = t.y + width - 1;
+    // Let the longer private tooltip open toward the centre at map edges.
+    if (view.preview && markers.has(t.id)) {
+      const middle = t.x + width / 2;
+      return {
+        left: middle < cols / 3 ? 0 : undefined,
+        right: middle > cols * 2 / 3 ? 0 : undefined,
+        ...(t.y + width / 2 > rows / 2 ? { top: 'auto', bottom: '95%' } : {}),
+      };
+    }
     const left = occupied.has(coord({ x: t.x - 1, y }));
     const right = occupied.has(coord({ x: t.x + width, y }));
     return {
