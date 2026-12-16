@@ -103,6 +103,9 @@ export const currentMap = (signal?: AbortSignal) => readMap('/api/table/maps/cur
 
 // Bind each remote view to the socket that delivered it. A late tile request
 // from a previous character must never carry the new table's credential.
+// An opaque id for pending tile requests. Never expose a socket or credentials.
+const tileSessions = new WeakMap<View, object>();
+export function tileSession(view: View) { return tileSessions.get(view); }
 const remoteTiles = new WeakMap<View, { origin: string; key: string }>();
 export async function getTile(view: View, level: number, col: number, row: number, signal: AbortSignal) {
   if (!view.art) return;
@@ -141,6 +144,9 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
   }, [error]);
   const images = useRef(new Map<string, string>());
   const socket = useRef<WebSocket | null>(null);
+  // Replies share the current socket. Never retry a game command: the server
+  // may have committed it even when its acknowledgement was lost.
+  const expectReply = useRef<(() => void) | undefined>(undefined);
   const after = useRef<Parameters<Send>[1]>(undefined);
   // React may batch two clicks before "busy" has rendered. Reserve the socket synchronously.
   const sending = useRef(false);
@@ -179,8 +185,11 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     let timer: number;
     let timeout: number;
     let connected = false;
+    let generation = 0;
     async function failure() {
-      const failed = socket.current;
+      const failed = generation;
+      sending.current = false;
+      expectReply.current = undefined;
       clearTimeout(timeout);
       setPin(undefined);
       setWaiting(undefined);
@@ -190,15 +199,17 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       // A refused socket on cold start can close before IndexedDB has opened.
       // Decide whether to retry only once we know this phone has a seat.
       if (restored) await restored;
-      if (stopped || socket.current !== failed) return;
+      if (stopped || generation !== failed) return;
       // Do not repeatedly prompt for LAN permission on a failed first join.
       // An accepted seat can reconnect after a transient loss of Wi-Fi.
       if (!installedSheet || connected || credential) timer = window.setTimeout(connect, Math.min(300 * 2 ** attempts++, 2500));
     }
     function connect() {
+      generation++;
       clearTimeout(timer);
       clearTimeout(timeout);
       sending.current = false;
+      expectReply.current = undefined;
       setPin(undefined);
       setWaiting(undefined);
       setBusy(false);
@@ -212,29 +223,64 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
         return;
       }
       socket.current = ws;
+      const tileId = {};
       let awaitingApproval = false;
-      if (installedSheet) timeout = window.setTimeout(() => {
-        if (socket.current === ws && ws.readyState === WebSocket.CONNECTING) ws.close();
-      }, 12_000);
+      const player = mode === 'play';
+      // A silent network can leave either the handshake or an OPEN socket
+      // hanging. Retire it immediately, without waiting for the close handshake.
+      function limit(ms: number) {
+        clearTimeout(timeout);
+        timeout = window.setTimeout(() => {
+          if (stopped || socket.current !== ws) return;
+          socket.current = null;
+          ws.close();
+          void failure();
+        }, ms);
+      }
+      let awaitingView = false;
+      if (player) {
+        // Keep the longer permission window on the first interactive join.
+        // A known seat gets a fresh retry inside the 3 s resumption budget.
+        limit(connected || credential ? 1250 : 12_000);
+        if (restored && !credential && !connected) void restored.then(() => {
+          if (socket.current === ws && credential && ws.readyState === WebSocket.CONNECTING) limit(1250);
+        });
+        // A new join may include a portrait and a full profile. During
+        // play keep room for a second connection within the 3 s budget.
+        expectReply.current = () => limit(connected ? 1500 : 4500);
+      }
       ws.onopen = async () => {
         if (restored) await restored;
         if (stopped || socket.current !== ws || ws.readyState !== WebSocket.OPEN) return;
         clearTimeout(timeout);
         setError('');
         setWaiting(undefined);
-        attempts = 0;
-        if (credential) ws.send(JSON.stringify({ type: 'login', key: credential }));
-        else setStatus('guest');
+        if (credential) {
+          if (player) {
+            awaitingView = true;
+            limit(1500);
+          }
+          ws.send(JSON.stringify({ type: 'login', key: credential }));
+        } else {
+          attempts = 0;
+          setStatus('guest');
+        }
       };
       ws.onmessage = event => {
         if (socket.current !== ws || ws.readyState !== WebSocket.OPEN) return;
         const message: Response = JSON.parse(event.data);
         switch (message.type) {
           case 'image':
+            if (awaitingView) limit(1500);
             images.current.set(message.hash, message.data);
             break;
           case 'view':
+            if (awaitingView) clearTimeout(timeout);
+            awaitingView = false;
+            attempts = 0;
             connected = true;
+            tileSessions.set(message.view, tileId);
+            if (message.view.live) tileSessions.set(message.view.live, tileId);
             if (seat) remoteTiles.set(message.view, { origin, key: credential });
             // When the GM edits another location, load the live TV frame
             // with the display credential. Never extend the GM tile grant
@@ -248,9 +294,12 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             setStatus('ready');
             break;
           case 'reject':
+            clearTimeout(timeout);
+            awaitingView = false;
             sending.current = false;
             setWaiting(undefined);
             if (message.reason === 'login') {
+              connected = false;
               remember('');
               setView(undefined);
               setStatus('guest');
@@ -265,6 +314,10 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             break;
           case 'ack':
             if (message.drag) break;
+            if (player && (message.key || awaitingView)) {
+              awaitingView = true;
+              limit(1500);
+            } else clearTimeout(timeout);
             sending.current = false;
             setPin(message.pin);
             awaitingApproval = !!message.waiting;
@@ -286,10 +339,14 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       if (document.hidden) return;
       // Reopen stale mobile sockets even if the OS has not reported a disconnect.
       if (socket.current?.readyState !== WebSocket.OPEN || (mode === 'play' && credential)) {
+        attempts = 0;
         socket.current?.close();
         setStatus('connecting');
         connect();
       }
+    }
+    function restorePage(event: PageTransitionEvent) {
+      if (event.persisted) resume();
     }
     function disconnect() {
       // A browser may keep the old WebSocket open after losing its network.
@@ -298,10 +355,18 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       setPin(undefined);
       setWaiting(undefined);
       socket.current?.close();
+      if (mode === 'play') {
+        clearTimeout(timeout);
+        expectReply.current = undefined;
+        sending.current = false;
+        after.current = undefined;
+        setBusy(false);
+      }
     }
     connect();
     window.addEventListener('offline', disconnect);
     window.addEventListener('online', resume);
+    window.addEventListener('pageshow', restorePage);
     document.addEventListener('visibilitychange', resume);
     return () => {
       stopped = true;
@@ -309,6 +374,8 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       clearTimeout(timeout);
       window.removeEventListener('offline', disconnect);
       window.removeEventListener('online', resume);
+      window.removeEventListener('pageshow', restorePage);
+      expectReply.current = undefined;
       document.removeEventListener('visibilitychange', resume);
       socket.current?.close();
       socket.current = null;
@@ -329,6 +396,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     if (cmd.type === 'recover' || cmd.type === 'cancelRecovery') setPin(undefined);
     setBusy(true);
     after.current = onSuccess;
+    expectReply.current?.();
     // A click on the former board may arrive just after the party changes location.
     socket.current.send(JSON.stringify({ ...cmd, context: view?.locationId }));
   };

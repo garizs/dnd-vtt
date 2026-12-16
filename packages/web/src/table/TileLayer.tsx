@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { buildLevels, chooseLevel, visibleTiles, type PyramidInfo } from '@vtt/shared/tiles/pyramid.ts';
-import { getTile } from './connection.ts';
+import { getTile, tileSession } from './connection.ts';
 import { preloadedTile } from './scene-preload.ts';
+import { loadTile } from './tile-load.ts';
 import './tile-layer.css';
 
 const tileSize = 1024;
@@ -44,35 +45,22 @@ function inFrame(layer: HTMLElement, scroller: HTMLElement | null, info: Pyramid
 
 function TileImage({ view, tile, overview }: { view: View; tile: Tile; overview?: string }) {
   const [src, setSrc] = useState<string>();
+  const image = useRef<string | undefined>(undefined);
+  const session = tileSession(view);
+  // The object URL belongs to the tile in this projection, not to the socket.
+  useLayoutEffect(() => () => {
+    if (image.current) URL.revokeObjectURL(image.current);
+    image.current = undefined;
+  }, []);
   useLayoutEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let url: string | undefined;
-    let retry: number | undefined;
-    let delay = 1000;
-    async function load() {
-      window.clearTimeout(retry);
-      window.removeEventListener('online', load);
-      try {
-        const blob = preloadedTile(view, tile) ?? await getTile(view, tile.level, tile.col, tile.row, signal);
-        if (signal.aborted || !blob) return; // A hidden tile is not a network failure.
-        url = URL.createObjectURL(blob);
-        setSrc(url);
-      } catch {
-        if (signal.aborted) return;
-        retry = window.setTimeout(load, delay);
-        delay = Math.min(delay * 2, 30_000);
-        window.addEventListener('online', load);
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      window.clearTimeout(retry);
-      window.removeEventListener('online', load);
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, []); // Keyed by map generation and tile, independent of token updates.
+    if (image.current) return;
+    return loadTile(window,
+      signal => preloadedTile(view, tile) ?? getTile(view, tile.level, tile.col, tile.row, signal),
+      blob => {
+        image.current = URL.createObjectURL(blob);
+        setSrc(image.current);
+      });
+  }, [session]); // The tile key already covers the map generation and coordinates.
   if (src) return <img alt="" src={src} style={tile.style} />;
   // At a finer zoom fill only the missing tile, so transparent detailed tiles
   // don't show a second copy of the artwork underneath.

@@ -164,7 +164,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       assert(!Object.hasOwn(hero, 'turn'));
     }
 
-    const page = await cold('denied', observe);
+    let page = await cold('denied', observe);
     await navigate(page, 'Бой');
     await page.getByText('Подключиться к столу', { exact: true }).tap();
     await page.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
@@ -198,10 +198,49 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     assert.equal(received.length, 1);
     assert.deepEqual(received[0], { type: 'ack', waiting: { choices: [], recovery: false } });
     await gm.getByTestId('lobby-request').getByText(mage.name, { exact: true }).waitFor();
+    // Healing is a local edit until the GM accepts this hero. Coming back
+    // from another tab must not replace the snapshot submitted with the join.
+    const health = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) });
+    await health.getByPlaceholder('Число').fill('1');
+    await health.getByRole('button', { name: 'Лечение', exact: true }).tap();
+    await hp(page, 18);
+    await navigate(page, 'Магия');
+    await navigate(page, 'Бой');
+    assert.equal((await saved(page)).chars[id].hp.current, 18);
     await gm.getByTestId('lobby-accept').click();
     await page.getByTestId('sheet-connected').waitFor();
     await gm.keyboard.press('Escape');
     await refused.waitFor({ state: 'hidden' });
+    async function dispute(phone: Page) {
+      const card = phone.getByTestId('sheet-resource-conflict');
+      await card.waitFor();
+      assert.match(await card.innerText(), /За столом · HP 17/);
+      assert.match(await card.innerText(), /В листе · HP 18/);
+      const data = await saved(phone);
+      assert.equal(data.currentId, id);
+      assert.equal(data.chars[id].hp.current, 18, 'Approval overwrote an edit made while waiting');
+      assert.equal(data.chars[id].notes, mage.notes);
+      assert.deepEqual(data.chars[spare], initial.chars[spare]);
+      return card;
+    }
+    await dispute(page);
+    page = await cold('granted', observe);
+    await navigate(page, 'Бой');
+    await (await dispute(page)).getByRole('button', { name: 'Оставить свои и выйти' }).tap();
+    await page.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+    const closed = sockets.length;
+    page = await cold('granted', observe);
+    await navigate(page, 'Бой');
+    await hp(page, 18);
+    assert.equal(sockets.length, closed);
+    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-code').fill(code);
+    await page.getByTestId('sheet-join').tap();
+    await (await dispute(page)).getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
+    await page.getByTestId('sheet-resource-conflict').waitFor({ state: 'hidden' });
+    await hp(page, 17);
+    assert.equal((await saved(page)).chars[id].hp.current, 17);
+    assert.equal(sent.filter(c => c.type === 'join').length, 1);
     const profile = sent.find(c => c.type === 'join')?.profile;
     assert.equal(profile?.characterId, id);
     assert.deepEqual(profile?.hp, { current: 17, temp: 2, max: 20 });

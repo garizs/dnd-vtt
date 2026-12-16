@@ -2,12 +2,12 @@ import { msg } from '../src/table/i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Character } from '@sheet/rules/character';
 import { contextualRollMode } from '@sheet/rules/rollcontext';
-import { useStore, useCurrent, installTableSession, commitTableResources, sameTableResources } from '@sheet/state/store';
+import { useStore, useCurrent, installTableSession, commitTableResources } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
-import { lastReceipt, localBuild, rememberReceipt } from './checkpoint.ts';
+import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
 import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
 import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
@@ -286,7 +286,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [active, enable] = useState(!!resume && (!installedSheet || !!endpoint));
   const [seat, setSeat] = useState(resume);
   const [attempt, retry] = useState(0);
-  const { view, send, images, busy, error, status, pin, waiting } = useTable(active, seat, endpoint, attempt);
+  const { view, send: dispatch, images, busy, error, status, pin, waiting } = useTable(active, seat, endpoint, attempt);
   const unavailable = installedSheet && active && status === 'offline' && !view;
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
@@ -296,6 +296,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const candidate = view?.sheet ? view : status === 'guest' ? undefined : last;
   const confirmed = candidate?.sheet?.characterId === hero ? candidate : undefined;
   const local = useStore(s => s.chars[hero]);
+  const storageError = useStore(s => s.storageError);
+  // Join unmounts when the player changes tabs. Keep the exact immutable
+  // version behind the outgoing profile until its private view is applied.
+  const [submitted, setSubmitted] = useState<Character>();
+  const send: Send = (command, done) => {
+    if (command.type === 'join' || command.type === 'recover' || command.type === 'updateProfile') {
+      if (command.profile?.characterId === hero) setSubmitted(local);
+    } else if (command.type === 'withdraw' || command.type === 'cancelRecovery') setSubmitted(undefined);
+    dispatch(command, done);
+  };
   const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
   const scoreCard = useRef<HTMLElement>(null);
   const enterCombat = useRef<(() => void) | null>(null);
@@ -323,9 +333,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [view, status, resume, active, hero, endpoint]);
   const build = useMemo(() => local && active ? localBuild(local) : undefined, [local, active]);
-  const receipt = useMemo(() => confirmed?.self && confirmed.sheet
-    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build) : undefined,
-  [hero, confirmed?.self, confirmed?.sheet?.build, local]);
+  // A checkpoint can establish the first receipt even when the hero did not
+  // need a write. Read it again on the next view, including for the same build.
+  const receipt = confirmed?.self && confirmed.sheet
+    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build) : undefined;
   const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag && receipt?.local !== build.tag
     ? build.profile : undefined;
   const projection = useMemo(() => {
@@ -339,8 +350,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return {};
   }, [local, confirmed, me]);
   const { current } = projection;
-  const diverged = !!(current && local && receipt && !proposed && local.updatedAt !== receipt.updatedAt
-    && !sameTableResources(local, current));
+  const diverged = !!(current && local && !proposed && needsResourceChoice(local, current, receipt, submitted));
   const canSave = bound && !!current && !proposed && !!build && !diverged;
   const disabled = !canSave || !ready || busy || !view?.sheet;
   const warning = (proposed && error) || projection.conflict || (bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
@@ -367,7 +377,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   function checkpoint() {
     if (!bound || !local || !current || !build || proposed || !view?.self || !view.sheet || view !== confirmed) return;
     const next = commitTableResources(local, current);
-    if (!next || (next === local && receipt?.updatedAt === next.updatedAt && receipt.local === build.tag)) return;
+    if (!next) return;
+    if (submitted) setSubmitted(undefined);
+    if (next === local && receipt?.updatedAt === next.updatedAt && receipt.local === build.tag) return;
     const tag = next === local ? build.tag : localBuild(next)?.tag;
     if (tag) rememberReceipt(next, view.self, view.sheet.build, tag, !useStore.getState().storageError);
   }
@@ -375,16 +387,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // stand-alone acknowledgement or a cached pre-disconnect view spend resources.
   useLayoutEffect(() => {
     if (!diverged) checkpoint();
-  }, [bound, local, current, build, proposed, view, confirmed, diverged]);
+  }, [bound, local, current, build, proposed, view, confirmed, diverged, submitted]);
+  useLayoutEffect(() => {
+    if (local && !storageError) flushReceipt(local);
+  }, [local, storageError]);
 
   function leave(save: boolean) {
     if (save) {
       if (busy || !canSave) return;
       if (useStore.getState().storageError) useStore.getState().retrySave();
       if (useStore.getState().storageError) return;
+      if (local) flushReceipt(local);
     }
     remember('');
     enable(false);
+    setSubmitted(undefined);
     setLast(undefined);
     setResume('');
   }
@@ -393,6 +410,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     scoreCard, enterCombat, focusInitiative, endpoint, unavailable, connect: origin => {
       if (installedSheet && parseAddress(origin)?.origin !== origin) return;
       if (unavailable) retry(n => n + 1);
+      setSubmitted(undefined);
       setEndpoint(origin);
       setSeat(selected?.id ?? '');
       enable(true);
