@@ -72,6 +72,8 @@ await rehearseTable('map-tools-e2e', async ({
   await gm.mouse.move(before.cx, before.cy);
   await gm.mouse.down();
   await gm.mouse.move(before.cx + 80, before.cy - 40, { steps: 8 });
+  const held = await frame(gm);
+  assert(Math.abs(held.x - (.5 - 80 / before.width)) * before.width < 2, 'Map must move before release');
   await gm.mouse.up();
   await gm.getByTestId('camera-pan').click();
   const target = { x: .5 - 80 / before.width, y: .5 + 40 / before.height, zoom: 2.25 };

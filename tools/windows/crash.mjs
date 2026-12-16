@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, unlinkSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -166,4 +166,5 @@ try {
   assert(campaign.owners[owner.key] === owner.id);
   verify(campaign.scenes.find(s => s.id === campaign.activeId));
 } finally { db.close(); }
+if (lstatSync(exe, { bigint: true }).ino === fileId) unlinkSync(exe);
 console.log('OK: isolated EXE, crash on ACK, WAL recovery, player rejoin, turn, movement, slot spent once, stale retry, SQLite integrity');

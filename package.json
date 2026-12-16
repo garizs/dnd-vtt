@@ -16,7 +16,8 @@
     "lab:build": "pnpm --filter @vtt/spikes lab:build",
     "sheet:build": "pnpm --filter @vtt/web sheet:build",
     "start": "pnpm --filter @vtt/web build && pnpm --filter @vtt/server start",
-    "windows:build": "pnpm --filter @vtt/web exec vite build && node tools/windows/build.mjs"
+    "windows:build": "node tools/windows/build.mjs",
+    "windows:package": "pnpm windows:build && node tools/windows/smoke.mjs --browser && node tools/windows/browser.mjs && node tools/windows/package.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

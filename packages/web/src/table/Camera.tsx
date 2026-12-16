@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, Focus, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'lucide-react';
 import { displayCamera, fullMap, maxZoom, panCamera, zoomCamera } from '@vtt/shared/table/camera.ts';
 import { defaultGrid, type Camera, type View } from '@vtt/shared/table/protocol.ts';
@@ -7,7 +7,18 @@ import type { Send } from './connection.ts';
 import './camera.css';
 
 type Props = { view: View; send?: Send; disabled?: boolean; inert?: boolean; children: ReactNode };
-type Drag = { id: number; x: number; y: number; start: Camera };
+type Drag = { id: number; x: number; y: number; start: Camera; latest?: Camera };
+
+// Native scrolling keeps tile visibility, hit tests and drag distances in
+// the same CSS pixels. Read both bounds once per input or actual resize.
+function position(stage: HTMLDivElement, camera: Camera, dx = 0, dy = 0) {
+  const frame = stage.getBoundingClientRect();
+  const map = stage.firstElementChild!.getBoundingClientRect();
+  if (!map.width || !map.height) return camera;
+  const next = panCamera(camera, frame, map, dx, dy);
+  stage.scrollTo(next.x * map.width - frame.width / 2, next.y * map.height - frame.height / 2);
+  return next;
+}
 
 export function CameraStage({ view, send, disabled, inert, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -18,25 +29,22 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
   const camera = master ? local : displayCamera(view, view.grid ?? defaultGrid);
   const panning = hand && camera.zoom > 1;
 
-  // Use real board dimensions and native scrolling so TileLayer, cell hit tests
-  // and the token's drag distance all use the same CSS pixels.
+  const centre = useEffectEvent(() => {
+    const stage = ref.current;
+    if (!stage) return;
+    if (drag.current && (inert || drag.current.start.zoom !== camera.zoom)) drag.current = null;
+    const next = position(stage, drag.current?.latest ?? camera);
+    if (drag.current) drag.current.latest = next;
+    else if (master && (next.x !== camera.x || next.y !== camera.y)) setLocal(next);
+  });
+  useLayoutEffect(() => { centre(); }, [master, camera.x, camera.y, camera.zoom, inert]);
   useLayoutEffect(() => {
     const stage = ref.current!;
-    const board = stage.firstElementChild!;
-    function centre() {
-      const frame = stage.getBoundingClientRect();
-      const map = board.getBoundingClientRect();
-      if (!map.width || !map.height) return;
-      const next = panCamera(camera, frame, map);
-      stage.scrollTo(next.x * map.width - frame.width / 2, next.y * map.height - frame.height / 2);
-      if (master && (next.x !== camera.x || next.y !== camera.y)) setLocal(next);
-    }
-    centre();
-    const observer = new ResizeObserver(centre);
+    const observer = new ResizeObserver(() => centre());
     observer.observe(stage);
-    observer.observe(board);
+    observer.observe(stage.firstElementChild!);
     return () => observer.disconnect();
-  }, [master, camera.x, camera.y, camera.zoom]);
+  }, []);
 
   function zoom(factor: number, event?: WheelEvent) {
     const stage = ref.current!;
@@ -49,6 +57,7 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
     if (next.zoom === 1) setHand(false);
     setLocal(next);
   }
+  const wheelZoom = useEffectEvent((factor: number, event: WheelEvent) => zoom(factor, event));
   useLayoutEffect(() => {
     const stage = ref.current!;
     if (!master || inert) return;
@@ -56,11 +65,11 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
       if (event.ctrlKey || event.metaKey || event.buttons || !event.deltaY) return;
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1);
-      zoom(2 ** (-Math.max(-300, Math.min(300, delta)) / 300), event);
+      wheelZoom(2 ** (-Math.max(-300, Math.min(300, delta)) / 300), event);
     }
     stage.addEventListener('wheel', wheel, { passive: false });
     return () => stage.removeEventListener('wheel', wheel);
-  }, [master, inert, local]);
+  }, [master, inert]);
 
   const stage = <div ref={ref} className="stage scroller camera-stage" inert={inert}
     style={{ '--camera-zoom': camera.zoom } as CSSProperties} data-pan={panning}
@@ -75,11 +84,16 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
     onPointerMove={event => {
       const from = drag.current;
       if (!from || from.id !== event.pointerId) return;
-      const frame = event.currentTarget.getBoundingClientRect();
-      const board = event.currentTarget.firstElementChild!.getBoundingClientRect();
-      setLocal(panCamera(from.start, frame, board, event.clientX - from.x, event.clientY - from.y));
+      // No React work for intermediate pointer coordinates. Commit once,
+      // including pointer cancellation and release outside the map.
+      from.latest = position(event.currentTarget, from.start, event.clientX - from.x, event.clientY - from.y);
     }}
-    onLostPointerCapture={() => { drag.current = null; }}>
+    onLostPointerCapture={event => {
+      const from = drag.current;
+      if (from?.id !== event.pointerId) return;
+      drag.current = null;
+      if (from.latest) setLocal(from.latest);
+    }}>
     {children}
   </div>;
   if (!send) return stage;

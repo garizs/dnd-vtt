@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdtempSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { verifyFile } from '../../packages/desktop/src/backups.mjs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -12,6 +12,7 @@ const out = resolve(import.meta.dirname, '../../../work/windows');
 const cwd = mkdtempSync(join(out, 'Проверка стола '));
 const exe = join(cwd, 'Один файл.exe');
 copyFileSync(join(out, 'DndVtt-win-x64.exe'), exe);
+const copyId = lstatSync(exe, { bigint: true }).ino;
 const env = {
   LOCALAPPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
   SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32'),
@@ -82,4 +83,5 @@ const copies = readdirSync(backups);
 assert.equal(copies.length, 1);
 assert(!copies[0].startsWith('partial-'));
 verifyFile(join(backups, copies[0], 'rehearsal.sqlite'));
+if (lstatSync(exe, { bigint: true }).ino === copyId) unlinkSync(exe);
 console.log('OK: isolated EXE, duplicate, Enter, restart' + (process.argv.includes('--browser') ? ', Chromium' : ''));
