@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import {
+  closeSync, existsSync, fstatSync, lstatSync, mkdtempDisposableSync, openSync,
+  renameSync, unlinkSync, type BigIntStats,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { backup, DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { buildTag } from '@vtt/shared/table/reconcile.ts';
@@ -34,6 +38,43 @@ function prepare(db: DatabaseSync, id: string) {
   };
 }
 type Game = ReturnType<typeof prepare>;
+
+// Build a complete, closed SQLite file on the same volume. Only publish it
+// once the archive and snapshot are saved and the catalogue is still current.
+async function publishImport(file: string, game: Game, current: () => boolean, register: () => void) {
+  const target = file + '.' + game.id + '.sqlite';
+  const stage = mkdtempDisposableSync(join(dirname(file), '.vtt-import-'));
+  let owned: BigIntStats | undefined;
+  function ours() {
+    const now = lstatSync(target, { bigint: true, throwIfNoEntry: false });
+    return owned && now?.isFile() && now.dev === owned.dev && now.ino === owned.ino;
+  }
+  try {
+    try {
+      const source = join(stage.path, 'campaign.sqlite');
+      await backup(game.db, source);
+      if (!current()) return false;
+      if (['-wal', '-shm', '-journal'].some(suffix => existsSync(target + suffix))) {
+        throw Error('Остались файлы другой кампании.');
+      }
+      // Reserve the name exclusively. Only replace our own empty file,
+      // without requiring filesystem support for hard links.
+      const saved = lstatSync(source, { bigint: true });
+      const fd = openSync(target, 'wx');
+      try { owned = fstatSync(fd, { bigint: true }); }
+      finally { closeSync(fd); }
+      if (!ours()) throw Error('Файл кампании изменился.');
+      renameSync(source, target);
+      owned = saved;
+    } finally { stage.remove(); }
+    if (!ours()) throw Error('Файл кампании изменился.');
+    register();
+    return true;
+  } catch (error) {
+    if (owned && ours()) unlinkSync(target);
+    throw error;
+  }
+}
 
 function readGame(game: Game) {
   const last = game.db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
@@ -95,9 +136,16 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
   };
   const taken = (name: string, skip?: string) =>
     library.some(row => row.id !== skip && row.name.toLowerCase() === name.toLowerCase());
-  function add(game: Game, campaign: Campaign) {
-    game.save.run('start', JSON.stringify(campaign));
-    index.prepare('INSERT INTO games VALUES (?, ?, 0)').run(game.id, campaign.name!);
+  function add(id: string, name: string) {
+    index.exec('BEGIN IMMEDIATE');
+    try {
+      const result = index.prepare('INSERT INTO games VALUES (?, ?, 0)').run(id, name);
+      if (result.changes !== 1) throw Error('Не удалось добавить кампанию.');
+      index.exec('COMMIT');
+    } catch (error) {
+      if (index.isTransaction) index.exec('ROLLBACK');
+      throw error;
+    }
   }
   function release(game: Game) {
     if (file !== ':memory:' && game.id !== home && active.id !== game.id) {
@@ -145,7 +193,8 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
             scene.name = 'Первая сцена';
             Object.assign(campaign, { name: cmd.name, rules: cmd.rules, open: false, curtain: true });
             const game = open(randomUUID(), true);
-            add(game, campaign);
+            game.save.run('start', JSON.stringify(campaign));
+            add(game.id, cmd.name);
             select(game, campaign);
           } else {
             const campaign = { ...state(), name: cmd.name, rules: cmd.rules };
@@ -177,24 +226,22 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
       const temporary = prepare(new DatabaseSync(':memory:'), randomUUID());
       try {
         const campaign = await importCampaign(req.body, temporary.db);
-        if (req.headers['if-match'] !== String(version)) return stale(reply);
-        campaign.name = nextName(campaign.name || title);
-        const game = open(temporary.id, true);
-        try {
-          for (const table of ['images', 'map_sources'] as const) {
-            const cols = temporary.db.prepare('PRAGMA table_info(' + table + ')').all().map(row => String(row.name));
-            const insert = game.db.prepare('INSERT INTO ' + table + ' VALUES (' + cols.map(() => '?').join(',') + ')');
-            for (const row of temporary.db.prepare('SELECT * FROM ' + table).iterate()) {
-              insert.run(...cols.map(name => row[name]!));
-            }
-          }
-          add(game, campaign);
-          refresh(state());
-        } finally { release(game); }
+        const current = () => req.headers['if-match'] === String(version);
+        if (!current()) return stale(reply);
+        const name = nextName(campaign.name || title);
+        temporary.save.run('start', JSON.stringify({ ...campaign, name }));
+        const registerCopy = () => add(temporary.id, name);
+        if (file === ':memory:') {
+          registerCopy();
+          opened.set(temporary.id, temporary.db);
+        } else if (!await publishImport(file, temporary, current, registerCopy)) return stale(reply);
+        refresh(state());
         return reply.code(204).send();
       } catch {
         return reply.code(400).send({ message: 'Не удалось восстановить копию. Проверьте архив, версию и место на диске.' });
-      } finally { temporary.db.close(); }
+      } finally {
+        if (opened.get(temporary.id) !== temporary.db) temporary.db.close();
+      }
     });
   }
   app.addHook('onClose', async () => { for (const db of opened.values()) db.close(); });
