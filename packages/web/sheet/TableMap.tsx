@@ -122,7 +122,7 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
       selected={me.id} at={allowed && !signals.active ? destination : undefined}
       target={canChoose ? select : undefined} hint={canChoose ? 'Выберите клетку касанием или стрелками.' : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
-    {plan?.mine && !signals.active && <Meter actor={me} plan={plan} />}
+    {plan && !signals.active && <Meter actor={me} plan={plan} view={view} send={send} disabled={disabled || !!pending} />}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
       : !plan ? <p>{ru.waiting}</p>

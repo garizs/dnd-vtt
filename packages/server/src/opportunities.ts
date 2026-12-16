@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spendMovement } from '@vtt/shared/table/movement-speed.ts';
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
 import { canPlace, fits } from '@vtt/shared/table/footprint.ts';
 import { planMove, riskyDestinations, spansWall, type MovePlan } from '@vtt/shared/table/movement.ts';
@@ -36,7 +37,7 @@ export function playerMovement(scene: Scene, id: string, rules: Rules = {}): Pic
 }
 
 function commitMove(token: Token, at: Cell, cost: number, path?: Cell[]) {
-  token.movement!.spent += cost;
+  spendMovement(token, cost);
   // DMG 2014 pp. 251–252. Remember actual diagonal steps, including those
   // taken before a reaction interrupted a move, independently of their cost.
   if (path) {

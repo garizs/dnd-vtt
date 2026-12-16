@@ -4,6 +4,7 @@
 .location-current h2 { font-size: 23px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .location-current small { display: flex; gap: 4px; align-items: center; color: var(--gold); font-size: 11px; margin-top: 3px; }
 .location-current small svg { width: 12px; height: 12px; }
+.location-current .location-progress { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #a0e0c7; }
 .location-control .location-open { gap: 6px; padding-inline: 10px; white-space: nowrap; }
 .location-control .location-music { color: var(--gold); }
 .location-control .location-publish { font-size: 12px; padding-inline: 9px; gap: 6px; white-space: nowrap; }
@@ -31,6 +32,11 @@ dialog:has(.locations-dialog) > header { margin-bottom: 12px; }
 .location-badge.players { color: #a0e0c7; }
 .location-badges svg { width: 12px; height: 12px; }
 .location-has-music { margin-left: auto; color: #a8bcb5; }
+.location-row-actions { display: grid; gap: 3px; justify-items: stretch; padding-block: 5px; }
+.location-row-actions .location-preload { min-height: 30px; padding: 4px 6px; font-size: 12px; gap: 5px; margin-right: 4px; }
+.location-preload svg { width: 14px; height: 14px; }
+.location-row-actions small { text-align: center; font-size: 11px; padding-right: 4px; }
+.location-preload-hint { font-size: 12px; line-height: 1.5; }
 .location-row .location-row-show { min-width: 80px; margin-right: 4px; padding: 8px; gap: 5px; font-size: 12px; color: var(--gold); border-color: #6b5b40; background: #322f24; white-space: nowrap; }
 .location-row-show svg { width: 15px; height: 15px; }
 .location-row .location-row-show:hover { background: #48402c; border-color: var(--gold); }

@@ -2,29 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Footprints, MapPinPlus, Move, Pencil, RotateCw, TriangleAlert, Undo2, X } from 'lucide-react';
 import { coord, sameCell, type Cell, type Command, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { fearLimit } from '@vtt/shared/table/fear.ts';
 import { type MovePlan } from '@vtt/shared/table/movement.ts';
 import { maxWaypoints } from '@vtt/shared/table/terrain.ts';
 import type { Send } from './connection.ts';
+import { MovementModeSelect, MovementNotes } from './SpeedControls.tsx';
 import { ru } from './ru.ts';
 import './waypoints.css';
 
-export function Meter({ actor, plan, edit, disabled }: {
-  actor: Token; plan: MovePlan; edit?: () => void; disabled?: boolean;
+export function Meter({ actor, plan, view, send, edit, disabled }: {
+  actor: Token; plan: MovePlan; view: View; send: Send; edit?: () => void; disabled: boolean;
 }) {
   const label = plan.mine ? ru.left : ru.speedShort;
-  const prone = !plan.free && actionsOf(actor).prone;
   const cost = plan.path?.cost ?? 0;
   const percentage = (value: number) => 100 * value / Math.max(1, plan.budget) + '%';
   return <div className="meter">
-    <header><span><Footprints />{prone ? (plan.mine ? 'Ползком' : 'Лёжа') : label}</span>
-      <strong aria-live="polite">{plan.mine ? plan.remaining + ' / ' : ''}{plan.budget} {ru.feet}</strong>
-      {edit && <button className="icon" data-testid="action-correct" title="Исправить расход движения"
+    <header>
+      {!view.initiative || view.turn === actor.id ? <MovementModeSelect {...{ actor, view, send, disabled }} />
+        : <span><Footprints />{label}</span>}
+      <strong aria-live="polite" title={label}>{plan.mine ? plan.remaining + ' / ' : ''}{plan.budget} {ru.feet}</strong>
+      {edit && <button type="button" className="icon" data-testid="action-correct" title="Исправить расход движения"
         disabled={disabled} onClick={edit}><Pencil /></button>}
     </header>
     {plan.mine && <div className="track">
       <i style={{ width: percentage(Math.max(0, plan.remaining - cost)) }} />
       <i className={plan.reason ? 'short' : 'planned'} style={{ width: percentage(Math.min(plan.remaining, cost)) }} />
     </div>}
+    <MovementNotes actor={actor} view={view} />
   </div>;
 }
 
@@ -94,7 +98,9 @@ export function MovePreview({ actor, view, plan, at, gm, send, disabled, cancel,
     const frame = requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [at.x, at.y, pinned, risk, reason]);
-  const details = reason === 'range' ? [ru.missing, path!.cost - remaining, ru.feet].join(' ')
+  const fear = reason === 'blocked' && plan.strictness !== 'off' && fearLimit(actor, view.tokens)?.(actor, at) === false;
+  const details = fear ? 'Нельзя приближаться к источнику страха.'
+    : reason === 'range' ? [ru.missing, path!.cost - remaining, ru.feet].join(' ')
     : reason === 'access' ? ru.waiting : reason ? ru[reason]
     : plan.free ? ru.freeHint : [ru.after, Math.max(0, remaining - path!.cost), ru.feet].join(' ');
   function confirm(relocate = false) {

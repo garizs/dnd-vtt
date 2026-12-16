@@ -1,6 +1,22 @@
 import { heroProfile, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { configureSlots } from './slots.ts';
+import type { MovementState } from './movement-speed.ts';
+
+// Initial conditions come from the sheet. On a build revision retain the
+// table's live effects, mode and debit, including the diagonal counter.
+export function profileMovement(profile: HeroProfile, previous?: MovementState, old?: HeroProfile): MovementState {
+  const result: MovementState = { spent: 0, ...previous, speed: profile.travel?.walk ?? profile.speed };
+  if (profile.travel?.speeds) result.speeds = { ...profile.travel.speeds };
+  else delete result.speeds;
+  if ((result.mode === 'fly' || result.mode === 'burrow') && !result.speeds?.[result.mode]) delete result.mode;
+  const initial = profile.travel?.conditions;
+  if (!previous && initial) result.conditions = { ...initial };
+  if (previous && old?.travel?.conditions?.exhaustion !== initial?.exhaustion) {
+    result.conditions = { ...previous.conditions, exhaustion: initial?.exhaustion };
+  }
+  return result;
+}
 
 // Sort object keys at every depth, including costs, saves and skill records.
 function canonical(value: unknown): string {
@@ -74,7 +90,7 @@ export function updateBuild(
     profile,
     token: {
       ...structuredClone(token), name: profile.name,
-      movement: { speed: profile.speed, spent: token.movement?.spent ?? 0 },
+      movement: profileMovement(profile, token.movement, previous),
       health: { ...profile.hp }, healthRevision: (token.healthRevision ?? 0) + 1,
       slots: { revision: slots.revision + 1, levels: configureSlots(slots.levels, profile.slots.max) },
     },

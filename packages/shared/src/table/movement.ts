@@ -3,6 +3,8 @@ import {
 } from './protocol.ts';
 import { priorityQueue } from './priority-queue.ts';
 import { movementBudget } from './actions.ts';
+import { canUseMode, effectiveSpeed, modeOf, movementRate, type MovementMode } from './movement-speed.ts';
+import { fearLimit } from './fear.ts';
 import { revealedCells } from './fog.ts';
 import { blockedStep } from './barriers.ts';
 import { maxWaypoints, type Ground, type Strictness } from './terrain.ts';
@@ -15,6 +17,8 @@ export type RouteOptions = {
   alternating?: boolean;
   waypoints?: Cell[];
   strictness?: Strictness;
+  mode?: MovementMode;
+  allowStep?: (from: Cell, to: Cell) => boolean;
 };
 type Path = {
   readonly at: Cell;
@@ -179,15 +183,16 @@ export function planMove(
 ): MovePlan {
   const { cols, rows } = grid;
   const side = span(actor);
-  const { alternating = false, strictness = 'block' } = options;
+  const { alternating = false, strictness = 'block', mode = modeOf(actor) } = options;
   const waypoints = options.waypoints?.map(({ x, y }) => ({ x, y })) ?? [];
   const mine = turn === actor.id;
   const checked = strictness !== 'off';
   const ground = checked ? options.ground : undefined;
   const blocked = sweptSteps(grid, side, ground?.blocked);
   const difficult = ground?.difficult ? revealedCells(ground.difficult, grid) : undefined;
-  // PHB 2014 p. 191. Crawling adds one foot for each foot moved.
-  const rate = turn && actor.actions?.prone ? 2 : 1;
+  // PHB 2014 pp. 182, 190–191. The selected speed is fixed for this leg.
+  // Switching speeds starts another leg with the same spent amount and parity.
+  const rate = turn ? movementRate(actor, mode) : 1;
   const prior = mine && actor.movement?.odd ? 1 : 0;
   const parity = (diagonals: number) => (prior + diagonals) % 2;
   const index = ({ x, y }: Cell) => y * cols + x;
@@ -195,6 +200,7 @@ export function planMove(
   const isRevealed = (t: Token) => fullyVisible(t, grid, revealed);
   // Geometry, occupancy errors and reactions must all use the same player projection.
   const visible = tokens.filter(isRevealed);
+  const allowStep = checked ? options.allowStep ?? fearLimit(actor, visible) : undefined;
   const occupied = new Map<number, { forbidden: boolean; full: boolean; count: number }>();
   for (const other of visible) {
     if (other.id === actor.id || !!other.hidden !== !!actor.hidden) continue;
@@ -260,7 +266,7 @@ export function planMove(
     const even = best.get(key), odd = alternating ? best.get(key + size) : undefined;
     return odd && (!even || compare(odd, even) < 0) ? odd : even;
   }
-  const valid = isRevealed(actor) && waypoints.length <= maxWaypoints && waypoints.every(canEnter);
+  const valid = canUseMode(actor, mode) && isRevealed(actor) && waypoints.length <= maxWaypoints && waypoints.every(canEnter);
   if (valid) enqueue(new Route({ x: actor.x, y: actor.y }, 0, 0, order++));
 
   // Resume Dijkstra only as far as needed for one destination, the movement
@@ -281,6 +287,9 @@ export function planMove(
         const other = occupied.get(key);
         if (checked && turn && other?.forbidden) continue;
         if (blocked !== undefined && blockedStep(blocked, grid, current.at, { x, y })) continue;
+        // PHB 2014 p. 290. A restriction such as fear applies to every
+        // step, including detours between mandatory waypoints.
+        if (allowStep && !allowStep(current.at, { x, y })) continue;
         // DMG 2014 pp. 251–252. Count every second diagonal across the whole turn.
         const diagonal = dx && dy ? 1 : 0;
         const diagonals = current.diagonals + diagonal;
@@ -328,8 +337,8 @@ export function planMove(
     return paths;
   }
 
-  const { speed, spent } = actor.movement!;
-  const budget = mine ? movementBudget(actor) : speed;
+  const { spent } = actor.movement!;
+  const budget = mine ? movementBudget(actor, mode) : effectiveSpeed(actor, mode);
   const remaining = Math.max(0, budget - (mine ? spent : 0));
   let all: Map<string, Path> | undefined;
   let reachable: Map<string, Path> | undefined;

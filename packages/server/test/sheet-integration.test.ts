@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
+import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { colors, cols, type Area, type Command } from '@vtt/shared/table/protocol.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
@@ -37,6 +38,24 @@ function join(code: string, characterId = 'hero-private-a') {
   };
   return { type: 'join' as const, code, color: colors[0], name: profile.name, speed: profile.speed, profile };
 }
+
+it('binds alternate speeds, applies exhaustion once and keeps the sheet of origin authoritative for base speeds', async () => {
+  // PHB 2014 pp. 7, 190–191, 291. Round 35/2 down to 17 ft.
+  const { player, gm, tv, code } = await setup();
+  const claim = join(code);
+  claim.profile.travel = { walk: 35, speeds: { fly: 55 }, conditions: { exhaustion: 2 } };
+  expect(await player.send(claim)).toEqual(rejected('invalid'));
+  claim.speed = claim.profile.speed = 17;
+  const id = ack(await player.send(claim)).id!;
+  expect(token(player).movement).toMatchObject({ speed: 35, speeds: { fly: 55 }, conditions: { exhaustion: 2 } });
+  expect(token(tv, id).movement).toBeUndefined();
+  expect(effectiveSpeed(token(player))).toBe(17);
+  expect(effectiveSpeed(token(player), 'fly')).toBe(27);
+  expect(await gm.send({ type: 'action', id, revision: 0, initiativeRevision: gm.view.initiativeRevision!,
+    change: { kind: 'conditions', fearSource: null, conditions: {}, speeds: { fly: 99 } } })).toEqual(rejected('access'));
+  ack(await gm.send({ type: 'createScene', name: 'Башня', music: null }));
+  expect(effectiveSpeed(token(gm, id), 'fly')).toBe(27);
+});
 
 function cast(client: Client): Cast {
   const { self, locationId, sheet, initiative } = client.view;

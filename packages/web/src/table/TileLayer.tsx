@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { buildLevels, chooseLevel, visibleTiles, type PyramidInfo } from '@vtt/shared/tiles/pyramid.ts';
 import { getTile } from './connection.ts';
+import { preloadedTile } from './scene-preload.ts';
 import './tile-layer.css';
 
 const tileSize = 1024;
-type Tile = { level: number; col: number; row: number; style: CSSProperties };
+type Tile = { level: number; col: number; row: number; style: CSSProperties; clip: string };
 
 function inFrame(layer: HTMLElement, scroller: HTMLElement | null, info: PyramidInfo): Tile[] {
   const win = layer.ownerDocument.defaultView!;
@@ -34,14 +35,14 @@ function inFrame(layer: HTMLElement, scroller: HTMLElement | null, info: Pyramid
     // The server crops at the calibrated offset and gives any rounding remainder to the last tile.
     const w = col === layerInfo.cols - 1 ? info.width - col * span : span;
     const h = row === layerInfo.rows - 1 ? info.height - row * span : span;
-    return { level, col, row, style: {
-      left: 100 * col * span / info.width + '%', top: 100 * row * span / info.height + '%',
-      width: 100 * w / info.width + '%', height: 100 * h / info.height + '%',
-    } };
+    const x = 100 * col * span / info.width, y = 100 * row * span / info.height;
+    const tw = 100 * w / info.width, th = 100 * h / info.height;
+    return { level, col, row, clip: `inset(${y}% ${100 - x - tw}% ${100 - y - th}% ${x}%)`,
+      style: { left: x + '%', top: y + '%', width: tw + '%', height: th + '%' } };
   });
 }
 
-function TileImage({ view, tile }: { view: View; tile: Tile }) {
+function TileImage({ view, tile, overview }: { view: View; tile: Tile; overview?: string }) {
   const [src, setSrc] = useState<string>();
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -53,7 +54,7 @@ function TileImage({ view, tile }: { view: View; tile: Tile }) {
       window.clearTimeout(retry);
       window.removeEventListener('online', load);
       try {
-        const blob = await getTile(view, tile.level, tile.col, tile.row, signal);
+        const blob = preloadedTile(view, tile) ?? await getTile(view, tile.level, tile.col, tile.row, signal);
         if (signal.aborted || !blob) return; // A hidden tile is not a network failure.
         url = URL.createObjectURL(blob);
         setSrc(url);
@@ -72,15 +73,22 @@ function TileImage({ view, tile }: { view: View; tile: Tile }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, []); // Keyed by map generation and tile, independent of token updates.
-  return src ? <img alt="" src={src} style={tile.style} /> : null;
+  if (src) return <img alt="" src={src} style={tile.style} />;
+  // At a finer zoom fill only the missing tile, so transparent detailed tiles
+  // don't show a second copy of the artwork underneath.
+  return overview ? <img alt="" src={overview} style={{ inset: 0, width: '100%', height: '100%', clipPath: tile.clip }} /> : null;
 }
 
 export function TileLayer({ view }: { view: View }) {
   const ref = useRef<HTMLDivElement>(null);
-  const generation = JSON.stringify([view.locationId, view.art!.id, view.grid]);
+  const generation = JSON.stringify([view.campaign?.id, view.locationId, view.art!.id, view.grid]);
   const [visible, setVisible] = useState<{ generation: string; tiles: Tile[] }>();
+  const [overview, setOverview] = useState<{ generation: string; url: string }>();
   useLayoutEffect(() => {
     const layer = ref.current!;
+    const preview = preloadedTile(view);
+    const url = preview && URL.createObjectURL(preview);
+    setOverview(url ? { generation, url } : undefined);
     const win = layer.ownerDocument.defaultView!;
     const scroller = layer.closest<HTMLElement>('.scroller');
     // A scroll inside the sheet's shadow tree never reaches the window.
@@ -112,6 +120,7 @@ export function TileLayer({ view }: { view: View }) {
     win.visualViewport?.addEventListener('scroll', schedule);
     schedule(); // Let the phone center on its hero before choosing the first tiles.
     return () => {
+      if (url) URL.revokeObjectURL(url);
       win.cancelAnimationFrame(animation);
       resize.disconnect();
       transform.disconnect();
@@ -126,6 +135,7 @@ export function TileLayer({ view }: { view: View }) {
   // Remove the old projection in the very render that changes fog, before requesting new bytes.
   return <div ref={ref} className="tile-layer" aria-hidden="true">
     {visible?.generation === generation && visible.tiles.map(tile =>
-      <TileImage key={`${generation}/${tile.level}/${tile.col}/${tile.row}`} tile={tile} view={view} />)}
+      <TileImage key={`${generation}/${tile.level}/${tile.col}/${tile.row}`} tile={tile} view={view}
+        overview={overview?.generation === generation ? overview.url : undefined} />)}
   </div>;
 }

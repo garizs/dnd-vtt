@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
+import type { MovementState } from './movement-speed.ts';
 import { rollCommand, type Roll } from './dice.ts';
 import { creature } from './bestiary.ts';
 import { figure, type Figure } from './footprint.ts';
@@ -198,7 +199,8 @@ export type Command = z.infer<typeof command>;
 export type Look = z.infer<typeof look>;
 export type Stats = z.infer<typeof stats>;
 export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
-  movement?: { speed: number; spent: number; odd?: boolean };
+  movement?: MovementState;
+  fearSource?: string;
   actions?: Actions;
   turnActs?: TurnActs;
   raging?: boolean;
@@ -260,7 +262,10 @@ export interface View {
   locationId?: string;
   locationName?: string;
   blank?: boolean;
-  locations?: LocationInfo[];
+  /** GM catalogue only. The preload URL is distinct from both live projections. */
+  locations?: (LocationInfo & {
+    preload?: { id: string; art: string; tiles: { level: number; col: number; row: number }[] };
+  })[];
   activeId?: string;
   soundtrack?: YouTubeTrack | null;
   tokens: Token[];

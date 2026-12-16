@@ -1,0 +1,8 @@
+.session-roll .roll-method { display: flex; }
+.session-roll .roll-method button { margin: 0; min-height: 48px; font-size: 14px; }
+.session-roll .roll-method button[aria-pressed=true] { font-weight: 700; }
+.session-roll .roll-entry { margin-top: 12px; }
+.session-roll .roll-entry input { text-align: center; min-height: 48px; }
+.session-roll .roll-entry button { flex: 0 0 48px; margin: 0; font-size: 20px; }
+.session-roll .roll-entry output, .session-roll .roll-entry small { display: block; margin-top: 6px; }
+.session-roll .roll-entry small { color: var(--bad); }

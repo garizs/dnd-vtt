@@ -112,11 +112,25 @@ async function sheetResult(page: Page, frames: Response[]) {
   return roll;
 }
 
-async function checkLocalHistory(page: Page, expected: number) {
+async function physicalResult(page: Page, frames: Response[], expected: number) {
+  const toast = page.locator('.roll .box');
+  await toast.getByText(/Физический бросок/).waitFor();
+  assert.equal(await toast.locator('.die-num').count(), 0);
+  assert.equal(await toast.locator('.total').innerText(), String(expected));
+  const current = views(frames).at(-1);
+  const roll = current?.rolls?.[0];
+  assert(roll?.kind === 'physical' && roll.authorId === current?.self);
+  assert.equal(roll.total, expected);
+  assert.equal(frames.filter(f => f.type === 'ack' && f.id === roll.id).length, 1);
+  await toast.getByRole('button', { name: 'Закрыть' }).tap();
+  return roll;
+}
+
+async function checkLocalHistory(page: Page, ...expected: number[]) {
   await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
   const history = page.locator('.sheet .list .li .val');
   await history.first().waitFor();
-  assert.deepEqual(await history.allTextContents(), [String(expected)]);
+  assert.deepEqual(await history.allTextContents(), expected.map(String));
   await page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
 }
 
@@ -188,6 +202,27 @@ try {
   assert.equal(Number(await history.locator('.dice-value').innerText()), secret.total);
   assert.deepEqual([owner.received.length, display.received.length], beforePrivate);
   await other.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+
+  // A signed, manually entered sum goes only to the owner and the GM.
+  await other.getByPlaceholder('2к6 + 3').fill('2к6-4');
+  await other.getByRole('button', { name: 'Бросить', exact: true }).tap();
+  await other.getByTestId('sheet-roll-physical').tap();
+  const amount = other.getByTestId('sheet-roll-input');
+  for (const invalid of ['', '1.5', '9', '-3', '10000']) {
+    await amount.fill(invalid);
+    assert(await other.getByTestId('sheet-roll-public').isDisabled());
+    assert(await other.getByTestId('sheet-roll-private').isDisabled());
+  }
+  await amount.fill('1');
+  await other.getByRole('button', { name: 'Сменить знак результата' }).tap();
+  assert.equal(await amount.inputValue(), '-1');
+  assert.equal(observer.sent.filter(c => c.type === 'roll').length, 1);
+  await other.getByTestId('sheet-roll-private').tap();
+  const hiddenSum = await physicalResult(other, observer.received, -1);
+  assert.equal(hiddenSum.visibility, 'gm');
+  await history.first().getByText('Физический бросок').waitFor();
+  assert.equal(await history.first().locator('.dice-value').innerText(), '-1');
+  assert.deepEqual([owner.received.length, display.received.length], beforePrivate);
   await other.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
 
   // PHB 2014 p. 173. The phone keeps the same d20 as the server, including ties.
@@ -210,13 +245,38 @@ try {
     [dice.dropped === 0, dice.dropped === 1]);
   await history.first().getByText('1d20+2 · Преимущество').waitFor();
   assert.equal(Number(await history.first().locator('.dice-value').innerText()), initiative.total);
-  assert.equal(await history.count(), 2);
+  assert.equal(await history.count(), 3);
   await tv.getByTestId('dice-display').getByText(mage.name).waitFor();
   assert.equal(Number(await tv.getByTestId('dice-display').locator('.dice-value').innerText()), initiative.total);
   await capture(wizard, 'roll-advantage-360');
   await wizard.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+
+  // PHB 2014 pp. 173, 194. An 18 with +2 reaches 20 without triggering a critical hit.
+  await wizard.locator('.mode-btn').tap();
+  await wizard.locator('.stat').filter({ hasText: 'Инициатива' }).tap();
+  await wizard.getByTestId('sheet-roll-physical').tap();
+  const face = request.getByLabel('Большее значение к20 без бонусов');
+  for (const invalid of ['0', '21']) {
+    await face.fill(invalid);
+    assert(await wizard.getByTestId('sheet-roll-public').isDisabled());
+  }
+  await face.fill('18');
+  await request.getByText('Итог 18 +2 = 20').waitFor();
+  await request.getByTestId('roll-target').tap();
+  await request.getByRole('button', { name: /Волк/ }).tap();
+  await request.getByTestId('roll-target').tap();
+  await capture(wizard, 'physical-roll-360');
+  await wizard.getByTestId('sheet-roll-public').tap();
+  await wizard.locator('.roll .total:not(.crit)').waitFor();
+  const physical = await physicalResult(wizard, owner.received, 20);
+  assert.equal(physical.visibility, 'public');
+  assert.equal(physical.targetId, views(owner.received).at(-1)?.tokens.find(t => t.name === 'Волк')?.id);
+  assert.deepEqual(owner.sent.filter(c => c.type === 'roll').at(-1)?.roll, { kind: 'physical', total: 20 });
+  await history.first().getByText('Мира → Волк').waitFor();
+  await tv.getByTestId('dice-display').getByText('Физический бросок').waitFor();
+  assert.equal(await tv.getByTestId('dice-display').locator('.dice-value').innerText(), '20');
   await gm.keyboard.press('Escape');
-  await checkLocalHistory(other, secret.total);
+  await checkLocalHistory(other, hiddenSum.total, secret.total);
   await wizard.locator('.bottomnav').getByText('Магия').tap();
 
   const row = gm.locator('.list .row').filter({ hasText: mage.name });
@@ -363,7 +423,7 @@ try {
   assert.equal(owner.sent.filter(f => f.type === 'join').length, 1);
   assert.equal(owner.sent.filter(f => f.type === 'cast').length, 1);
   await capture(wizard, 'reconnected-360');
-  await checkLocalHistory(wizard, initiative.total);
+  await checkLocalHistory(wizard, physical.total, initiative.total);
   await wizard.getByRole('button', { name: 'Меню' }).tap();
   const download = wizard.waitForEvent('download');
   await wizard.getByRole('button', { name: /Сохранить героя/ }).tap();
@@ -436,6 +496,12 @@ try {
   await wizard.locator('.bottomnav').getByText('Бой').tap();
   await hp.getByText('11', { exact: true }).waitFor();
   assert.equal(await wizard.getByTestId('sheet-connected').count(), 0);
+  await wizard.getByRole('button', { name: 'Кубы', exact: true }).tap();
+  await wizard.getByRole('button', { name: 'к6', exact: true }).tap();
+  await wizard.locator('.roll .die-num').waitFor();
+  assert.equal(await wizard.getByTestId('sheet-roll').count(), 0);
+  await wizard.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+  await wizard.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
   await wizard.locator('.bottomnav').getByText('Магия').tap();
   await wizard.locator('.slots .slot.used').nth(3).waitFor();
   assert.equal(await wizard.locator('.slots .slot.used').count(), 4);
@@ -482,13 +548,15 @@ try {
   const seat = owner.received.find(f => f.type === 'ack' && f.key);
   assert(seat?.type === 'ack' && seat.key);
   assert(!file.includes(seat.key));
-  for (const traffic of [owner, observer]) assert.equal(traffic.sent.filter(c => c.type === 'roll').length, 1);
-  for (const traffic of [owner, display]) {
+  for (const traffic of [owner, observer]) assert.equal(traffic.sent.filter(c => c.type === 'roll').length, 2);
+  for (const traffic of [owner, display, transfer]) {
     const wire = JSON.stringify(traffic.received);
-    assert(!wire.includes(secret.id) && !wire.includes(secret.formula));
-    assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative]);
+    assert(!wire.includes(secret.id) && !wire.includes(secret.formula) && !wire.includes(hiddenSum.id));
+    assert.deepEqual(views(traffic.received).at(-1)?.rolls, traffic === display ? [physical] : [physical, initiative]);
   }
-  for (const traffic of [master, observer]) assert.deepEqual(views(traffic.received).at(-1)?.rolls, [initiative, secret]);
+  for (const traffic of [master, observer]) {
+    assert.deepEqual(views(traffic.received).at(-1)?.rolls, [physical, initiative, hiddenSum, secret]);
+  }
   const privateFields = [seat.key, profile.characterId, imported.characterId, 'Волшебная стрела', 'Дребезги',
     ...owner.sent.filter(f => f.type === 'cast').map(f => f.operation)];
   for (const traffic of [observer, display]) {

@@ -8,7 +8,7 @@ import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
 
 export const maxMapBytes = maxUvttBytes;
 const maxSide = 16_384;
-const tileSize = 1024;
+export const tileSize = 1024;
 const legacyWidth = defaultGrid.cols * defaultGrid.cellPx;
 const legacyHeight = defaultGrid.rows * defaultGrid.cellPx;
 const legacyFrame = {

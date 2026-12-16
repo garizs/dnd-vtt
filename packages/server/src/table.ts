@@ -13,7 +13,7 @@ import { openGames } from './campaigns.ts';
 import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '@vtt/shared/table/marks.ts';
 import { applyGroup } from '@vtt/shared/table/groups.ts';
-import { artFor, registerMaps, replaceMap, validGrid } from './maps.ts';
+import { artFor, locationForGM, registerMaps, replaceMap, validGrid } from './maps.ts';
 import { checkPendingMove, checkRoute, moveToken, playerMovement, resolveMove } from './opportunities.ts';
 import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
@@ -25,7 +25,7 @@ import { srdDossier } from './srd/dossier.ts';
 import { applySlots } from '@vtt/shared/table/slots.ts';
 import { applySpell } from '@vtt/shared/table/casting.ts';
 import { applyAct } from '@vtt/shared/table/abilities.ts';
-import { buildTag, sameBuild, updateBuild } from '@vtt/shared/table/reconcile.ts';
+import { buildTag, profileMovement, sameBuild, updateBuild } from '@vtt/shared/table/reconcile.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { fillFog, revealedCells, validateFog, visibleToken } from '@vtt/shared/table/fog.ts';
 import { canPlace, contains, fullyVisible } from '@vtt/shared/table/footprint.ts';
@@ -57,7 +57,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const open = gm ? undefined : revealedCells(scene.fog, grid);
   const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && fullyVisible(t, grid, open)).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
-      ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots }
+      ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots,
+          fearSource: t.fearSource && scene.tokens.some(other => other.id === t.fearSource && !other.hidden
+            && fullyVisible(other, grid, open)) ? t.fearSource : undefined }
       : {}),
     defeated: t.defeated,
     id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color, figure: t.figure,
@@ -103,7 +105,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     presentation: seat.role === 'gm' ? campaign.presentation : undefined,
     paused: !!campaign.presentation,
     initiativeCall: callFor(campaign, scene, seat),
-    initiativeRevision: gm ? scene.revision : undefined,
+    initiativeRevision: gm || (seat.role === 'play' && !queue) ? scene.revision : undefined,
     initiative: queue ? {
       canDelay: gm ? scene.id === campaign.activeId && !campaign.curtain && canDelay(scene) : undefined,
       order: open ? queue.order.filter(id => visible.has(id)) : queue.order, round: queue.round, revision: scene.revision,
@@ -149,7 +151,8 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       draft.sheets[id] = { profile, revision: 0, build: buildTag(profile) };
     }
     next.tokens.push({
-      id, kind: 'hero', movement: { speed: cmd.speed, spent: 0 }, ...at, name: cmd.name, color: cmd.color,
+      id, kind: 'hero', movement: profile ? profileMovement(profile) : { speed: cmd.speed, spent: 0 },
+      ...at, name: cmd.name, color: cmd.color,
       portrait: image(cmd.portrait), health: profile?.hp,
       slots: profile ? { revision: 0, levels: profile.slots.max.flatMap((max, i) =>
         max ? [{ level: i + 1, max, current: max - profile.slots.used[i]! }] : []) } : undefined,
@@ -205,6 +208,11 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     const seats = [...clients.values()].map(c => c.seat);
     const base = typeof origin === 'function' ? origin() : origin;
     const invite = campaign.open && !campaign.presentation ? base + '/j/' + code : undefined;
+    const online = new Set(seats.flatMap(s => s.role === 'play' ? [s.id] : []));
+    function publicRoster(frame: View) {
+      if (frame.invite && !frame.paused) frame.online = frame.tokens
+        .filter(t => t.kind === 'hero' && online.has(t.id)).map(t => t.id);
+    }
     for (const [socket, client] of clients) {
       const { seat, sent } = client;
       const scene = currentScene(campaign, seat.role === 'gm');
@@ -215,13 +223,15 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         continue;
       }
       const view = projectFor(campaign, scene, seat, invite);
+      if (seat.role === 'display') publicRoster(view);
       if (signal && view.locationId === campaign.activeId) view.signal = signal;
       if (seat.role === 'gm') {
         Object.assign(view, games.view(campaign));
         // Render the exact same public projection the display will get after reopening.
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
+        publicRoster(view.preview);
         if (view.signal) view.preview.signal = view.signal;
-        view.locations = campaign.scenes.map(({ id, name, music }) => ({ id, name, music }));
+        view.locations = campaign.scenes.map(locationForGM);
         view.activeId = campaign.activeId;
         view.casts = scene.casts;
         view.undo = undo?.ticket;
@@ -716,8 +726,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             break;
           }
           case 'action': {
-            if (!next.initiative) return reject('access');
+            if (!next.initiative && cmd.change.kind !== 'conditions' && cmd.change.kind !== 'mode') return reject('access');
             if (cmd.initiativeRevision !== next.revision || cmd.revision !== actionsOf(token).revision) return reject('stale');
+            if (cmd.change.kind === 'conditions') {
+              if (seat.role !== 'gm' || (cmd.change.speeds && draft.sheets?.[token.id])) return reject('access');
+              const source = cmd.change.fearSource;
+              if (source && !next.tokens.some(t => t.id === source)) return reject('stale');
+            }
             const reason = applyAction(token, next.turn, seat.role === 'gm', cmd.change);
             if (reason) return reject(reason);
             break;
@@ -829,11 +844,21 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     if (cmd.type !== 'login') {
       if (['join', 'addHero', 'add', 'hide', 'remove', 'group'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
+        || (cmd.type === 'action' && cmd.change.kind === 'conditions' && next.tokens.some(t => t.id === cmd.id && t.kind === 'hero'))
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
             || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile')
           && scene.tokens.some(token => token.id === cmd.id && token.kind === 'hero'));
       if (changesParty && !syncParty(draft, next)) return reject('full');
       for (const location of draft.scenes) {
+        if (cmd.type === 'remove' || cmd.type === 'turn' || cmd.type === 'group') {
+          const roster = new Set(location.tokens.map(t => t.id));
+          for (const token of location.tokens) {
+            if (token.fearSource && !roster.has(token.fearSource)) {
+              delete token.fearSource;
+              reviseActions(token);
+            }
+          }
+        }
         if (location.initiativeCall) {
           const before = campaign.scenes.find(s => s.id === location.id);
           if (before) alignCall(before, location);

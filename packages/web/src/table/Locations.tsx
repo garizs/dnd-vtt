@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, ImagePlus, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, ImagePlus, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
 import type { LocationInfo, View } from '@vtt/shared/table/protocol.ts';
 import { parseYouTube, watchUrl } from '@vtt/shared/table/youtube.ts';
 import type { Send } from './connection.ts';
 import { mapImage, Modal } from './Editor.tsx';
 import { MapChange, terrainLoss } from './MapChange.tsx';
+import { clearPreload, preloadScene, type PreloadStatus } from './scene-preload.ts';
 import './locations.css';
 
 const text = {
@@ -27,7 +28,16 @@ type Open = { id: string } | 'create';
 export function Locations({ view, images, send, disabled, error }: Props) {
   const [open, setOpen] = useState<Open>();
   const [dirty, setDirty] = useState(false);
+  const [progress, setProgress] = useState<PreloadStatus>();
   const locations = view.locations ?? [];
+  const loading = progress && locations.find(location => location.preload?.id === progress.id);
+  const pending = progress && !progress.failed && progress.done < progress.total;
+  function cancelPreload() {
+    clearPreload();
+    setProgress(undefined);
+  }
+  useEffect(() => clearPreload, []);
+  useEffect(() => { if (progress && !loading) cancelPreload(); }, [progress, loading]);
   const current = locations.find(location => location.id === view.locationId);
   const editing = typeof open === 'object' ? locations.find(location => location.id === open.id) : undefined;
   const changed = !!editing && editing.id !== view.locationId;
@@ -56,6 +66,8 @@ export function Locations({ view, images, send, disabled, error }: Props) {
       <div className="location-current">
         <h2 title={current?.name} data-testid="location-name">{current?.name ?? 'Локация'}</h2>
         {preparing && <small><EyeOff />Приватная подготовка</small>}
+        {loading && (loading.id !== view.activeId || pending) && <small role="status" className="location-progress"
+          title={loading.name} data-testid="location-progress">{preloadLabel(progress)} · {loading.name}</small>}
       </div>
       <button type="button" className="location-open" data-testid="locations-open" disabled={disabled}
         onClick={() => setOpen(current ? { id: current.id } : 'create')}><MapPin />{text.title}</button>
@@ -96,12 +108,20 @@ export function Locations({ view, images, send, disabled, error }: Props) {
                     {location.music && <Music2 className="location-has-music" aria-label="Есть музыка" />}
                   </span>
                 </button>
-                {view.activeId !== location.id && <button type="button" className="location-row-show"
-                  disabled={disabled || dirty} title={dirty ? 'Сначала сохраните изменения' : text.show + ': ' + location.name + (view.curtain ? ' · за заставкой' : '')}
-                  aria-label={text.show + ': ' + location.name} data-testid="location-row-show"
-                  onClick={() => send({ type: 'showScene', id: location.id }, () => setOpen(undefined))}><Eye />В игру</button>}
+                {(view.activeId !== location.id || (pending && loading === location)) && <div className="location-row-actions">
+                  {view.activeId !== location.id && <button type="button" className="location-row-show"
+                    disabled={disabled || dirty} title={dirty ? 'Сначала сохраните изменения' : text.show + ': ' + location.name + (view.curtain ? ' · за заставкой' : '')}
+                    aria-label={text.show + ': ' + location.name} data-testid="location-row-show"
+                    onClick={() => send({ type: 'showScene', id: location.id }, () => setOpen(undefined))}><Eye />В игру</button>}
+                  {location.preload && view.campaign && <PreloadButton name={location.name} disabled={disabled || dirty}
+                    progress={loading === location ? progress : undefined} cancel={cancelPreload}
+                    start={() => void preloadScene(view.campaign!.id, location.preload!, setProgress)} />}
+                </div>}
               </div>)}
             </div>
+            {locations.some(l => l.preload && l.id !== view.activeId) && <small className="location-preload-hint">
+              Можно заранее загрузить обзор одной карты. Игроки и ТВ получат её только при показе. Новая загрузка заменит предыдущую.
+            </small>}
             <button type="button" className="location-new" disabled={disabled || open === 'create'} data-testid="location-new"
               onClick={() => { if (canDiscard()) setOpen('create'); }}><Plus />{text.create}</button>
           </section>
@@ -123,6 +143,26 @@ export function Locations({ view, images, send, disabled, error }: Props) {
         {error && <small role="alert" data-testid="locations-error">{error}</small>}
       </div>
     </Modal>}
+  </>;
+}
+
+function preloadLabel({ failed, done, total }: PreloadStatus) {
+  return failed ? 'Не загружено' : done === total ? 'Обзор готов' : `Загрузка ${done}/${total}`;
+}
+
+function PreloadButton({ name, disabled, progress, cancel, start }: {
+  name: string; disabled: boolean; progress?: PreloadStatus; cancel: () => void; start: () => void;
+}) {
+  const ready = progress && !progress.failed && progress.done === progress.total;
+  const active = progress && !progress.failed && !ready;
+  const label = active ? 'Отменить загрузку' : ready ? 'Убрать из памяти' : progress?.failed ? 'Повторить загрузку' : 'Загрузить обзор';
+  return <>
+    <button className="plain location-preload" type="button" data-testid="location-preload"
+      aria-label={label + ' · ' + name} title={label + ' · ' + name} disabled={!active && !ready && disabled}
+      onClick={active || ready ? cancel : start}>
+      {active ? <><X />Отмена</> : ready ? <><X />Убрать</> : progress?.failed ? 'Повторить' : <><Download />Загрузить</>}
+    </button>
+    {progress && <small role="status" data-testid="location-preload-status">{preloadLabel(progress)}</small>}
   </>;
 }
 

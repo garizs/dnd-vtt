@@ -62,28 +62,6 @@
   .panel:has(.initiative-gm) .person { padding-block: 7px; }
   .panel:has(.initiative-gm) .person .avatar { width: 34px; font-size: 18px; }
 }
-.display:has(.initiative-display) .stage { margin-top: 6.5vw; }
-.banner.initiative-display {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 1.8vw;
-  top: .4vw;
-  width: 96%;
-  max-width: none;
-  height: 5.6vw;
-  padding: .35vw 1.1vw;
-  font-size: 2vw;
-  pointer-events: none;
-}
-.display:has(> aside) .initiative-display { width: 70%; }
-.initiative-display .initiative-person { gap: .8vw; }
-.initiative-display .avatar { width: 3.7vw; font-size: 2vw; }
-.initiative-display .initiative-person > div { gap: 0; }
-.initiative-display small { font-size: 1.67vw; line-height: 1.05; }
-.initiative-display strong { font-size: 2vw; line-height: 1.15; }
-.initiative-display .initiative-next strong { font-size: 1.8vw; }
-.initiative-display .initiative-round { display: grid; justify-items: center; font-size: 1.67vw; line-height: 1.05; }
-.initiative-display .initiative-round strong { color: #fff; font-variant-numeric: tabular-nums; }
 @media (max-width: 360px) {
   .initiative-phone .initiative-pair { gap: 10px; }
   .initiative-phone .initiative-person { gap: 7px; }

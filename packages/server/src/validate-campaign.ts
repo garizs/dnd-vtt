@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { movementState } from '@vtt/shared/table/movement-speed.ts';
 import { formulaLimit, parseFormula, rollCommand, rollDice, type Roll } from '@vtt/shared/table/dice.ts';
 import { validateFog } from '@vtt/shared/table/fog.ts';
 import { groupCollision, groupCommand, mobGroups } from '@vtt/shared/table/groups.ts';
@@ -62,7 +63,7 @@ const turnActs = z.strictObject({
 });
 const token = z.strictObject({
   ...cell.shape, id, kind: z.enum(['hero', 'mob']), name: name(32), color: z.enum(colors), portrait: hash.nullable(),
-  movement: z.strictObject({ speed: count.max(999), spent: count, odd: flag }), reach: count.max(999).optional(),
+  movement: movementState, fearSource: id.optional(), reach: count.max(999).optional(),
   health: health.optional(), healthRevision: revision.optional(), defeated: flag, hidden: flag,
   reveal: reveal.optional(), revealRevision: revision.optional(), dossier: dossier.optional(),
   figure: figure.optional(), figureRevision: revision.optional(),
@@ -168,7 +169,8 @@ function checkRolls(rolls: Roll[]) {
 
 function sharedHero(t: Token) {
   const { id, name, color, portrait, reach, health, healthRevision, slots, defeated } = t;
-  return { id, name, color, portrait, reach, health, healthRevision, slots, defeated, speed: t.movement!.speed };
+  return { id, name, color, portrait, reach, health, healthRevision, slots, defeated,
+    speed: t.movement!.speed, speeds: t.movement!.speeds };
 }
 
 function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mobs: Set<string>) {
@@ -187,7 +189,9 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
     'Несколько участников занимают одну клетку на одном слое.');
   check(unique([...mobGroups(s.tokens).keys()].map(k => k.normalize().toLowerCase())), 'Совпадают названия групп.');
   let party = 0;
+  const sourceIds = new Set(s.tokens.map(t => t.id));
   for (const t of s.tokens) {
+    check(!t.fearSource || (t.fearSource !== t.id && sourceIds.has(t.fearSource)), 'Неверный источник испуга.');
     check(fits(t, board), 'Участник вне карты.');
     if (t.kind === 'mob') {
       check(!mobs.has(t.id) && !heroes.has(t.id), 'Идентификатор моба уже занят.');

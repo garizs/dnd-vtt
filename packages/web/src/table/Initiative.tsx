@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swords, Trash2 } from 'lucide-react';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '@vtt/shared/table/initiative.ts';
 import { Avatar } from './Board.tsx';
+import { DisplayPortrait } from './DisplayLobby.tsx';
 import { EnemyStrip } from './EnemyCard.tsx';
 import { Modal } from './Modal.tsx';
 import type { Send } from './connection.ts';
@@ -18,6 +19,7 @@ const text = {
   conflict: 'Очередь или текущий ход изменились. Загрузите текущую очередь и повторите изменения.',
   reload: 'Загрузить текущую очередь',
   skipped: 'Повержен · ход пропускается',
+  upcoming: 'Дальше по очереди',
 };
 
 type PublicProps = { view: View; images: Map<string, string> };
@@ -37,12 +39,12 @@ export function participants(view: View) {
   return { active, next };
 }
 
-function Person({ token, images, label, role }: {
-  token: Token; images: Map<string, string>; label: string; role: 'current' | 'next';
+function Person({ token, images, label, role, portrait }: {
+  token: Token; images: Map<string, string>; label: string; role: 'current' | 'next'; portrait?: ReactNode;
 }) {
   return <div className={'initiative-person initiative-' + role} data-initiative-role={role}>
-    <Avatar token={token} images={images} />
-    <div><small>{label}</small><strong title={token.name}>{token.name}</strong></div>
+    {portrait ?? <Avatar token={token} images={images} />}
+    <div><small>{label}</small><strong title={token.name} data-long={token.name.length > 12}>{token.name}</strong></div>
   </div>;
 }
 
@@ -283,12 +285,24 @@ export function PhoneInitiative({ view, images, send, disabled }: Props) {
 export function DisplayInitiative({ view, images }: PublicProps) {
   const { active, next } = participants(view);
   const initiative = view.initiative;
-  if (!view.turn || !initiative || !active) return null;
+  if (!view.turn || !initiative || !active || active.hidden) return null;
+  const { order } = initiative;
+  const start = order.indexOf(active.id);
+  if (start < 0) return null;
+  const available = new Map(view.tokens.filter(t => !t.hidden && !t.defeated && t.id !== next?.id).map(t => [t.id, t]));
+  const upcoming = [...order.slice(start + 1), ...order.slice(0, start)]
+    .map(id => available.get(id)).filter(token => token !== undefined);
+  const limit = view.invite ? 4 : 8;
+  const portrait = (token: Token) => <DisplayPortrait {...{ token, view, images }} />;
   return <>
     <div className="banner initiative-display" data-initiative="display" aria-label={text.initiative}>
       <span className="initiative-round" data-initiative-role="round">{text.round}<strong>{initiative.round}</strong></span>
-      <Person token={active} images={images} label={text.current} role="current" />
-      {next && <Person token={next} images={images} label={text.next} role="next" />}
+      <Person token={active} images={images} label={text.current} role="current" portrait={portrait(active)} />
+      {next && <Person token={next} images={images} label={text.next} role="next" portrait={portrait(next)} />}
+      {!!upcoming.length && <ol className="display-upcoming" aria-label={text.upcoming}>
+        {upcoming.slice(0, limit).map(token => <li key={token.id} aria-label={token.name}>{portrait(token)}</li>)}
+        {upcoming.length > limit && <li>+{upcoming.length - limit}</li>}
+      </ol>}
     </div>
     <EnemyStrip key={active.id} view={view} images={images} />
   </>;

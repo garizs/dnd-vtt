@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { movementConditions, movementSpeeds } from './movement-speed.ts';
 import { formulaLimit, parseFormula } from './dice.ts';
 import { healthLimit } from './health.ts';
 import { slotLevels, slotLimit } from './slots.ts';
@@ -78,6 +79,11 @@ const profile = z.strictObject({
   name: z.string().min(1).max(32).regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/).refine(name => name === name.trim()),
   level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
   speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
+  travel: z.strictObject({
+    walk: z.int().min(0).max(999),
+    speeds: movementSpeeds.optional(),
+    conditions: movementConditions.omit({ dragging: true }).optional(),
+  }).optional(),
   hp: z.strictObject({ current: points, max: points.min(1), temp: points }).refine(hp => hp.current <= hp.max),
   deathSaves: deathSaves.optional(),
   slots, pact: pact.nullable(), resources: list(resource, 128).refine(uniqueIds),
@@ -87,6 +93,12 @@ const profile = z.strictObject({
   // The character may have changed prepared spells since casting this one.
   concentration: z.strictObject({ id, slot: spellLevel }).nullable(),
 }).refine(p => {
+  // PHB 2014 p. 291. The sheet already displays the exhausted walking speed.
+  if (p.travel) {
+    const level = p.travel.conditions?.exhaustion ?? 0;
+    const walk = level >= 5 ? 0 : level >= 2 ? Math.floor(p.travel.walk / 2) : p.travel.walk;
+    if (walk !== p.speed) return false;
+  }
   const resources = new Set(p.resources.map(r => r.id));
   if (p.abilities.some(({ cost }) => cost && 'res' in cost && !resources.has(cost.res))) return false;
   const sources = new Set<string>();

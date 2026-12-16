@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  canUseMode, correctMovement, effectiveSpeed, movementConditions, movementMode, movementSpeeds, resetMovement,
+  spendMovement, type MovementMode,
+} from './movement-speed.ts';
 import type { Token } from './protocol.ts';
 
 // The number is an editor limit, not a cap on the distance a GM may override.
@@ -9,6 +13,11 @@ export const actionChange = z.discriminatedUnion('kind', [
     'restoreAction', 'restoreBonus', 'restoreReaction', 'upright',
   ]) }),
   z.object({ kind: z.literal('movement'), spent: z.int().min(0).max(spentLimit) }),
+  z.strictObject({ kind: z.literal('mode'), mode: movementMode }),
+  z.strictObject({
+    kind: z.literal('conditions'), conditions: movementConditions, fearSource: z.uuid().nullable(),
+    speeds: movementSpeeds.optional(),
+  }),
 ]);
 export type ActionChange = z.infer<typeof actionChange>;
 export type Actions = {
@@ -39,20 +48,19 @@ export function beginTurn(token: Token) {
   token.actions = { action: null, bonus: false, reaction: false, prone, revision: revision + 1 };
   delete token.turnActs;
   delete token.turnSpells;
-  token.movement!.spent = 0;
-  delete token.movement!.odd;
+  resetMovement(token);
 }
 
 // PHB 2014 pp. 7, 190–192. Stand using half the speed (round down), even
 // after a Dash. Dash adds the current speed and follows changes to it.
 export const standCost = (speed: number) => Math.floor(speed / 2);
 const dashCount = (state: Actions) => state.dashes ?? Number(state.action === 'dash');
-export const movementBudget = (token: Token) =>
-  token.movement!.speed * (1 + dashCount(actionsOf(token)));
+export const movementBudget = (token: Token, mode?: MovementMode) =>
+  effectiveSpeed(token, mode) * (1 + dashCount(actionsOf(token)));
 
 export function canStandUp(token: Token) {
-  const { speed, spent } = token.movement!;
-  return speed > 0 && spent + standCost(speed) <= movementBudget(token);
+  const speed = effectiveSpeed(token);
+  return speed > 0 && token.movement!.spent + standCost(speed) <= movementBudget(token);
 }
 
 // Apply to the server's draft only. PHB 2014 pp. 189–192 / SRD 5.1 pp. 90–93.
@@ -60,7 +68,7 @@ export function canStandUp(token: Token) {
 export function applyAction(
   token: Token, turn: string | null, gm: boolean, change: ActionChange,
 ): 'access' | 'range' | undefined {
-  if (!turn || token.defeated) return 'access';
+  if (change.kind !== 'conditions' && (token.defeated || (!turn && change.kind !== 'mode'))) return 'access';
   const mine = token.id === turn;
   const state = { ...actionsOf(token) };
   const movement = token.movement!;
@@ -104,7 +112,7 @@ export function applyAction(
     case 'stand':
       if (!mine || !state.prone) return 'access';
       if (!canStandUp(token)) return 'range';
-      movement.spent += standCost(movement.speed);
+      spendMovement(token, standCost(effectiveSpeed(token)));
       state.prone = false;
       break;
     case 'restoreAction':
@@ -134,8 +142,23 @@ export function applyAction(
       break;
     case 'movement':
       if (!gm || !mine) return 'access';
-      movement.spent = change.spent;
-      if (!change.spent) delete movement.odd;
+      correctMovement(token, change.spent);
+      break;
+    case 'mode':
+      if ((turn && !mine) || !canUseMode(token, change.mode)) return 'access';
+      if (change.mode === 'walk') delete movement.mode;
+      else movement.mode = change.mode;
+      break;
+    case 'conditions':
+      if (!gm || (change.speeds && token.kind !== 'hero') || change.fearSource === token.id) return 'access';
+      if (change.speeds) {
+        movement.speeds = change.speeds;
+        if (movement.mode && !canUseMode(token, movement.mode)) delete movement.mode;
+      }
+      if (Object.keys(change.conditions).length) movement.conditions = change.conditions;
+      else delete movement.conditions;
+      if (change.fearSource) token.fearSource = change.fearSource;
+      else delete token.fearSource;
       break;
   }
   state.revision++;

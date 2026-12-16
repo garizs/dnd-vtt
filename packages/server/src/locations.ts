@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { canUseMode, resetMovement } from '@vtt/shared/table/movement-speed.ts';
 import { beginTurn, reviseActions } from '@vtt/shared/table/actions.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import type { MapMark } from '@vtt/shared/table/marks.ts';
@@ -107,9 +109,19 @@ export function currentScene(campaign: Campaign, gm = false) {
   return campaign.scenes.find(s => s.id === (gm ? campaign.selectedId : campaign.activeId))!;
 }
 
+// The creature being dragged and the source of fear belong to this map.
+// Speed penalties affecting the character travel with them to other maps.
+function heroConditions(from: Token, destination?: Token) {
+  const conditions = { ...from.movement?.conditions };
+  if (destination?.movement?.conditions?.dragging) conditions.dragging = destination.movement.conditions.dragging;
+  else delete conditions.dragging;
+  return Object.keys(conditions).length ? conditions : undefined;
+}
+
 function freshHero(hero: Token): Token {
   return {
-    ...hero, figure: hero.figure && { ...hero.figure }, movement: { speed: hero.movement!.speed, spent: 0 },
+    ...hero, figure: hero.figure && { ...hero.figure }, fearSource: undefined,
+    movement: { speed: hero.movement!.speed, speeds: hero.movement!.speeds, spent: 0, conditions: heroConditions(hero) },
     actions: undefined, turnSpells: undefined, turnActs: undefined, raging: undefined,
   };
 }
@@ -244,9 +256,14 @@ export function syncParty(campaign: Campaign, source: Scene) {
       copy.slots = hero.slots;
       copy.healthRevision = hero.healthRevision;
       copy.defeated = hero.defeated;
-      if (copy.movement!.speed !== hero.movement!.speed) {
+      const conditions = heroConditions(hero, copy);
+      if (copy.movement!.speed !== hero.movement!.speed || !isDeepStrictEqual(copy.movement!.speeds, hero.movement!.speeds)
+          || !isDeepStrictEqual(copy.movement!.conditions, conditions)) {
         copy.movement!.speed = hero.movement!.speed;
-        if (scene.turn) reviseActions(copy);
+        copy.movement!.speeds = hero.movement!.speeds;
+        copy.movement!.conditions = conditions;
+        if (copy.movement!.mode && !canUseMode(copy, copy.movement!.mode)) delete copy.movement!.mode;
+        reviseActions(copy);
       }
     }
     syncRoster(scene, availabilityChanged);
@@ -275,8 +292,7 @@ export function startTurnOrEndCombat(scene: Scene, restart = false) {
   for (const token of scene.tokens) {
     delete token.actions;
     delete token.raging;
-    token.movement!.spent = 0;
-    delete token.movement!.odd;
+    resetMovement(token);
   }
 }
 
@@ -333,10 +349,16 @@ export function copyScene(campaign: Campaign, id: string) {
   delete copy.postponed;
   delete copy.areaRevision;
   startTurnOrEndCombat(copy);
+  const copies = new Map<string, string>();
   for (const token of copy.tokens) {
     if (token.kind === 'hero') continue;
+    const source = token.id;
     token.id = randomUUID();
+    copies.set(source, token.id);
     delete token.healthRevision;
+  }
+  for (const token of copy.tokens) {
+    if (token.fearSource) token.fearSource = copies.get(token.fearSource) ?? token.fearSource;
   }
   campaign.scenes.splice(index + 1, 0, copy);
   campaign.selectedId = copy.id;

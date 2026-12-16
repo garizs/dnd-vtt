@@ -157,5 +157,7 @@ export function DisplayRoll({ view }: { view: View }) {
   return <div className={'dice-display' + naturalClass(latest)} key={latest.id} data-testid="dice-display" role="status">
     <strong className="dice-value">{latest.total}</strong>
     <div><strong>{participant(view, latest)}</strong><small>{description(latest)}</small></div>
+    {latest.kind === 'digital' && (latest.natural === 1 || latest.natural === 20) &&
+      <span className="dice-natural">На кубе {latest.natural}</span>}
   </div>;
 }

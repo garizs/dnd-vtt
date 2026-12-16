@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { actionsOf, canStandUp, spentLimit, standCost, type ActionChange } from '@vtt/shared/table/actions.ts';
 import type { MovePlan } from '@vtt/shared/table/movement.ts';
+import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
-import { Modal } from './Editor.tsx';
+import { Modal } from './Modal.tsx';
 import { Meter } from './Movement.tsx';
 import { ru } from './ru.ts';
 import './turn-controls.css';
@@ -30,10 +31,11 @@ export function TurnControls({ actor, view, plan, send, disabled, gm, error }: P
   useEffect(() => {
     if (!mine || view.paused) setEditing(false);
   }, [mine, view.paused]);
-  if (!view.initiative || !view.turn) return <Meter actor={actor} plan={plan} />;
+  const meter = <Meter {...{ actor, plan, view, send, disabled }} edit={gm && mine ? () => setEditing(true) : undefined} />;
+  if (!view.initiative || !view.turn) return meter;
   const state = actionsOf(actor);
   const initiativeRevision = view.initiative.revision;
-  const { speed } = actor.movement!;
+  const speed = effectiveSpeed(actor);
   const cost = standCost(speed);
   const canStand = canStandUp(actor);
 
@@ -42,7 +44,7 @@ export function TurnControls({ actor, view, plan, send, disabled, gm, error }: P
   }
 
   return <>
-    <Meter actor={actor} plan={plan} disabled={disabled} edit={gm && mine ? () => setEditing(true) : undefined} />
+    {meter}
     <div className="turn-controls" role="group" aria-label="Действия в бою">
       {resources.map(({ kind, restore, title, name }) => {
         const used = !!state[kind];

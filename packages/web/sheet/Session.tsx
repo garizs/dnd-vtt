@@ -7,7 +7,8 @@ import { heroProfile as deriveProfile } from '@sheet/table/profile';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { lastReceipt, localBuild, rememberReceipt } from './checkpoint.ts';
-import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
+import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { colors, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
@@ -219,13 +220,14 @@ function Turn({ sheet, c }: TableCombatProps) {
   const buttons = [
     ['action', 'Действие', action], ['bonus', 'Бонус', actions.bonus],
     ['reaction', 'Реакция', actions.reaction], ['dash', 'Рывок', action],
-    ['disengage', 'Отход', action], [actions.prone ? 'stand' : 'prone', actions.prone ? 'Встать' : 'Лечь', false],
+    ['disengage', 'Отход', action], [actions.prone ? 'stand' : 'prone', actions.prone ? 'Встать' : 'Лечь', actions.prone && !canStandUp(token)],
   ] as const;
   return <><div className="session-turn">{buttons.map(([kind, label, used]) => <button key={kind}
+    title={kind === 'stand' ? (used ? 'Недостаточно движения' : 'Встать за ' + standCost(effectiveSpeed(token)) + ' фт') : undefined}
     disabled={disabled || token.defeated || !!used || view.pendingMove?.id === token.id || (!mine && kind !== 'reaction')}
     onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
       initiativeRevision: view.initiative!.revision, change: { kind } })}>
-    {label}{used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
+    {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + ' фт' : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
   </button>)}</div>
     {mine && <div role="status" className="tip" data-testid="sheet-turn-acts">
       {[

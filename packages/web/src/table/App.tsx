@@ -8,6 +8,7 @@ import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Tok
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
 import { fits, footprint, sizeOf, tinyCapacity } from '@vtt/shared/table/footprint.ts';
 import { FigureControls } from './FigureControls.tsx';
+import { SpeedControls } from './SpeedControls.tsx';
 import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
 import { TurnControls } from './TurnControls.tsx';
@@ -22,6 +23,8 @@ import { confirmDesktop, mode, room, useTable, type Send } from './connection.ts
 import { ru } from './ru.ts';
 import './style.css';
 import { GMInitiative, PhoneInitiative, DisplayInitiative } from './Initiative.tsx';
+import { DisplayLobby } from './DisplayLobby.tsx';
+import './display.css';
 import { Collect } from './Collect.tsx';
 import { PlayerScore } from './PlayerScore.tsx';
 import { GMShow, DisplayShow } from './Presentation.tsx';
@@ -76,9 +79,11 @@ const title = (view: View) => view.locationName ?? (view.map ? ru.custom : ru.sc
 function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
   if (view.presentation) return <DisplayShow view={view} images={images} />;
   return <main className="display">
-    <CameraStage view={view}><Board view={view} images={images} /></CameraStage>
-    {view.invite && <aside><Invite url={view.invite} /></aside>}
     {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
+    <CameraStage view={view}><Board view={view} images={images} /></CameraStage>
+    {view.invite && <DisplayLobby view={view} images={images}>
+      <Invite key={view.invite} url={view.invite} />
+    </DisplayLobby>}
     <DisplayRoll view={view} />
   </main>;
 }
@@ -236,7 +241,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     if (!actor) return place(dest);
     if (actor !== current) choose(actor.id);
     if (sameCell(actor, dest) && (!waypoints.length || actor !== current)) return cancelPlan();
-    if (view.turn || (view.ground?.blocked && planMove(view.tokens, actor, null, dest, true, view.grid, undefined, view).reason)) place(dest);
+    if (view.turn || ((view.ground?.blocked || actor.fearSource) && planMove(view.tokens, actor, null, dest, true, view.grid, undefined, view).reason)) place(dest);
     else send({ type: 'move', id: actor.id, from: { x: actor.x, y: actor.y }, turn: null, at: dest });
   }
   function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
@@ -438,6 +443,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
+          <SpeedControls key={'speed-' + view.locationId + ':' + current.id} actor={current} view={view} send={send}
+            disabled={disabled || lockedHero || !!view.paused || !!pending} error={error} />
           <FigureControls key={view.locationId} token={current} send={send} disabled={disabled || !!view.paused || !!pending} />
           {current.kind === 'mob' && <RevealControls key={'reveal-' + current.id} token={current} send={send} disabled={disabled || !!view.paused} />}
           {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}

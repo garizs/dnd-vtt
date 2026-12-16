@@ -4,7 +4,8 @@ import { defaultGrid, inBounds, type Grid } from '@vtt/shared/table/protocol.ts'
 import { fitGrid } from '@vtt/shared/table/calibration.ts';
 import { fillFog, revealedCells, visibleToken } from '@vtt/shared/table/fog.ts';
 import { fits } from '@vtt/shared/table/footprint.ts';
-import { MapTiles, maxMapBytes } from './map-tiles.ts';
+import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
+import { MapTiles, maxMapBytes, tileSize } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
 import { isSheetOrigin } from './player-origin.ts';
@@ -25,6 +26,24 @@ export function artFor(scene: Scene, gm = false) {
   if (!scene.asset && !(scene.map && mask)) return;
   const id = createHash('sha256').update(JSON.stringify([scene.id, scene.asset ?? scene.map, scene.grid, mask])).digest('hex');
   return { id };
+}
+
+// Bind the job to both the calibrated artwork and the current fog. A change to
+// either invalidates a running job, even if another GM window made the edit.
+function preloadId(scene: Scene) {
+  return scene.asset && scene.grid ? 'preload-' + artFor(scene)!.id : undefined;
+}
+
+export function locationForGM(scene: Scene) {
+  const { id, name, music, grid } = scene;
+  const job = preloadId(scene);
+  if (!job || !grid) return { id, name, music };
+  // The overview and the next finer layer cost at most 1 + 4 tiles, even at 16k.
+  const levels = buildLevels(Math.round(grid.cols * grid.cellPx), Math.round(grid.rows * grid.cellPx), tileSize);
+  // Rounding can leave a one-pixel third column on e.g. a 4097 px source.
+  const tiles = levels.slice(-2).reverse().filter(l => l.cols * l.rows <= 4).flatMap(({ level, cols, rows }) =>
+    Array.from({ length: cols * rows }, (_, i) => ({ level, col: i % cols, row: Math.floor(i / cols) })));
+  return { id, name, music, preload: { id: job, art: artFor(scene, true)!.id, tiles } };
 }
 
 export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?: string, maps?: MapTiles) {
@@ -114,12 +133,38 @@ export function registerMaps(
     return { ...source(id, info, preview), initial: scene.grid };
   });
   type Tile = { id: string; level: string; col: string; row: string };
+  let warming = 0;
   app.get<{ Params: Tile }>('/api/table/tiles/:id/:level/:col/:row', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id, level, col, row } = req.params;
     const maps = currentMaps();
     const displayKey = screenKey();
     const key = /^Bearer ([0-9a-f]{48})$/.exec(req.headers.authorization ?? '')?.[1];
+    if (![level, col, row].every(n => /^\d{1,4}$/.test(n))) return reply.code(404).send();
+    const args = [Number(level), Number(col), Number(row)] as const;
+    if (id.startsWith('preload-')) {
+      if (key !== gmKey || isSheetOrigin(req)) return reply.code(404).send();
+      const scene = state().scenes.find(s => preloadId(s) === id);
+      if (!scene?.asset || !scene.grid || !locationForGM(scene).preload?.tiles.some(t =>
+        t.level === args[0] && t.col === args[1] && t.row === args[2])) return reply.code(404).send();
+      // One request per client, with room for a replacement during cancellation.
+      if (warming >= 2) return reply.code(429).send();
+      const valid = () => !reply.raw.destroyed && maps === currentMaps() && displayKey === screenKey()
+        && state().scenes.some(s => s.id === scene.id && preloadId(s) === id);
+      warming++;
+      try {
+        const full = await maps.tile(scene.asset, scene.grid, ...args);
+        if (!full || !valid()) return reply.code(404).send();
+        // Warm the exact public render separately. Never put the GM image into
+        // a masked cache entry, or send a public tile before a live seat asks.
+        const open = revealedCells(scene.fog, scene.grid);
+        if (open?.size) {
+          await maps.tile(scene.asset, scene.grid, ...args, open);
+          if (!valid()) return reply.code(404).send();
+        }
+        return reply.type('image/webp').send(full);
+      } finally { warming--; }
+    }
     function permitted() {
       if (maps !== currentMaps() || displayKey !== screenKey()) return;
       if (isSheetOrigin(req) && (key === gmKey || key === displayKey)) return;
@@ -135,12 +180,11 @@ export function registerMaps(
       if (artFor(scene)?.id === id) return { scene, full: false };
     }
     const grant = permitted();
-    if (!grant || ![level, col, row].every(n => /^\d{1,4}$/.test(n))) return reply.code(404).send();
+    if (!grant) return reply.code(404).send();
     const { scene, full } = grant;
     const grid = scene.grid ?? defaultGrid;
     const open = full ? undefined : revealedCells(scene.fog, grid);
     if (open?.size === 0) return reply.code(404).send();
-    const args = [Number(level), Number(col), Number(row)] as const;
     const tile = scene.asset ? await maps.tile(scene.asset, grid, ...args, open)
       : scene.map && open ? await maps.legacyTile(scene.map, legacy(scene.map), ...args, open) : undefined;
     // Revocation or a curtain may have happened while libvips was running.

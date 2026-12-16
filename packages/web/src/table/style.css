@@ -26,7 +26,7 @@ button, .button, input, textarea {
   padding: 9px 14px;
   min-height: 42px;
 }
-button,.button, header, footer, .actions, .turn, .brand, .person, .row, .banner, footer span, .check, .counter, .portraitRow, .toast {
+button,.button, header, footer, .actions, .turn, .brand, .person, .row, footer span, .check, .counter, .portraitRow, .toast {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -194,26 +194,9 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
   white-space: nowrap; max-width: max(100px, 208cqw); text-overflow: ellipsis; overflow: hidden;
   padding: .1em .5em; background: #0e181bed; font-weight: 600; font-size: clamp(12px, 20.8cqw, 20px); border-radius: 5px;
 }
-.workspace .piece:hover .tag, .display .tag { display: block; }
+.workspace .piece:hover .tag { display: block; }
 .workspace .piece:hover { z-index: 4; }
-.display { height: 100dvh; width: 100%; background: #090e0e; display: flex; position: relative; overflow: hidden; }
-.display .stage { overflow: hidden; }
-.display .tag { font-size: clamp(min(29.12cqw, 2vw), 1.7vw, 38cqw); top: auto; bottom: 0; line-height: 1.1; max-width: 192cqw; text-align: center; padding-inline: .25em; }
-.display .piece .avatar { align-self: start; width: 76%; }
-.display .piece .figure-side { bottom: 29%; }
-.display .piece[data-size=tiny] .tag { max-width: 100%; }
-.display .piece[data-quarter] .tag { display: none; }
-.display .piece:not([data-span="1"]) .avatar { align-self: center; width: 70%; }
-.display .piece:not([data-span="1"]) .tag { max-width: 99%; font-size: min(2vw, 19cqw); }
-.display:has(.banner) .stage { margin-top: 4.5vw; }
-.display aside { width: 26vw; background: var(--panel); display: grid; place-items: center; }
-.display .invitation { font-size: 1.7vw; width: 100%; }
-.display .invitation img { width: 79%; max-width: 39vh; }
-.display .invitation h2 { font-size: 2.2vw; }
-.display .invitation small { font-size: .86em; }
 .invitation small { max-width: 100%; overflow-wrap: anywhere; user-select: text; }
-.banner { position: absolute; z-index: 4; top: .3vw; left: 2%; max-width: 72vw; overflow: hidden; white-space: nowrap; background: #111d1feb; color: var(--gold); font-size: 2vw; padding: .3em .8em; border-radius: 10px; }
-.banner svg { width: 1em; height: 1em; }
 .invitation { display: grid; justify-items: center; gap: .7em; text-align: center; padding-block: 1em; }
 .invitation img { width: 180px; border-radius: 12px; }
 .invitation strong { font: 600 2em/1 system-ui; color: var(--gold); letter-spacing: .16em; }
@@ -336,7 +319,6 @@ input::-webkit-inner-spin-button { appearance: none; }
   position: absolute; top: -18%; right: -18%; min-width: 1.45em; border-radius: 1em;
   border: 1px solid; text-align: center; background: #111c1e; font: 700 .6em/1.35 system-ui;
 }
-.display .badge { top: 0; right: -20%; }
 
 /* Keep the status distinct from hidden tokens and the current-turn ring. */
 .avatar.defeated { background: #242728; }
