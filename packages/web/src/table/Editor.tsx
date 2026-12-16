@@ -32,31 +32,6 @@ function crop(img: HTMLImageElement, canvas: HTMLCanvasElement, zoom = 1, x = 0,
   ctx.drawImage(img, (canvas.width - w)/2 + x, (canvas.height - h)/2 + y, w, h);
 }
 
-export async function mapImage(file: File) {
-  const img = await loadImage(file);
-  const canvas = document.createElement('canvas');
-  canvas.width = 1920;
-  canvas.height = 1080;
-  crop(img, canvas);
-  for (const quality of [.84, .74, .62]) {
-    const data = canvas.toDataURL('image/jpeg', quality);
-    if (data.length <= 3_500_000 && data.startsWith('data:image/jpeg;')) return data;
-  }
-  throw Error('Map too large');
-}
-
-export function MapEditor({ img, send, close, preparing }: { img: HTMLImageElement; send: Send; close: () => void; preparing: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { crop(img, canvas.current!); }, [img]);
-  return <Modal title={ru.map} close={close}>
-    <canvas className="mapPreview" ref={canvas} width="1920" height="1080" />
-    <p>{preparing ? ru.draftMap : ru.mapHint}</p>
-    <button className="primary wide" onClick={() => send({ type: 'map', image: canvas.current!.toDataURL('image/jpeg', .84) }, close)}>
-      {preparing ? msg('Сохранить карту') : ru.useMap}
-    </button>
-  </Modal>;
-}
-
 function personalTemplate(mob?: MobTemplate): mob is MobTemplate & LibraryOrigin {
   return !!mob && 'id' in mob && 'updatedAt' in mob && 'usedAt' in mob;
 }

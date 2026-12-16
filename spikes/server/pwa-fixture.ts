@@ -46,18 +46,22 @@ export function testCertificate(ip?: string) {
 /** Serve a production sheet build locally as its public HTTPS origin. Stop
  * that server before re-opening Chromium. The VTT remains reachable over LAN.
  * Emulates WAN loss in this isolated browser, not a physical phone or network. */
-export async function withOfflinePwa<T>(dist: string, run: (test: OfflineSheet) => Promise<T>): Promise<T> {
-  const address = lanAddresses()[0]?.ip;
+export async function withOfflinePwa<T>(
+  dist: string, run: (test: OfflineSheet) => Promise<T>, loopbackDir?: string,
+): Promise<T> {
+  // The portable EXE test owns a disposable directory and needs no LAN adapter.
+  const address = loopbackDir ? '127.0.0.1' : lanAddresses()[0]?.ip;
   assert(address, 'Нужен доступный локальный IPv4 для проверки отдельной PWA.');
   const { cert, key, pin } = testCertificate();
   const app = Fastify({ https: { cert, key } });
   await app.register(fastifyStatic, { root: resolve(dist), prefix, cacheControl: false });
-  const profiles = await realpath(ensureDir(join(DATA, 'pwa-tests')));
+  const profiles = await realpath(loopbackDir ?? ensureDir(join(DATA, 'pwa-tests')));
   const profile = await mkdtemp(join(profiles, 'chromium-'));
   let context: BrowserContext | undefined;
   let session: CDPSession;
   async function permission(setting: Permission) {
-    await session.send('Browser.setPermission', { permission: { name: 'local-network' }, setting, origin });
+    const name = loopbackDir ? 'loopback-network' : 'local-network';
+    await session.send('Browser.setPermission', { permission: { name }, setting, origin });
   }
   try {
     const host = '127.0.0.1';

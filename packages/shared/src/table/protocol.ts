@@ -90,7 +90,9 @@ export const camera = z.strictObject({
 export type Camera = z.infer<typeof camera>;
 const location = z.object({ name: z.string().trim().min(1).max(48), music: youtubeTrack.nullable() });
 export type LocationInfo = z.infer<typeof location> & { id: string };
-const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional() });
+const calibration = z.object({ asset: imageHash, grid, revision });
+const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional(), calibration: calibration.optional() });
+const singleMap = (form: z.infer<typeof sceneForm>) => !(form.map && form.calibration);
 export const command = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('checkRoute'), id, at: cell, waypoints: z.array(cell).max(maxWaypoints),
@@ -99,6 +101,7 @@ export const command = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('terrain'), change: terrainChange, revision, mapRevision: revision }),
   z.object({ type: z.literal('camera'), camera: camera.nullable(), revision }),
+  z.object({ type: z.literal('drag'), id: id.nullable() }),
   z.object({ type: z.literal('signal'), points: z.array(cell).min(1).max(maxSignalPoints) }),
   z.object({ type: z.literal('collectInitiative'), revision }),
   z.object({ type: z.literal('finishInitiative'), call: id, revision, start: z.boolean() }),
@@ -107,8 +110,8 @@ export const command = z.discriminatedUnion('type', [
   groupCommand,
   z.object({ type: z.literal('mark'), change: markChange, revision, mapRevision: revision }),
   rollCommand,
-  sceneForm.extend({ type: z.literal('createScene') }),
-  sceneForm.extend({ type: z.literal('updateScene'), id }),
+  sceneForm.extend({ type: z.literal('createScene') }).refine(singleMap),
+  sceneForm.extend({ type: z.literal('updateScene'), id }).refine(singleMap),
   z.object({ type: z.literal('selectScene'), id }),
   z.object({ type: z.literal('showScene'), id }),
   z.object({ type: z.literal('deleteScene'), id }),
@@ -196,7 +199,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('revoke'), id }),
   z.object({ type: z.literal('reseat'), id, hero: id }),
   z.object({ type: z.literal('map'), image: jpeg.max(3_500_000).nullable() }),
-  z.object({ type: z.literal('calibrate'), asset: z.string().regex(/^[0-9a-f]{64}$/), grid, revision }),
+  calibration.extend({ type: z.literal('calibrate') }),
 ]).and(z.object({ context: id.optional() }));
 export type Command = z.infer<typeof command>;
 export type Look = z.infer<typeof look>;
@@ -302,6 +305,8 @@ export interface View {
   displays?: number;
   online?: string[];
   gmHeroes?: string[];
+  /** Private reference for the GM, keyed by the token ID on this scene. */
+  heroCards?: Record<string, Pick<HeroProfile, 'level' | 'ac' | 'initiative' | 'size' | 'passivePerception' | 'darkvision'>>;
   lobby?: { moderated: boolean; requests: Applicant[]; sheetHeroes: string[] };
 }
 export interface Applicant {
@@ -319,7 +324,7 @@ export interface WaitingRoom {
   recovery?: boolean;
 }
 export type Response =
-  | { type: 'ack'; key?: string; id?: string; pin?: string; waiting?: WaitingRoom }
-  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' | 'differentBuild' | 'spendingConflict' }
+  | { type: 'ack'; drag?: true; key?: string; id?: string; pin?: string; waiting?: WaitingRoom }
+  | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'dragging' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' | 'differentBuild' | 'spendingConflict' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };

@@ -196,6 +196,96 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
 
+it.each([false, true])('sends only confirmed hero references to the GM (moderated: %s)', async moderated => {
+  const { app, gm, player, tv, code } = await setup();
+  const peer = await connect(app);
+  const first = ack(await peer.send(join(code, 'legacy'))).id!;
+  expect(gm.view.heroCards?.[first]).toEqual({ ac: 14, level: 10, initiative: 1 });
+  if (moderated) ack(await gm.send({ type: 'startSession' }));
+  const claim = join(gm.view.invite!.slice(-4));
+  const reference = { size: 'small', darkvision: 75, passivePerception: 16 } as const;
+  Object.assign(claim.profile, reference);
+  const entered = ack(await player.send(claim));
+  if (moderated) {
+    expect(entered.waiting).toBeDefined();
+    expect(Object.keys(gm.view.heroCards!)).toEqual([first]);
+    ack(await gm.send({ type: 'decide', accept: true, request: gm.view.lobby!.requests[0]!.request }));
+  }
+  const id = player.view.self!;
+  const card = { ac: 14, level: 10, initiative: 1, ...reference };
+  expect(gm.view.heroCards?.[id]).toEqual(card);
+  expect(token(gm, id).figure?.size).toBe('small');
+  const figure = { size: 'medium', facing: 45, side: 'party' } as const;
+  ack(await gm.send({ type: 'figure', id, revision: 0, figure }));
+  const profile = { ...claim.profile, ac: 19, level: 11, passivePerception: 17 };
+  delete profile.darkvision;
+  const update = { type: 'updateProfile', id, profile, context: player.view.locationId,
+    revision: 0, healthRevision: 0, slotRevision: 0 } as const;
+  expect(await peer.send(update)).toEqual(rejected('access'));
+  expect(gm.view.heroCards?.[id]).toEqual(card);
+  const before = [tv.traffic.length, peer.traffic.length];
+  ack(await player.send(update));
+  expect(gm.view.heroCards?.[id]).toEqual({ ac: 19, level: 11, initiative: 1, size: 'small', passivePerception: 17 });
+  expect(token(gm, id).figure).toEqual(figure);
+  expect([tv.traffic.length, peer.traffic.length]).toEqual(before);
+  ack(await gm.send({ type: 'createScene', name: 'Башня', music: null }));
+  expect(gm.view.heroCards?.[id]?.ac).toBe(19);
+  expect(gm.view.preview?.heroCards).toBeUndefined();
+  expect(gm.view.live?.heroCards).toBeUndefined();
+  for (const viewer of [peer, tv, player]) privateTraffic(viewer, '"heroCards"', '"darkvision"', '"passivePerception"');
+  privateTraffic(gm, claim.profile.characterId, '"skills"', '"spells"', '"profile"');
+});
+
+it.each(['transfer', 'approve'])('fills a legacy card only on confirmed %s and retains the receipt after restart', async method => {
+  const path = database();
+  const { app, gm, player, tv, code } = await setup(path);
+  const original = join(code);
+  const id = ack(await player.send(original)).id!;
+  const figure = { size: 'medium', facing: 60, side: 'party' } as const;
+  ack(await gm.send({ type: 'figure', id, revision: 0, figure }));
+  const before = token(player);
+  const sheet = player.view.sheet!;
+  const oldCard = gm.view.heroCards![id];
+  const extra = { size: 'small', passivePerception: 14, darkvision: 75 } as const;
+  const incoming = structuredClone(original);
+  const profile = incoming.profile;
+  Object.assign(profile, extra);
+  profile.hp.current = 1;
+  profile.hp.temp = 0;
+  profile.slots.used.fill(0);
+  profile.resources[0]!.used++;
+  profile.inspiration = true;
+  const replacement = await connect(app);
+  if (method === 'transfer') {
+    profile.characterId = 'replacement-id';
+    const pin = ack(await replacement.send({ type: 'recover', profile })).pin!;
+    expect(gm.view.heroCards![id]).toEqual(oldCard);
+    ack(await gm.send({ type: 'transfer', pin, id }));
+  } else {
+    ack(await gm.send({ type: 'startSession' }));
+    incoming.code = gm.view.invite!.slice(-4);
+    expect(ack(await replacement.send(incoming)).waiting?.recovery).toBe(true);
+    expect(gm.view.heroCards![id]).toEqual(oldCard);
+    ack(await gm.send({ type: 'decide', request: gm.view.lobby!.requests[0]!.request, accept: true }));
+  }
+  const accepted = replacement.traffic.find(m => m.type === 'ack' && m.key);
+  const key = ack(accepted!).key!;
+  expect(buildTag(profile)).toBe(sheet.build);
+  const expected = { ...sheet, characterId: profile.characterId, revision: sheet.revision + (method === 'transfer' ? 1 : 0) };
+  expect(replacement.view.sheet).toEqual(expected);
+  expect(token(replacement)).toEqual(before);
+  expect(gm.view.heroCards![id]).toEqual({ ...oldCard, ...extra });
+  for (const viewer of [tv, player, replacement]) privateTraffic(viewer, '"heroCards"', '"darkvision"', '"passivePerception"');
+  await app.close();
+
+  const restored = await setup(path);
+  ack(await restored.player.send({ type: 'login', key }));
+  expect(restored.player.view.sheet).toEqual(expected);
+  expect(token(restored.player)).toEqual(before);
+  expect(restored.gm.view.heroCards![id]).toEqual({ ...oldCard, ...extra });
+  privateTraffic(restored.tv, '"heroCards"', '"darkvision"', '"passivePerception"');
+});
+
 it('collects a private check once per seat with the confirmed initiative modifier', async () => {
   const { app, gm, tv, player, code } = await setup();
   const other = await connect(app);

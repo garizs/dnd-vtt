@@ -21,6 +21,9 @@ dialog > .lobby ~ .invitation { padding-block: .5em; }
 .lobby small { font-size: 13px; }
 .lobby svg { width: 16px; height: 16px; }
 .lobby button { min-height: 36px; font-size: 13px; padding: 6px 9px; gap: 6px; }
+.lobby-paused { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.lobby-paused strong { color: var(--gold); }
+.lobby-paused button { min-height: 42px; font-size: 14px; overflow-wrap: anywhere; }
 .lobby-mode button, .applicant .lobby-actions button:first-child { color: var(--gold); background: #312f23; border-color: #756340; }
 .lobby-mode button:hover, .applicant .lobby-actions button:first-child:hover { background: #463d28; }
 .lobby-row {

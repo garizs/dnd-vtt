@@ -1,6 +1,7 @@
 .scene:has(.location-control) { flex-wrap: wrap; }
-.location-control { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.location-current { min-width: 0; max-width: 290px; }
+.location-control { display: flex; align-items: center; gap: 8px; min-width: min(300px, 100%); max-width: 100%; }
+.location-control.is-preparing { min-width: min(420px, 100%); }
+.location-current { min-width: min(140px, 100%); max-width: 290px; }
 .location-current h2 { font-size: 23px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .location-current small { display: flex; gap: 4px; align-items: center; color: var(--gold); font-size: 11px; margin-top: 3px; }
 .location-current small svg { width: 12px; height: 12px; }
@@ -53,16 +54,17 @@ dialog:has(.locations-dialog) > header { margin-bottom: 12px; }
 .location-form input[aria-invalid=true] { border-color: #c97c65; }
 .location-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
 .location-map-preview { position: relative; aspect-ratio: 16/9; overflow: hidden; display: grid; place-items: center; border-radius: 7px; background: radial-gradient(ellipse at center, #263f39, #122120); border: 1px solid #566653; }
-.location-map-preview img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.location-map-preview img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .location-map-preview > span { display: grid; gap: 6px; justify-items: center; color: #a0afa5; text-align: center; font-size: 11px; padding: 8px; }
 .location-map-preview > span svg { width: 23px; height: 23px; stroke-width: 1; }
-.location-map-preview > small { position: absolute; bottom: 5px; left: 5px; background: #111c19eb; color: #dcebbd; padding: 2px 6px; border-radius: 4px; font-size: 10px; }
 .location-map-preview.is-loading { opacity: .55; }
 .location-map-controls { min-width: 0; display: grid; gap: 6px; }
 .location-map-controls .upload { padding: 7px; min-height: 36px; gap: 5px; font-size: 12px; }
+.location-map-controls .upload:has(:disabled) { opacity: .55; }
 .location-map-controls .upload svg { width: 15px; height: 15px; }
-.location-map-controls > small { font-size: 10px; line-height: 1.4; }
-.location-map-controls > button { min-height: 24px; padding: 0; justify-content: flex-start; font-size: 11px; gap: 4px; }
+.location-map-controls > small { font-size: 11px; line-height: 1.4; }
+.location-map-controls > small + small { margin-top: -4px; }
+.location-map-controls > button { min-height: 28px; padding: 0; justify-content: flex-start; font-size: 12px; gap: 4px; text-align: left; }
 .location-map-controls > button svg { width: 13px; height: 13px; }
 .location-music-field { display: flex; gap: 4px; align-items: center; min-width: 0; }
 .location-music-field input { flex: 1; }

@@ -61,6 +61,7 @@ type Props = {
   select?: (id: string) => void;
   tokenMenu?: (id: string, x: number, y: number) => void;
   target?: (cell: Cell, dragged?: string) => void;
+  dragHero?: (id: string | null) => void;
   zoom?: boolean;
   plan?: MovePlan;
   drop?: (file: File, dest: Cell) => void;
@@ -74,6 +75,7 @@ type Props = {
 type Press = Cell & {
   pointer: number; id?: string; threshold: number; moved: boolean; timer: number; events: AbortController;
   grab?: Cell;
+  release?: () => void;
 };
 
 // The server stores the upper-left cell. A tiny figure's quarter is purely
@@ -115,7 +117,7 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, tokenMenu, target, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view, images, selected, at, select, tokenMenu, target, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -133,6 +135,9 @@ export function Board({ view, images, selected, at, select, tokenMenu, target, z
     if (!start.current) return;
     clearTimeout(start.current.timer);
     start.current.events.abort();
+    // On pointer-up the drop handler sends the actual move synchronously.
+    // Its command must reach the server before the reservation is released.
+    if (start.current.release) queueMicrotask(start.current.release);
     start.current = null;
   }
   useLayoutEffect(() => { ping.current = signals?.ping; });
@@ -245,6 +250,17 @@ export function Board({ view, images, selected, at, select, tokenMenu, target, z
       ref.current!.parentElement?.addEventListener('scroll', cancel, opts);
       window.addEventListener('pointerdown', cancel, { ...opts, capture: true });
       window.addEventListener('blur', cancel, opts);
+      if (mode === 'gm' && id && !measuring) {
+        const piece = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
+        events.signal.addEventListener('abort', () => { if (piece) piece.style.transform = ''; }, { once: true });
+        window.addEventListener('keydown', event => {
+          if (event.key === 'Escape' && start.current?.moved) {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        }, { ...opts, capture: true });
+      }
       document.addEventListener('visibilitychange', cancel, opts);
       const timer = window.setTimeout(() => {
         // Consume the gesture even if the cell is private or the tool is locked.
@@ -264,6 +280,10 @@ export function Board({ view, images, selected, at, select, tokenMenu, target, z
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > from.threshold) {
         clearTimeout(from.timer);
         from.moved = true;
+        if (dragHero && !measuring && from.id && view.tokens.some(t => t.id === from.id && t.kind === 'hero')) {
+          dragHero(from.id);
+          from.release = () => dragHero(null);
+        }
       }
     }}
     onPointerUp={e => {

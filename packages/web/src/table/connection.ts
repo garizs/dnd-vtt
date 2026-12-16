@@ -83,10 +83,10 @@ export async function campaignAction(view: View, action: CampaignAction): Promis
 }
 
 type Source = CalibrationSource & { id: string };
-async function readMap(url: string, file?: File): Promise<Source> {
+async function readMap(url: string, file?: File, signal?: AbortSignal): Promise<Source> {
   const headers = new Headers({ Authorization: 'Bearer ' + key });
   if (file) headers.set('Content-Type', 'application/octet-stream');
-  const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store' });
+  const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store', signal });
   if (!result.ok) {
     const message = result.status === 400 ? (await result.json()).message : undefined;
     throw new Error(message ?? (result.status === 413 ? msg('Размер файла превышает 160 МиБ.') : msg('Не удалось загрузить карту.')));
@@ -94,8 +94,9 @@ async function readMap(url: string, file?: File): Promise<Source> {
   const source = await result.json();
   return { ...source, name: file?.name ?? msg('Карта локации'), uvtt: !!source.uvtt };
 }
-export const uploadMap = (file: File) => readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file);
-export const currentMap = () => readMap('/api/table/maps/current');
+export const uploadMap = (file: File, signal?: AbortSignal) =>
+  readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file, signal);
+export const currentMap = (signal?: AbortSignal) => readMap('/api/table/maps/current', undefined, signal);
 
 // Bind each remote view to the socket that delivered it. A late tile request
 // from a previous character must never carry the new table's credential.
@@ -124,6 +125,17 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
   const [status, setStatus] = useState<'connecting' | 'offline' | 'ready' | 'guest'>('connecting');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // A drag warning only applies to the position where the player attempted
+  // the move. Discard it after the GM drops the token or the lease expires.
+  const hero = view?.self ? view.tokens.find(t => t.id === view.self) : undefined;
+  useEffect(() => {
+    setError(message => message === ru.dragging ? '' : message);
+  }, [hero?.id, hero?.x, hero?.y, view?.locationId]);
+  useEffect(() => {
+    if (error !== ru.dragging) return;
+    const timer = window.setTimeout(() => setError(message => message === ru.dragging ? '' : message), 5000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
   const images = useRef(new Map<string, string>());
   const socket = useRef<WebSocket | null>(null);
   const after = useRef<Parameters<Send>[1]>(undefined);
@@ -249,6 +261,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             after.current = undefined;
             break;
           case 'ack':
+            if (message.drag) break;
             sending.current = false;
             setPin(message.pin);
             awaitingApproval = !!message.waiting;
@@ -299,6 +312,14 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     };
   }, [enabled, character, endpoint, attempt]);
   const send: Send = (cmd, onSuccess) => {
+    // A fast drag can start, drop and release before any acknowledgement.
+    // Never let these two control frames consume the pending move callback.
+    if (cmd.type === 'drag') {
+      if (mode === 'gm' && status === 'ready' && socket.current?.readyState === WebSocket.OPEN) {
+        socket.current.send(JSON.stringify({ ...cmd, context: view?.locationId }));
+      }
+      return;
+    }
     if (busy || sending.current || socket.current?.readyState !== WebSocket.OPEN || (status !== 'ready' && status !== 'guest')) return;
     sending.current = true;
     setError('');

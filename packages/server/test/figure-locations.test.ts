@@ -193,3 +193,13 @@ it('adds all tiny members before accepting a group reveal, including overlaps wi
   const big = mob(2, 2, 'large');
   expect(groupCollision([big, tokens[2]!], members, false)).toEqual({ x: 3, y: 3 });
 });
+
+it('repacks a strip wider than a 32-bit mask without overlapping the first figure', () => {
+  const campaign = fromWiderScene([8, 8, 8, 8, 8]);
+  const target = board(40, 8);
+  expect(createScene(campaign, info(), null, target)).toBe(true);
+  const scene = currentScene(campaign, true);
+  expect(scene.grid).toEqual(target);
+  expect(scene.tokens.map(t => t.x).sort((a, b) => a - b)).toEqual([0, 8, 16, 24, 32]);
+  expect(scene.tokens.every(t => t.y === 0)).toBe(true);
+});

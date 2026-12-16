@@ -86,6 +86,11 @@ const profile = z.strictObject({
   name: z.string().min(1).max(32).regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/).refine(name => name === name.trim()),
   level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
   speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
+  // Optional reference fields on v1 profiles. The sheet catalogue currently
+  // offers only these two sizes, both occupying a single map cell.
+  size: z.enum(['small', 'medium']).optional(),
+  passivePerception: bonus.optional(),
+  darkvision: z.int().min(0).max(999).optional(),
   travel: z.strictObject({
     walk: z.int().min(0).max(999),
     speeds: movementSpeeds.optional(),

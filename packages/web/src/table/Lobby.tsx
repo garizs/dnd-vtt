@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, LogOut, Monitor, UserRoundCheck, Wifi, WifiOff, X } from 'lucide-react';
+import { Check, Eye, LogOut, Monitor, UserRoundCheck, Wifi, WifiOff, X } from 'lucide-react';
 import { coord, type Applicant, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import './lobby.css';
@@ -24,6 +24,29 @@ function Identity({ person, src, children }: {
 }
 
 const label = (hero: Token) => hero.name + ' · ' + coord(hero);
+
+// The GM may prepare a different location behind the curtain. Opening the
+// curtain never publishes that draft or starts a new admission session.
+function PausedLobby({ view, send, disabled }: Omit<Props, 'images'>) {
+  const active = view.locations?.find(location => location.id === view.activeId)?.name
+    ?? (view.activeId && view.activeId === view.locationId ? view.locationName : undefined);
+  if (view.paused || view.presentation) return <div className="lobby-paused" role="status">
+    <strong>{msg('Вход приостановлен')}</strong>
+    <small>{msg('Завершите показ изображения и верните карту, чтобы пригласить игроков.')}</small>
+  </div>;
+  return <div className="lobby-paused" data-testid="lobby-paused">
+    <strong role="status">{msg('Приватная пауза · вход приостановлен')}</strong>
+    <small>{!view.invite ? msg('Откройте локацию на ТВ и телефонах, затем нажмите «Начать сессию», чтобы принимать заявки.')
+      : view.lobby?.moderated ? msg('После паузы на ТВ появится QR-код. Вы сможете одобрять заявки.')
+      : msg('После паузы на ТВ появится QR-код. Игроки смогут войти без одобрения.')}</small>
+    {active ? <button className="primary" type="button" data-testid="lobby-resume"
+      disabled={disabled} onClick={() => send({ type: 'curtain', closed: false })}>
+      <Eye />{msg`Открыть игрокам «${active}»`}
+    </button> : <small>{msg('Сначала проверьте активную локацию в разделе «Локации».')}</small>}
+    {view.invite && <button type="button" disabled={disabled} data-testid="lobby-stop"
+      onClick={() => send({ type: 'invite', open: false })}>{msg('Оставить вход закрытым после паузы')}</button>}
+  </div>;
+}
 
 export function Lobby({ view, send, images, disabled }: Props) {
   const [action, setAction] = useState<Action>();
@@ -64,18 +87,21 @@ export function Lobby({ view, send, images, disabled }: Props) {
 
   const start = () => send({ type: 'startSession' }, cancel);
   return <section className="lobby" data-testid="lobby" aria-label={msg("Зал ожидания")}>
-    <div className="lobby-mode">
-      <strong>{!view.invite ? msg('Вход закрыт') : moderated ? msg('Вход с одобрением') : msg('Вход по коду')}</strong>
-      <button type="button" data-testid="lobby-start" disabled={disabled}
-        onClick={() => requests.length ? setAction({ kind: 'restart' }) : start()}>
-        <UserRoundCheck />{msg('Начать сессию')}
-      </button>
-    </div>
-    <small>{moderated
-      ? msg('Новая сессия откроет вход с новым кодом и очистит очередь. Подключённые игроки останутся за столом.')
-      : msg('По коду игроки входят сразу. Начните сессию, чтобы сменить код и подтверждать вход до конца кампании.')}</small>
-    {action?.kind === 'restart' && requests.length > 0 &&
-      confirm(msg('Сменить код и отменить все ожидающие заявки?'), msg('Сменить код'), start)}
+    {view.curtain || view.paused || view.presentation ? <PausedLobby {...{ view, send, disabled }} /> : <>
+      <div className="lobby-mode">
+        <strong>{!view.invite ? msg('Вход закрыт') : moderated ? msg('Вход с одобрением') : msg('Вход по коду')}</strong>
+        <button type="button" data-testid="lobby-start" disabled={disabled}
+          onClick={() => requests.length ? setAction({ kind: 'restart' }) : start()}>
+          <UserRoundCheck />{msg('Начать сессию')}
+        </button>
+      </div>
+      <small>{moderated
+        ? msg('Новая сессия откроет вход с новым кодом и очистит очередь. Подключённые игроки останутся за столом.')
+        : view.invite ? msg('По коду игроки входят сразу. Начните сессию, чтобы сменить код и подтверждать вход до конца кампании.')
+        : msg('Чтобы одобрять заявки, нажмите «Начать сессию». Кнопка «Открыть вход» пустит игроков по коду без одобрения.')}</small>
+      {action?.kind === 'restart' && requests.length > 0 &&
+        confirm(msg('Сменить код и отменить все ожидающие заявки?'), msg('Сменить код'), start)}
+    </>}
     {preparing && <small className="lobby-notice">{msg('Для допуска и пересадки вернитесь в активную локацию.')}</small>}
 
     {moderated && <h3 aria-live="polite">{msg('Заявки · ')}{requests.length}</h3>}

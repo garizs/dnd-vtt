@@ -255,9 +255,91 @@ try {
   unseated(guest.received.slice(off), free);
   assert.equal(await phone.locator('.board').count(), 0);
 
+  const resume = lobby.getByTestId('lobby-resume');
+  async function pausedLobby(name: string) {
+    await gm.getByRole('button', { name: /^Пригласить/ }).click();
+    await lobby.getByTestId('lobby-paused').waitFor();
+    await tv.getByTestId('intermission').waitFor();
+    assert.equal(await resume.textContent(), 'Открыть игрокам «' + name + '»');
+    assert.equal(await start.count(), 0);
+    assert.equal(await dialog.getByRole('button', { name: 'Открыть вход' }).count(), 0);
+    for (const page of [gm, tv]) assert.equal(await page.locator('.invitation').count(), 0);
+    assert.equal(display.latest().invite, undefined);
+    assert.equal(display.latest().locationId, undefined);
+  }
+
+  // The old room stays moderated. The GM may have a different scene selected:
+  // resuming the lobby must only reveal the live scene and keep the same code.
+  const active = master.latest().locationName!;
+  const draft = 'Закрытая башня';
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('broadcast-curtain').click();
+  await tv.getByTestId('intermission').waitFor();
+  await gm.getByTestId('locations-open').click();
+  await gm.getByTestId('location-new').click();
+  await gm.getByTestId('location-name-input').fill(draft);
+  await gm.getByTestId('location-save').click();
+  await gm.getByTestId('location-name').filter({ hasText: draft }).waitFor();
+  await gm.getByTestId('broadcast-preview').click();
+  const preview = gm.getByTestId('broadcast-preview-frame').contentFrame();
+  await preview.locator('.board').waitFor();
+  assert.equal(await preview.locator('.invitation').count(), 0);
+  await gm.keyboard.press('Escape');
+  await pausedLobby(active);
+  assert(!(await dialog.innerText()).includes(draft));
+  assert(!(await dialog.innerText()).includes(replacement));
+  await capture(gm, 'gm-paused-1366');
+  await resume.click();
+  await lobby.getByText('Вход с одобрением').waitFor();
+  assert.equal(await banner.innerText(), replacement);
+  assert.equal(display.latest().locationName, active);
+  assert.equal(master.latest().locationName, draft);
+  await sheet.getByTitle(mage.name + ' · ' + coord(mira)).waitFor();
+  assert.equal(owner.latest().self, id);
+
+  // A fresh campaign starts closed behind a curtain. Opening just the scene
+  // does not allow instant entry. Only the next explicit action creates a QR.
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('campaign-open').click();
+  await gm.getByTestId('campaign-create').click();
+  await gm.getByTestId('campaign-name').fill('Зимняя партия');
+  await gm.getByTestId('campaign-save').click();
+  await gm.getByTestId('campaign-open').filter({ hasText: 'Зимняя партия' }).waitFor();
+  const newLink = await gm.getByTestId('broadcast-open').getAttribute('href');
+  assert(newLink?.startsWith('/display#') && newLink !== link);
+  await tv.goto('about:blank');
+  await tv.goto(origin + newLink);
+  await pausedLobby('Первая сцена');
+  assert.equal(master.latest().invite, undefined);
+  assert.equal(await gm.getByText(/Игроки войдут по QR/).count(), 0);
+  await resume.click();
+  await lobby.getByText('Вход закрыт').waitFor();
+  await tv.locator('.board').waitFor();
+  assert.equal(await banner.count(), 0);
+  assert.equal(await dialog.locator('.invitation').count(), 0);
+  await start.click();
+  const fresh = await banner.innerText();
+  assert.match(fresh, /^\d{4}$/);
+  assert.equal(await dialog.locator('.invitation strong').innerText(), fresh);
+  await quick(fresh, 'Новый гость');
+  await waiting(phone).waitFor();
+  await request('Новый гость').getByTestId('lobby-accept').click();
+  await hero.filter({ hasText: 'Новый гость' }).waitFor();
+  await gm.keyboard.press('Escape');
+  await gm.getByTestId('broadcast-curtain').click();
+  await pausedLobby('Первая сцена');
+  await lobby.getByTestId('lobby-stop').click();
+  await lobby.getByTestId('lobby-stop').waitFor({ state: 'detached' });
+  assert(master.latest().curtain && !master.latest().invite);
+  await resume.click();
+  await lobby.getByText('Вход закрыт').waitFor();
+  await tv.locator('.board').waitFor();
+  assert.equal(await banner.count(), 0);
+  await hero.filter({ hasText: 'Новый гость' }).waitFor();
+
   for (const client of [guest, owner, display]) {
     const wire = JSON.stringify(client.received);
-    for (const secret of [key, leader.id, leader.name, 'Случайный гость', 'Передумал', 'Быстрый игрок', 'Резервная заявка']) {
+    for (const secret of [key, leader.id, leader.name, draft, 'Случайный гость', 'Передумал', 'Быстрый игрок', 'Резервная заявка']) {
       assert(!wire.includes(secret), 'Private GM or applicant data reached a public client');
     }
     assert(!/"lobby"|"requests"|"gmHeroes"|"displayKey"|"sheetHeroes"|"playUrl"/.test(wire));
@@ -265,7 +347,7 @@ try {
   }
   assert(!JSON.stringify(owner.sent).includes(mage.notes));
   assert.deepEqual(errors, []);
-  console.log('Код, ожидание, выбор, одобрение, пересадка, возврат и отзыв проверены в четырёх окнах.');
+  console.log('Вход, ожидание, допуск, передача, отзыв, приватная пауза и новая кампания проверены в четырёх окнах.');
 } finally {
   await browser.close();
   await app.close();

@@ -37,6 +37,18 @@ const token: Token = {
   slots: { revision: 7, levels: [{ level: 2, max: 3, current: 3 }, { level: 1, max: 4, current: 2 }] },
 };
 
+it('keeps the original v1 receipt and validates optional GM reference fields', () => {
+  const enriched = heroProfile.parse({ ...previous, size: 'small', passivePerception: 15, darkvision: 60 });
+  expect(buildTag(previous)).toBe('31023e9e');
+  expect(buildTag(enriched)).toBe(buildTag(previous));
+  expect(sameBuild(previous, enriched)).toBe(true);
+  expect(sameBuild(enriched, { ...previous, ac: previous.ac + 1 })).toBe(false);
+  for (const patch of [{ size: 'large' }, { size: 'tiny' }, { passivePerception: 0.1 }, { darkvision: -1 },
+    { darkvision: 1000 }, { darkvision: '90' }, { senses: [] }]) {
+    expect(heroProfile.safeParse({ ...enriched, ...patch }).success).toBe(false);
+  }
+});
+
 it('matches an imported copy despite fresh character ID, shuffled records and different offline usage', () => {
   const copy = structuredClone(previous);
   copy.characterId = 'new';

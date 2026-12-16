@@ -9,6 +9,7 @@ import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Tok
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
 import { fits, footprint, sizeOf, tinyCapacity } from '@vtt/shared/table/footprint.ts';
 import { FigureControls } from './FigureControls.tsx';
+import { HeroCard } from './HeroCard.tsx';
 import { SpeedControls } from './SpeedControls.tsx';
 import { MovePreview } from './Movement.tsx';
 import { MoveDecision, PendingMove } from './Opportunities.tsx';
@@ -79,12 +80,12 @@ function SheetLink() {
 type TableProps = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
 const title = (view: View) => view.locationName ?? (view.map ? ru.custom : ru.scene);
 
-function Display({ view, images }: Pick<TableProps, 'view' | 'images'>) {
+function Display({ view, images, hideInvite }: Pick<TableProps, 'view' | 'images'> & { hideInvite?: boolean }) {
   if (view.presentation) return <DisplayShow view={view} images={images} />;
   return <main className="display">
     {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
     <CameraStage view={view}><Board view={view} images={images} /></CameraStage>
-    {view.invite && <DisplayLobby view={view} images={images}>
+    {!hideInvite && view.invite && <DisplayLobby view={view} images={images}>
       <Invite key={view.invite} url={view.invite} />
     </DisplayLobby>}
     <DisplayRoll view={view} />
@@ -397,12 +398,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <Broadcast view={view} send={send} disabled={disabled} error={error}
         live={view.curtain ? <Intermission phone={false} handout={false} />
           : live && <Display key={live.locationId} view={live} images={images} />}>
-        {view.preview && <Display view={view.preview} images={images} />}
+        {view.preview && <Display view={view.preview} images={images} hideInvite={view.curtain} />}
       </Broadcast>
     </header>
     <section className="workspace">
       <header className="scene" inert={view.paused}>
-        <Locations {...{ view, images, send, disabled, error }} />
+        <Locations {...{ view, images, send, error }} disabled={disabled || drawing} />
         {awaitingLocation && <button className="primary" data-testid="move-awaiting-location" disabled={disabled || view.paused}
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
           onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>{msg('К запросу движения')}</button>}
@@ -420,6 +421,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <CameraStage key={view.locationId + ':' + view.mapRevision} {...{ view, send, disabled }} inert={view.paused || !!pending}>
           <Board {...{ view, images, plan }} signals={signals.board}
           tokenMenu={interactive && !disabled ? tokenMenu : undefined}
+          dragHero={interactive && !disabled && view.locationId === view.activeId
+            ? id => send({ type: 'drag', id }) : undefined}
           at={destination} selected={actor?.id} select={browsing ? undefined : choose}
           target={browsing ? dest => { place(dest); setCatalogError(''); } : move}
           drop={browsing ? undefined : drop} dropMonster={browsing ? dropMonster : undefined}
@@ -465,7 +468,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             onClick={() => addAtCell('hero')}><Plus />{ru.hero}</button>
         </div>
         <div className="list">
-          {!view.tokens.length && <p>{ru.noOne}</p>}
+          {!view.tokens.length && <p>{view.curtain || !view.invite
+            ? msg('Выберите клетку и добавьте моба. Чтобы подключить игроков, нажмите «Пригласить».') : ru.noOne}</p>}
           {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
             <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}
               aria-haspopup="menu" onKeyDown={event => {
@@ -500,6 +504,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
               online={!!view.online?.includes(current.id)} error={error} />}
             {current.kind === 'mob' && <button className="icon" title={ru.copy} disabled={!available && sizeOf(current) !== 'tiny'} onClick={() => duplicate(current)}><Copy /></button>}
             <button className="icon" title={ru.close} onClick={() => choose()}><X /></button></header>
+          <HeroCard token={current} view={view} />
           <div className="health-actions">
             <HealthButton token={current} disabled={disabled || lockedHero} open={() => hp.open(current)} />
             {current.kind === 'hero' && <button className="inspiration" data-testid="gm-inspiration"
@@ -533,7 +538,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
           </div>
         </section>}
-        {view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
+        {!view.curtain && view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
       </>}
     </aside>}
     {hp.dialog}
@@ -542,9 +547,11 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     {modal === 'invite' && <Modal title={ru.players} close={close}>
       <Lobby view={view} send={send} images={images} disabled={disabled} />
       {alert}
-      {view.invite && <Invite url={view.invite} />}
-      <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
-        {view.invite ? ru.stop : ru.start}</button>
+      {!view.curtain && !view.paused && <>
+        {view.invite && <Invite key={view.invite} url={view.invite} />}
+        <button className="primary wide" disabled={disabled} onClick={() => send({ type: 'invite', open: !view.invite })}>
+          {view.invite ? ru.stop : ru.start}</button>
+      </>}
       <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>{msg('Проверить связь и файлы')}</button>
       <About />
     </Modal>}

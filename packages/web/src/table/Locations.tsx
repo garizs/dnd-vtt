@@ -1,10 +1,12 @@
 import { msg } from './i18n.ts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, ImagePlus, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
-import type { LocationInfo, View } from '@vtt/shared/table/protocol.ts';
+import { ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, Grid2X2, MapPin, Music2, Plus, Trash2, X } from 'lucide-react';
+import type { Grid, LocationInfo, View } from '@vtt/shared/table/protocol.ts';
 import { parseYouTube, watchUrl } from '@vtt/shared/table/youtube.ts';
-import type { Send } from './connection.ts';
-import { mapImage, Modal } from './Editor.tsx';
+import { currentMap, type Send } from './connection.ts';
+import { Modal } from './Modal.tsx';
+import { Calibration } from './Calibration.tsx';
+import { MapFile, useMapImport, type ImportedMap } from './MapTools.tsx';
 import { MapChange, terrainLoss } from './MapChange.tsx';
 import { clearPreload, preloadScene, type PreloadStatus } from './scene-preload.ts';
 import './locations.css';
@@ -20,7 +22,7 @@ const text = {
   music: msg('Музыка · YouTube'),
   musicHint: msg('Музыка запускается на ПК мастера при показе локации. Нужен интернет. При приватной подготовке музыка не запускается.'),
   behindCurtain: msg('Локация сменится за заставкой. Откройте её отдельно кнопкой «Открыть игрокам».'),
-  private: msg('Подготовьте карту, название и музыку заранее. Выберите название для настройки у мастера или нажмите «В игру», чтобы перейти всей группой.'),
+  private: msg('Нажмите на название для настройки. Чтобы перейти всей группой, нажмите «В игру» в списке или «Показать игрокам» на столе.'),
 };
 
 type Props = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
@@ -130,10 +132,8 @@ export function Locations({ view, images, send, disabled, error }: Props) {
             {changed && <button type="button" className="plain" disabled={disabled}
               onClick={() => prepare(editing)}>{msg('Выбранная локация изменилась. Вернуться к «')}{editing.name}»</button>}
             {open === 'create' || editing ? <LocationForm key={editing?.id ?? 'create'} location={editing}
-              locations={locations} activeId={view.activeId} disabled={disabled || changed} send={send} onDirty={setDirty}
-              currentMap={editing?.id === view.locationId && view.map ? images.get(view.map) : undefined}
-              tiled={editing?.id === view.locationId && !!view.art}
-              loss={editing?.id === view.locationId ? terrainLoss(view.terrain) : ''}
+              locations={locations} view={view} disabled={disabled || changed} send={send} onDirty={setDirty}
+              legacy={editing?.id === view.locationId && view.map ? images.get(view.map) : undefined}
               copied={id => { if (id) setOpen({ id }); }}
               created={() => setOpen(undefined)} updated={() => setOpen(undefined)}
               deleted={() => setOpen(view.activeId ? { id: view.activeId } : 'create')} /> :
@@ -170,10 +170,8 @@ function PreloadButton({ name, disabled, progress, cancel, start }: {
 type FormProps = {
   location?: LocationInfo;
   locations: LocationInfo[];
-  activeId?: string;
-  currentMap?: string;
-  tiled: boolean;
-  loss: string;
+  view: View;
+  legacy?: string;
   disabled: boolean;
   send: Send;
   onDirty: (dirty: boolean) => void;
@@ -183,137 +181,156 @@ type FormProps = {
   deleted: () => void;
 };
 
+// Reuse the server's small calibration preview. An old response must not
+// replace a different map after a selection change or another GM's edit.
+function useArtwork(key?: string) {
+  const [result, setResult] = useState<{ key: string; map: Awaited<ReturnType<typeof currentMap>> }>();
+  useEffect(() => {
+    if (!key) return;
+    const request = new AbortController();
+    void currentMap(request.signal).then(map => { if (!request.signal.aborted) setResult({ key, map }); }).catch(() => {
+      // Keep the form usable. Opening the grid explicitly retries the request.
+    });
+    return () => request.abort();
+  }, [key]);
+  return result?.key === key ? result?.map : undefined;
+}
+
 function LocationForm({
-  location, locations, activeId, currentMap, tiled, loss, disabled, send, onDirty, created, copied, updated, deleted,
+  location, locations, view, legacy, disabled, send, onDirty, created, copied, updated, deleted,
 }: FormProps) {
-  const [name, setName] = useState(location?.name ?? '');
+  const [name, setName] = useState(location?.name);
   const [music, setMusic] = useState(location?.music ? watchUrl(location.music) : '');
   const [confirm, setConfirm] = useState(false);
   const [confirmMap, setConfirmMap] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [map, setMap] = useState<string>();
-  const [loading, setLoading] = useState(false);
-  const [mapError, setMapError] = useState(false);
-  const request = useRef(0);
-  useEffect(() => () => { request.current++; }, []);
+  const [map, setMap] = useState<ImportedMap & { grid: Grid }>();
+  const { activeId } = view;
+  const selected = !!location && location.id === view.locationId;
+  const tiled = selected && view.art;
+  const loss = selected ? terrainLoss(view.terrain) : '';
+  const revision = location ? view.mapRevision : 0;
+  const original = useArtwork(tiled ? tiled.id + '/' + revision : undefined);
+  const upload = useMapImport({ disabled, revision, compare: !!tiled && !!loss, original });
+  const { loading, failure, source, locked } = upload;
+  const stale = !!map && revision !== map.revision;
+  const live = !!location && location.id === activeId && !view.curtain;
+  const notice = live ? msg('При сохранении локации карта сразу изменится на ТВ и телефонах.')
+    : location && location.id === activeId ? text.behindCurtain
+      : msg('После сохранения карта откроется только у вас. Можно будет расставить фигуры.');
   const inputId = useId();
-  const trimmed = name.trim();
+  const title = name ?? map?.name.replace(/\.[^.]+$/, '').trim().slice(0, 48) ?? '';
+  const trimmed = title.trim();
   const duplicate = locations.some(item => item.id !== location?.id && item.name.toLowerCase() === trimmed.toLowerCase());
   const track = music.trim() ? parseYouTube(music.trim()) : null;
   const badMusic = !!music.trim() && !track;
-  const valid = !!trimmed && trimmed.length <= 48 && !duplicate && !badMusic && !loading && !mapError;
-  const preview = map ?? currentMap;
+  const valid = !!trimmed && trimmed.length <= 48 && !duplicate && !badMusic && !loading && !failure && !stale;
+  const preview = map?.preview ?? original?.preview ?? legacy;
+  const grid = map?.grid ?? (tiled ? view.grid : undefined);
   const chooseLabel = preview || tiled ? msg('Заменить карту') : msg('Добавить карту');
-  const dirty = loading || mapError || !!map || trimmed !== (location?.name ?? '')
+  const dirty = loading || !!failure || !!map || trimmed !== (location?.name ?? '')
     || badMusic || track?.videoId !== location?.music?.videoId || track?.start !== location?.music?.start;
   useEffect(() => {
     onDirty(dirty);
     return () => onDirty(false);
   }, [dirty, onDirty]);
 
-  async function chooseMap(file: File) {
-    const current = ++request.current;
-    setLoading(true);
-    setMapError(false);
-    setMap(undefined);
+  function accept(grid: Grid) {
+    if (!source || locked) return;
+    setMap({ ...source, grid });
     setSaved(false);
-    try {
-      const image = await mapImage(file);
-      if (current === request.current) setMap(image);
-    } catch {
-      if (current === request.current) setMapError(true);
-    } finally {
-      if (current === request.current) setLoading(false);
-    }
-  }
-
-  function clearMap() {
-    request.current++;
-    setMap(undefined);
-    setLoading(false);
-    setMapError(false);
-    setSaved(false);
+    upload.cancel();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!valid || disabled) return;
-    if (location && map && map !== currentMap && loss) return setConfirmMap(true);
+    if (map && !map.current && loss) return setConfirmMap(true);
     save();
   }
 
   function save() {
     setConfirmMap(false);
-    if (location) send({ type: 'updateScene', id: location.id, name: trimmed, music: track, map }, () => {
-      if (location.id === activeId) updated();
-      else { setSaved(true); setMap(undefined); }
+    if (!valid || disabled) return;
+    const calibration = map && { asset: map.id, grid: map.grid, revision: map.revision };
+    const fields = { name: trimmed, music: track, calibration };
+    if (location) send({ type: 'updateScene', id: location.id, ...fields }, () => {
+      if (map || location.id === activeId) updated();
+      else setSaved(true);
     });
-    else send({ type: 'createScene', name: trimmed, music: track, map }, created);
+    else send({ type: 'createScene', ...fields }, created);
   }
 
-  return <form className="location-form" data-testid="location-form" aria-busy={loading} onSubmit={submit}>
-    <div className="location-form-heading">
-      <MapPin /><h3>{location ? msg('Настройки локации') : text.create}</h3>
-      {location && <button type="button" className="location-copy" disabled={disabled || dirty}
-        data-testid="location-copy" title={dirty ? msg('Сначала сохраните изменения') : text.copyHint}
-        onClick={() => send({ type: 'copyScene', id: location.id }, copied)}><Copy />{text.copy}</button>}
-    </div>
-    <section className="location-map" aria-label={msg("Карта локации")}>
-      <div className={'location-map-preview' + (loading ? ' is-loading' : '')} data-testid="location-map-preview">
-        {preview ? <img src={preview} alt={msg("Предпросмотр карты локации")} data-testid="location-map-image" /> :
-          <span><MapPin />{tiled ? msg('Загруженная карта') : msg('Карта по умолчанию')}</span>}
-        {map && <small>{msg('Новая карта')}</small>}
-      </div>
-      <div className="location-map-controls">
-        <label className="button upload"><ImagePlus />{chooseLabel}
-          <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled || loading}
-            aria-label={chooseLabel + msg(' локации')} data-testid="location-map-file"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              if (file) void chooseMap(file);
-              event.target.value = '';
-            }} />
-        </label>
-        <small role={loading ? 'status' : undefined}>{loading ? msg('Готовим карту…') : msg('JPG, PNG, WebP · до 20 МБ · кадр 16:9')}</small>
-        {(map || loading || mapError) && <button type="button" className="plain" disabled={disabled}
-          data-testid="location-map-clear" onClick={clearMap}><X />{currentMap || tiled ? msg('Отменить замену') : msg('Убрать файл')}</button>}
-      </div>
-    </section>
-    {mapError && <small role="alert" className="location-map-error" data-testid="location-map-error">
-      {msg('Не удалось открыть карту. Выберите JPG, PNG или WebP до 20 МБ или уберите файл.')}
-    </small>}
-    <label htmlFor={inputId + '-name'}>{text.name}
-      <input id={inputId + '-name'} required maxLength={48} value={name} autoComplete="off"
-        autoFocus={!location} disabled={disabled} data-testid="location-name-input" aria-invalid={duplicate || undefined}
-        aria-describedby={duplicate ? inputId + '-duplicate' : undefined} placeholder={msg("Например, Старая таверна")}
-        onChange={event => { setName(event.target.value); setSaved(false); }} />
-    </label>
-    {duplicate && <small role="alert" id={inputId + '-duplicate'}>{msg('Локация с таким названием уже есть.')}</small>}
-    <label htmlFor={inputId + '-music'}>{text.music}<span className="location-music-field">
-      <input id={inputId + '-music'} type="text" inputMode="url" value={music} autoComplete="off"
-        disabled={disabled} placeholder={msg("Ссылка на видео · необязательно")} data-testid="location-music-input"
-        aria-invalid={badMusic || undefined} aria-describedby={inputId + (badMusic ? '-music-error' : '-music-hint')}
-        onChange={event => { setMusic(event.target.value); setSaved(false); }} />
-      {music && <button type="button" className="icon" disabled={disabled} aria-label={msg("Убрать музыку")}
-        title={msg("Убрать музыку")} data-testid="location-music-clear" onClick={() => { setMusic(''); setSaved(false); }}><X /></button>}
-    </span></label>
-    {badMusic && <small role="alert" id={inputId + '-music-error'}>{msg('Вставьте ссылку на видео YouTube.')}</small>}
-    <p className="location-music-hint" id={inputId + '-music-hint'}><Music2 />{text.musicHint}</p>
-    <button type="submit" className="primary wide" disabled={!valid || disabled} data-testid="location-save">
-      {location ? msg('Сохранить') : msg('Добавить в библиотеку')}
-    </button>
+  return <>
+    {upload.warning}
+    {source && <Calibration source={source} disabled={locked || source.revision !== revision} notice={notice}
+      error={source.revision !== revision ? msg('Карта уже изменилась. Закройте сетку и откройте карту заново.') : undefined}
+      close={upload.cancel} save={accept} />}
     {confirmMap && loss && <MapChange loss={loss} action={msg("Заменить карту")} disabled={!valid || disabled}
       close={() => setConfirmMap(false)} confirm={save} />}
-    <small className="location-saved" role="status">{saved ? msg('Изменения сохранены') : !location ? msg('Новая локация откроется только у мастера.')
-      : dirty && location.id !== activeId ? msg('Сохраните изменения перед показом игрокам.') : '\u00a0'}</small>
-    {location && location.id !== activeId && <div className="location-delete">
-      {confirm ? <div className="location-confirm" data-testid="location-delete-confirm">
-        <p>{msg('Удалить «')}{location.name}{msg('»? Восстановить локацию после удаления не получится.')}</p>
-        <div><button type="button" disabled={disabled} onClick={() => setConfirm(false)}>{msg('Отмена')}</button>
-          <button type="button" className="danger" disabled={disabled} data-testid="location-delete-submit"
-            onClick={() => send({ type: 'deleteScene', id: location.id }, deleted)}><Trash2 />{msg('Удалить')}</button></div>
-      </div> : <button type="button" className="plain danger" disabled={disabled} data-testid="location-delete"
-        onClick={() => setConfirm(true)}><Trash2 />{msg('Удалить локацию')}</button>}
-    </div>}
-  </form>;
+    <form className="location-form" data-testid="location-form" aria-busy={loading} onSubmit={submit}>
+      <div className="location-form-heading">
+        <MapPin /><h3>{location ? msg('Настройки локации') : text.create}</h3>
+        {location && <button type="button" className="location-copy" disabled={disabled || dirty}
+          data-testid="location-copy" title={dirty ? msg('Сначала сохраните изменения') : text.copyHint}
+          onClick={() => send({ type: 'copyScene', id: location.id }, copied)}><Copy />{text.copy}</button>}
+      </div>
+      <section className="location-map" aria-label={msg("Карта локации")}>
+        <div className={'location-map-preview' + (loading ? ' is-loading' : '')} data-testid="location-map-preview">
+          {preview ? <img src={preview} alt={msg("Предпросмотр карты локации")} data-testid="location-map-image" /> :
+            <span><MapPin />{tiled ? msg('Загруженная карта') : msg('Карта по умолчанию')}</span>}
+        </div>
+        <div className="location-map-controls">
+          <MapFile label={chooseLabel} location disabled={locked} loading={loading} choose={upload.choose} />
+          {!loading && !failure && (map || tiled) && <button type="button" className="plain" disabled={locked || stale}
+            data-testid="location-map-edit" onClick={() => map ? upload.setSource({ ...map, initial: map.grid }) : void upload.open()}>
+            <Grid2X2 />{msg('Настроить сетку')}
+          </button>}
+          {grid && <small data-testid="location-map-grid">{(map ?? original)?.uvtt && 'UVTT · '}{msg`Поле ${grid.cols} × ${grid.rows}`}</small>}
+          <small role={loading ? 'status' : undefined}>{loading ? msg('Готовим карту…')
+            : map ? msg`${map.width} × ${map.height} px · черновик` : msg('JPG, PNG, WebP, UVTT · до 160 МиБ')}</small>
+          {(map || loading || failure) && <button type="button" className="plain"
+            data-testid="location-map-clear" onClick={() => {
+              if (!loading && !failure) setMap(undefined);
+              upload.cancel();
+            }}><X />{loading ? msg('Отменить загрузку') : failure ? msg('Закрыть ошибку') :
+              legacy || tiled ? msg('Отменить изменения карты') : msg('Убрать файл')}</button>}
+        </div>
+      </section>
+      {(failure || stale) && <small role="alert" className="location-map-error" data-testid="location-map-error">
+        {failure || msg('Карта уже изменилась. Отмените изменения карты или загрузите файл заново.')}
+      </small>}
+      <label htmlFor={inputId + '-name'}>{text.name}
+        <input id={inputId + '-name'} required maxLength={48} value={title} autoComplete="off"
+          autoFocus={!location} disabled={disabled} data-testid="location-name-input" aria-invalid={duplicate || undefined}
+          aria-describedby={duplicate ? inputId + '-duplicate' : undefined} placeholder={msg("Например, Старая таверна")}
+          onChange={event => { setName(event.target.value); setSaved(false); }} />
+      </label>
+      {duplicate && <small role="alert" id={inputId + '-duplicate'}>{msg('Локация с таким названием уже есть.')}</small>}
+      <label htmlFor={inputId + '-music'}>{text.music}<span className="location-music-field">
+        <input id={inputId + '-music'} type="text" inputMode="url" value={music} autoComplete="off"
+          disabled={disabled} placeholder={msg("Ссылка на видео · необязательно")} data-testid="location-music-input"
+          aria-invalid={badMusic || undefined} aria-describedby={inputId + (badMusic ? '-music-error' : '-music-hint')}
+          onChange={event => { setMusic(event.target.value); setSaved(false); }} />
+        {music && <button type="button" className="icon" disabled={disabled} aria-label={msg("Убрать музыку")}
+          title={msg("Убрать музыку")} data-testid="location-music-clear" onClick={() => { setMusic(''); setSaved(false); }}><X /></button>}
+      </span></label>
+      {badMusic && <small role="alert" id={inputId + '-music-error'}>{msg('Вставьте ссылку на видео YouTube.')}</small>}
+      <p className="location-music-hint" id={inputId + '-music-hint'}><Music2 />{text.musicHint}</p>
+      <button type="submit" className="primary wide" disabled={!valid || disabled} data-testid="location-save">
+        {map && live ? msg('Сохранить и показать игрокам') : location ? msg('Сохранить') : msg('Добавить в библиотеку')}
+      </button>
+      <small className="location-saved" role="status">{map ? notice : saved ? msg('Изменения сохранены') : !location ? msg('Новая локация откроется только у мастера.')
+        : dirty && location.id !== activeId ? msg('Сохраните изменения перед показом игрокам.') : '\u00a0'}</small>
+      {location && location.id !== activeId && <div className="location-delete">
+        {confirm ? <div className="location-confirm" data-testid="location-delete-confirm">
+          <p>{msg('Удалить «')}{location.name}{msg('»? Восстановить локацию после удаления не получится.')}</p>
+          <div><button type="button" disabled={disabled} onClick={() => setConfirm(false)}>{msg('Отмена')}</button>
+            <button type="button" className="danger" disabled={disabled} data-testid="location-delete-submit"
+              onClick={() => send({ type: 'deleteScene', id: location.id }, deleted)}><Trash2 />{msg('Удалить')}</button></div>
+        </div> : <button type="button" className="plain danger" disabled={disabled} data-testid="location-delete"
+          onClick={() => setConfirm(true)}><Trash2 />{msg('Удалить локацию')}</button>}
+      </div>}
+    </form>
+  </>;
 }

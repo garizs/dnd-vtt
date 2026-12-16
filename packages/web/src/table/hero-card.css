@@ -1,0 +1,7 @@
+.gm-hero-card { margin-block: 6px 10px; }
+.gm-hero-card dl, .gm-hero-card dl div { display: flex; flex-wrap: wrap; }
+.gm-hero-card dl { margin: 0; gap: 3px 13px; font-size: 13px; }
+.gm-hero-card dl div { gap: 0 5px; }
+.gm-hero-card dt { color: var(--muted); }
+.gm-hero-card dd { margin: 0; font-weight: 650; }
+.gm-hero-card p { color: var(--gold); font-size: 14px; margin-bottom: 6px; }

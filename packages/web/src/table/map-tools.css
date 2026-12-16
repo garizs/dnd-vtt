@@ -12,6 +12,9 @@
   .map-tools [data-testid=map-reset] { min-width: 42px; }
   .location-control:has(~ .map-tools button) { flex: 1 1 285px; }
   .location-control:has(~ .map-tools button) ~ .spacer { flex: 0; }
+  .location-control.is-preparing .location-current h2 { font-size: 17px; }
+  .location-control.is-preparing ~ .map-tools:has(button) .upload { min-width: 42px; }
+  .location-control.is-preparing ~ .map-tools:has(button) .upload span { display: none; }
 }
 @container (max-width: 910px) {
   .map-tools:has(button) .upload { min-width: 42px; }

@@ -45,6 +45,16 @@ type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
 const secret = () => randomBytes(24).toString('hex');
 const send = (socket: WebSocket, msg: Response) => socket.send(JSON.stringify(msg));
 
+// Only after GM approval and a full sameBuild check. The first enriched v1
+// snapshot supplies missing references without changing the binding's receipt,
+// scene figure, live counters or allocation of actions.
+function completeLegacyCard(saved: HeroProfile, incoming: HeroProfile) {
+  if (saved.passivePerception !== undefined || incoming.passivePerception === undefined) return;
+  saved.passivePerception = incoming.passivePerception;
+  if (incoming.size !== undefined) saved.size ??= incoming.size;
+  if (incoming.darkvision !== undefined) saved.darkvision ??= incoming.darkvision;
+}
+
 function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string | undefined, preview = false): View {
   // During preparation even a reconnecting device must receive no scene or new artwork.
   if (!preview && campaign.curtain && seat.role !== 'gm') {
@@ -159,6 +169,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
     next.tokens.push({
       id, kind: 'hero', movement: profile ? profileMovement(profile) : { speed: cmd.speed, spent: 0 },
       ...at, name: cmd.name, color: cmd.color,
+      ...(profile?.size === 'small' && { figure: { size: 'small', side: 'party', facing: 0 } }),
       portrait: image(cmd.portrait), health: profile?.hp,
       ...(cmd.profile?.inspiration && { inspiration: true }),
       slots: profile ? { revision: 0, levels: profile.slots.max.flatMap((max, i) =>
@@ -169,7 +180,10 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
   let displayKey = secret();
   registerMaps(app, () => maps, () => campaign, gmKey, () => displayKey, hash => String(read.get(hash)!.data));
   let code = String(randomInt(10000)).padStart(4, '0');
-  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string }>();
+  // Only the GM drags figures. Phones preview locally, then confirm a move.
+  // Keep the reservation on its owning connection, never in SQLite or public views.
+  type Drag = { scene: string; hero: string; until: number };
+  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag }>();
   const attempts = new Map<string, { since: number; count: number }>();
   const lobby = createLobby(send);
   const signals = createSignals(publish);
@@ -192,6 +206,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       for (const [socket, client] of clients) {
         if (client.seat.role === 'gm') {
           client.sent.clear();
+          delete client.drag;
           continue;
         }
         clients.delete(socket);
@@ -262,6 +277,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         view.playUrl = base + '/play';
         const owned = new Set(Object.values(campaign.owners));
         view.gmHeroes = scene.tokens.filter(t => t.kind === 'hero' && !owned.has(t.id)).map(t => t.id);
+        for (const token of scene.tokens) {
+          const profile = token.kind === 'hero' && campaign.sheets?.[token.id]?.profile;
+          if (!profile) continue;
+          // Never attach the binding to the token, its public preview or the TV.
+          const { level, ac, initiative, size, passivePerception, darkvision } = profile;
+          view.heroCards ??= {};
+          view.heroCards[token.id] = { level, ac, initiative, size, passivePerception, darkvision };
+        }
         view.displays = seats.filter(s => s.role === 'display').length;
         view.online = [...new Set(seats.flatMap(s => s.role === 'play' && scene.tokens.some(t => t.id === s.id) ? [s.id] : []))];
       }
@@ -319,6 +342,18 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       return send(socket, { type: 'ack', pin });
     }
     const scene = currentScene(campaign, seat?.role === 'gm');
+    if (cmd.type === 'drag') {
+      const owner = clients.get(socket);
+      if (owner?.seat.role !== 'gm') return reject('access');
+      // Like a cancelled gesture, a late pointer event in a former scene is a no-op.
+      if (cmd.id === null) {
+        if (owner.drag?.scene === cmd.context) delete owner.drag;
+      } else if (cmd.context === scene.id && scene.id === campaign.activeId
+          && scene.tokens.some(t => t.id === cmd.id && t.kind === 'hero')) {
+        owner.drag = { scene: scene.id, hero: cmd.id, until: performance.now() + 5000 };
+      }
+      return send(socket, { type: 'ack', drag: true });
+    }
     if (cmd.context && cmd.context !== scene.id) return reject('sceneChanged');
     const board = scene.grid ?? defaultGrid;
     const { cols, rows } = board;
@@ -498,6 +533,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
         const target = cmd.type === 'updateScene' ? draft.scenes.find(s => s.id === cmd.id) : undefined;
         if (cmd.type === 'updateScene' && !target) return reject('sceneChanged');
         if (draft.scenes.some(s => s !== target && s.name.toLowerCase() === cmd.name.toLowerCase())) return reject('duplicateScene');
+        const calibration = cmd.calibration;
+        if (calibration) {
+          if (target && (target.id !== scene.id || cmd.context !== target.id)) return reject('sceneChanged');
+          if (calibration.revision !== (target?.mapRevision ?? 0)) return reject('stale');
+          if (!validGrid(maps, calibration.asset, calibration.grid)) return reject('invalid');
+        }
         if (target) {
           target.name = cmd.name;
           target.music = cmd.music;
@@ -507,7 +548,14 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           }
         } else {
           id = randomUUID();
-            if (!createScene(draft, { id, name: cmd.name, music: cmd.music }, image(cmd.map))) return reject('fit');
+          const info = { id, name: cmd.name, music: cmd.music };
+          if (!createScene(draft, info, image(cmd.map), calibration?.grid)) return reject('fit');
+        }
+        if (calibration) {
+          // The new scene is selected in the draft only. A failed calibration
+          // must not commit the name, soundtrack, party positions or selection.
+          const reason = replaceMap(currentScene(draft, true), null, calibration.grid, calibration.asset, maps);
+          if (reason) return reject(reason);
         }
       } else if (cmd.type === 'selectScene' || cmd.type === 'showScene' || cmd.type === 'deleteScene') {
         if (!draft.scenes.some(s => s.id === cmd.id)) return reject('sceneChanged');
@@ -538,6 +586,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           const binding = draft.sheets?.[hero];
           if (!join.profile || !binding || binding.profile.characterId !== join.profile.characterId
               || !sameBuild(binding.profile, join.profile)) return reject('differentBuild');
+          completeLegacyCard(binding.profile, join.profile);
           for (const [k, owner] of Object.entries(draft.owners)) if (owner === hero) delete draft.owners[k];
         } else if (join.profile || draft.sheets?.[hero] || Object.values(draft.owners).includes(hero)
             || !next.tokens.some(t => t.id === hero && t.kind === 'hero')) return reject('stale');
@@ -567,6 +616,7 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
           if (!existing || !sameBuild(existing.profile, profile)) return reject('differentBuild');
           if (Object.entries(draft.sheets!).some(([id, s]) => id !== cmd.id &&
               s.profile.characterId === profile.characterId)) return reject('duplicateHero');
+          completeLegacyCard(existing.profile, profile);
           existing.profile.characterId = profile.characterId;
           existing.revision++;
         }
@@ -831,6 +881,12 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
             }
             break;
           case 'move': {
+            if (seat.role === 'play') {
+              const now = performance.now();
+              for (const [peer, { drag }] of clients) {
+                if (peer.readyState === 1 && drag && drag.scene === scene.id && drag.hero === token.id && now < drag.until) return reject('dragging');
+              }
+            }
             const reason = moveToken(next, token, cmd, seat.role === 'gm', draft.opportunities !== false, draft, moved);
             if (reason) return reject(reason);
             break;
@@ -919,6 +975,13 @@ export function registerTable(app: FastifyInstance, file: string, origin: string
       // Staging a scene, including behind the curtain, must not change what the group hears.
       if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
       save.run(cmd.type, JSON.stringify(draft));
+      if (campaign.selectedId !== draft.selectedId || campaign.activeId !== draft.activeId
+          || draft.curtain || draft.presentation) {
+        for (const client of clients.values()) delete client.drag;
+      } else if (cmd.type === 'move' && seat.role === 'gm') {
+        const owner = clients.get(socket);
+        if (owner?.drag?.hero === cmd.id) delete owner.drag;
+      }
       undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
       campaign = draft;
     }

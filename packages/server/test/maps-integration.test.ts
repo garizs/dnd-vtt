@@ -334,3 +334,61 @@ it('revokes cached tile access on phone transfer without interrupting another pl
     expect((await readTile(app, token, url)).equals(before)).toBe(true);
   }
 });
+
+it('creates a private calibrated UVTT scene in one step and guards subsequent edits', async () => {
+  const session = await table();
+  const { gm, viewers, app } = session;
+  const active = gm.view.locationId!;
+  const { id: asset } = await upload(session, uvtt, true);
+  const calibration = { asset, grid, revision: 0 };
+  const create = { type: 'createScene' as const, name: 'Затопленный зал', music: null, calibration };
+  const counts = viewers.map(v => v.client.traffic.length);
+  const before = gm.view.locations;
+  expect(await gm.send({ ...create, calibration: { ...calibration, revision: 1 } })).toMatchObject({ reason: 'stale' });
+  expect(await gm.send({ ...create, calibration: { ...calibration, asset: '0'.repeat(64) } })).toMatchObject({ reason: 'invalid' });
+  expect(await gm.send({ ...create, map: 'data:image/jpeg;base64,' + jpeg.toString('base64') })).toMatchObject({ reason: 'invalid' });
+  expect(gm.view.locations).toEqual(before);
+  const id = ack(await gm.send(create)).id!;
+  expect(gm.view).toMatchObject({ locationId: id, activeId: active, grid, mapRevision: 1, terrainSource: true });
+  expect(gm.view.terrain?.walls).toHaveLength(1);
+  for (const { key } of viewers) denied(await get(app, tile(gm.view.art!.id), key));
+
+  const other = await upload(session, png);
+  const edit = { type: 'updateScene' as const, context: id, id, name: 'Порт', music: null,
+    calibration: { ...calibration, asset: other.id, revision: 1 } };
+  expect(await gm.send({ ...edit, context: undefined })).toMatchObject({ reason: 'sceneChanged' });
+  expect(await gm.send({ ...edit, id: active })).toMatchObject({ reason: 'sceneChanged' });
+  expect(await gm.send({ ...edit, calibration })).toMatchObject({ reason: 'stale' });
+  expect(await gm.send({ ...edit, calibration: { ...edit.calibration, grid: { ...grid, cols: 1 } } }))
+    .toMatchObject({ reason: 'invalid' });
+  expect(gm.view).toMatchObject({ locationName: create.name, mapRevision: 1, terrainSource: true });
+  ack(await gm.send(edit));
+  expect(gm.view).toMatchObject({ locationName: edit.name, mapRevision: 2, activeId: active, terrainSource: false });
+  expect(viewers.map(v => v.client.traffic.length)).toEqual(counts);
+  ack(await gm.send({ type: 'showScene', id }));
+  for (const { client } of viewers) {
+    expect(client.view).toMatchObject({ locationId: id, grid });
+    expect(JSON.stringify(client.traffic)).not.toContain(asset);
+  }
+});
+
+it('places the whole party on the final grid and refuses a smaller scene without moving anyone', async () => {
+  const session = await table();
+  const { gm } = session;
+  const { id: asset } = await upload(session, png);
+  const before = gm.view;
+  const tiny = { ...grid, cols: 1, rows: 1, cellPx: height };
+  const create = { type: 'createScene' as const, name: 'Причал', music: null, calibration: { asset, grid: tiny, revision: 0 } };
+  expect(await gm.send(create)).toMatchObject({ reason: 'fit' });
+  expect(gm.view).toEqual(before);
+  const narrow = { ...grid, cols: 2, rows: 1, cellPx: width / 2 };
+  const id = ack(await gm.send({ ...create, calibration: { asset, grid: narrow, revision: 0 } })).id!;
+  expect(gm.view).toMatchObject({ locationId: id, grid: narrow });
+  expect(gm.view.tokens.map(t => t.x).sort()).toEqual([0, 1]);
+  expect(gm.view.tokens.every(t => t.y === 0)).toBe(true);
+  expect(await gm.send({ type: 'updateScene', name: 'Новая', music: null, id, context: id,
+    calibration: { ...create.calibration, revision: 1 } })).toMatchObject({ reason: 'fit' });
+  expect(gm.view).toMatchObject({ locationName: create.name, mapRevision: 1, grid: narrow });
+  ack(await gm.send({ type: 'selectScene', id: before.locationId! }));
+  expect(gm.view.tokens).toEqual(before.tokens);
+});
