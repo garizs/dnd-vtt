@@ -1,4 +1,4 @@
-// node tools/windows/soak.mjs [--exe path] [--seconds 10800] [--interval 15] [--quick]
+// node tools/windows/soak.mjs [--exe path] [--pwa dist] [--seconds 10800] [--interval 15] [--quick]
 // The timer starts with six live participants. To end early, create STOP next
 // to summary.json. An interrupted run is never reported as a successful soak.
 import { spawn } from 'node:child_process';
@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 
 const work = resolve(import.meta.dirname, '../../../work/windows');
 const { values } = parseArgs({ options: {
-  exe: { type: 'string' }, seconds: { type: 'string' }, interval: { type: 'string' }, quick: { type: 'boolean' },
+  pwa: { type: 'string' }, exe: { type: 'string' }, seconds: { type: 'string' }, interval: { type: 'string' }, quick: { type: 'boolean' },
 } });
 const exe = resolve(values.exe ?? join(work, 'DndVtt-win-x64.exe'));
 const seconds = Number(values.seconds ?? (values.quick ? 10 : 10800));
@@ -32,6 +32,7 @@ const names = ['Мира', 'Ивар', 'Нора', 'Гром'];
 const note = 'Личная заметка для проверки изоляции';
 const report = {
   run: basename(cwd), status: 'starting', phase: 'start', mode: 'Windows EXE / Chromium / loopback',
+  client: values.pwa ? '4 standalone HTTPS sheets' : 'embedded sheet and 3 quick seats',
   seconds, interval, elapsed: 0, unobservedMs: 0, maxGapMs: 0, sockets: 0, documents: 0,
   moves: [0, 0, 0, 0], rounds: 0, turns: 0, publicRolls: 0, privateRolls: 0,
   sent: 0, received: 0, audienceFrames: 0, synced: 0, errors: {}, sqlite: false,
@@ -113,6 +114,11 @@ async function screen(role, options) {
     return route.abort();
   });
   const page = await context.newPage();
+  return monitor(page, role);
+}
+
+async function monitor(page, role, site) {
+  const context = page.context();
   const state = { page, role, connected: false, loaded: false };
   screens.push(state);
   page.on('crash', () => problem('crash'));
@@ -120,8 +126,14 @@ async function screen(role, options) {
   page.on('pageerror', () => problem('pageError'));
   page.on('console', m => { if (m.type() === 'error') problem('console'); });
   page.on('response', r => { if (r.status() >= 400) problem('http'); });
-  page.on('requestfailed', () => { if (!closing) problem('network'); });
+  page.on('requestfailed', req => {
+    if (!closing && new URL(req.url()).origin !== site) problem('network');
+  });
   page.on('request', r => {
+    const url = new URL(r.url());
+    if (site && url.origin !== site && (url.origin !== desktop.origin || !url.pathname.startsWith('/api/table/'))) {
+      problem('externalRequest');
+    }
     if (!r.isNavigationRequest() || r.frame() !== page.mainFrame()) return;
     if (state.loaded) problem('reload');
     state.loaded = true;
@@ -156,7 +168,14 @@ async function screen(role, options) {
 
 async function joinPlayer(player, i, code) {
   const page = player.page;
-  if (!i) {
+  if (values.pwa) {
+    await page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
+    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-address').fill(desktop.origin);
+    await page.getByTestId('sheet-code').fill(code);
+    await page.getByTestId('sheet-join').tap();
+    await page.getByTestId('lobby-waiting').waitFor();
+  } else if (!i) {
     // Synthetic human wizard, PHB 2014 pp. 29, 112–114.
     const hero = {
       v: 1, id: 'wizard', name: names[i], created: true, raceId: 'human', notes: note,
@@ -179,6 +198,13 @@ async function joinPlayer(player, i, code) {
     await page.getByLabel('Скорость').fill('30');
     await page.getByText('Войти в игру').tap();
   }
+  if (values.pwa) {
+    const gm = screens.find(s => s.role === 'gm').page;
+    const row = gm.getByTestId('lobby-request').filter({ hasText: names[i] });
+    await row.getByTestId('lobby-accept').click();
+    await page.getByTestId('sheet-connected').waitFor();
+    check(player.view?.sheet?.characterId === player.character, 'sheetBinding');
+  }
   await page.getByRole('button', { name: 'Вся карта' }).tap();
   await page.getByTitle(names[i] + ' · C' + (5 + i)).waitFor();
   player.id = player.view.self;
@@ -195,6 +221,7 @@ async function sync(gm, name, round) {
   const id = gm.view.tokens.find(t => t.name === name).id;
   for (const s of screens) {
     const v = s.view;
+    if (s.character) check(v.sheet?.characterId === s.character, 'sheetBinding');
     check(v.turn === id && v.initiative.round === round && positions(v.tokens) === positions(gm.view.tokens)
       && v.initiative.order.join() === gm.view.initiative.order.join() && v.self === s.id, 'desync');
   }
@@ -229,10 +256,19 @@ async function roll(who, secret) {
   const dice = id => who.page.getByTestId('dice-' + id);
   const previous = who.view.rolls?.[0]?.id;
   const audience = report.audienceFrames;
-  await dice('open').click();
-  await dice(secret ? 'gm' : 'public').click();
-  await dice('formula').fill(secret ? '3d6+7' : '1d20+4');
-  await dice('submit').click();
+  const sheet = values.pwa && !secret;
+  if (sheet) {
+    const page = who.page;
+    await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+    await page.getByPlaceholder('2к6 + 3').fill('1к20+4');
+    await page.getByRole('button', { name: 'Бросить', exact: true }).tap();
+    await page.getByTestId('sheet-roll-public').tap();
+  } else {
+    await dice('open').click();
+    await dice(secret ? 'gm' : 'public').click();
+    await dice('formula').fill(secret ? '3d6+7' : '1d20+4');
+    await dice('submit').click();
+  }
   await until(() => who.view.rolls?.[0] && who.view.rolls[0].id !== previous);
   const result = who.view.rolls[0];
   check(result.visibility === (secret ? 'gm' : 'public'), 'visibility');
@@ -243,11 +279,65 @@ async function roll(who, secret) {
     await until(() => screens.every(s => s.view.rolls?.[0]?.id === result.id && s.view.rolls[0].total === result.total));
     report.publicRolls++;
   }
+  if (sheet) {
+    check(Number(await who.page.locator('.roll .total:not(.counting)').innerText()) === result.total, 'roll');
+    await who.page.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+    await who.page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
+    return;
+  }
   await who.page.keyboard.press('Escape');
   await dice('history').waitFor({ state: 'detached' });
 }
 
-async function play() {
+// Keep the four independent profiles alive until the last turn. Each one
+// starts in the real editor, then boots from its own service worker after
+// the corresponding HTTPS server has stopped. No JSON import or shared hero.
+async function offlineParty(players = []) {
+  if (players.length === names.length) {
+    check(new Set(players.map(p => p.character)).size === names.length, 'heroIds');
+    try { return await play(players); }
+    finally { clearInterval(heartbeat); closing = true; }
+  }
+  const { withOfflinePwa } = await import('../../spikes/server/pwa-fixture.ts');
+  const name = names[players.length];
+  report.phase = 'new-hero-' + players.length;
+  return withOfflinePwa(resolve(values.pwa), async ({ warm, cold, origin }) => {
+    await warm.getByRole('button', { name: /Новый персонаж/ }).tap();
+    await warm.getByRole('button', { name: /открыть обычный редактор/ }).tap();
+    await warm.locator('label:has-text("Имя персонажа") + input').fill(name);
+    await warm.getByRole('button', { name: 'Готово', exact: true }).first().tap();
+    await warm.locator('.topbar').getByText(name, { exact: true }).waitFor();
+    await warm.locator('.bottomnav').getByText('Лор', { exact: true }).tap();
+    await warm.getByRole('button', { name: 'Заполнить', exact: true }).tap();
+    await warm.getByPlaceholder('Откуда он и почему отправился в путь?').fill(note);
+    await warm.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+    await warm.getByText(note, { exact: true }).waitFor();
+    const id = await warm.evaluate('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state.currentId');
+    check(id, 'createHero');
+    let player;
+    const page = await cold('granted', async p => { player = await monitor(p, 'player', origin); });
+    await page.locator('.topbar').getByText(name, { exact: true }).waitFor();
+    player.character = id;
+    const last = await offlineParty([...players, player]);
+    if (!stopping()) {
+      // Post-run only. Start a new browser over the same offline profile and
+      // verify the exact hero that was edited on the GM's PC before combat.
+      report.phase = 'saved-hero-' + players.length;
+      await page.getByTestId('sheet-disconnect').tap();
+      await page.getByRole('button', { name: 'Сохранить и выйти' }).tap();
+      await page.getByTestId('sheet-connected').waitFor({ state: 'detached' });
+      const offline = await cold('granted');
+      await offline.locator('.topbar').getByText(name, { exact: true }).waitFor();
+      const state = await offline.evaluate('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state');
+      check(state.currentId === id && Object.keys(state.chars).length === 1 &&
+        state.chars[id].hp.current === player.expected && state.chars[id].story.history === note, 'savedHero');
+      report.savedHeroes = (report.savedHeroes ?? 0) + 1;
+    }
+    return last;
+  }, cwd);
+}
+
+async function play(offline = []) {
   report.phase = 'gm';
   const gm = await screen('gm', { viewport: { width: 1366, height: 768 } });
   await gm.page.goto(desktop.launch);
@@ -257,16 +347,35 @@ async function play() {
   report.phase = 'tv';
   const tv = await screen('tv', { viewport: { width: 1920, height: 1080 } });
   await tv.page.goto(desktop.origin + link);
-  const code = await tv.page.locator('.invitation strong').innerText();
+  const invite = tv.page.locator('.invitation strong');
+  let code = await invite.innerText();
+  if (values.pwa) {
+    await gm.page.getByRole('button', { name: /^Пригласить/ }).click();
+    await gm.page.getByTestId('lobby-start').click();
+    code = await invite.filter({ hasNotText: code }).innerText();
+  }
   const players = [];
   for (let i = 0; i < names.length; i++) {
     report.phase = 'join-' + i;
-    const player = await screen('player', { ...devices['Pixel 7'], viewport: { width: 360, height: 800 } });
+    const player = offline[i] ?? await screen('player', { ...devices['Pixel 7'], viewport: { width: 360, height: 800 } });
     await joinPlayer(player, i, code);
     players.push(player);
   }
+  if (values.pwa) await gm.page.keyboard.press('Escape');
   await gm.page.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.page.locator('.invitation').waitFor({ state: 'detached' });
+  for (const [i, player] of offline.entries()) {
+    report.phase = 'initial-damage-' + i;
+    const hp = player.view.tokens.find(t => t.id === player.id).health;
+    check(hp.current > 1 && !hp.temp, 'heroHP');
+    player.expected = hp.current - 1;
+    const button = gm.page.locator('.list .row').filter({ hasText: names[i] }).getByTestId('health-button');
+    await button.click();
+    await gm.page.getByTestId('health-amount').fill('1');
+    await gm.page.getByTestId('health-apply').click();
+    await button.filter({ hasText: player.expected + '/' }).waitFor();
+    await until(() => player.view.tokens.find(t => t.id === player.id).health.current === player.expected);
+  }
   await gm.page.locator('.person').getByText(names[0], { exact: true }).click();
   await gm.page.getByText('Передать ход', { exact: true }).click();
   await sync(gm, names[0], 1);
@@ -345,7 +454,7 @@ try {
     args: ['--disable-background-networking', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   browser.on('disconnected', () => { if (!closing) problem('browserClosed'); });
   report.chromium = browser.version();
-  last = await play();
+  last = values.pwa ? await offlineParty() : await play();
   report.status = stopping() ? 'stopped' : 'passed';
   report.phase = 'shutdown';
 } catch (error) {
