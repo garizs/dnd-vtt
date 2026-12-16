@@ -73,6 +73,10 @@ await rehearseTable('reveal-e2e', async ({
   await capture(gm, 'gm-texts-1366');
   await field('save').click();
   await field('save').waitFor({ state: 'hidden' });
+  // The editor closes on ACK. The saved description arrives in the following
+  // private view, which may be dispatched on a later browser task.
+  const token = (page: typeof gm) => page.locator('.board [data-id="' + id + '"]');
+  await token(gm).locator('.token-summary').filter({ hasText: texts.conditions }).waitFor({ state: 'attached' });
   assert.deepEqual(master.latest().tokens.find(t => t.id === id)?.dossier, texts);
   await gm.getByTestId('speed-open').click();
   await gm.getByTestId('condition-restrained').check();
@@ -81,7 +85,6 @@ await rehearseTable('reveal-e2e', async ({
   await gm.getByTestId('speed-save').click();
   await gm.getByTestId('speed-save').waitFor({ state: 'detached' });
   const conditions = 'Опутан · Истощение · Испуг · ' + texts.conditions;
-  const token = (page: typeof gm) => page.locator('.board [data-id="' + id + '"]');
   await token(gm).locator('.token-summary').filter({ hasText: conditions }).waitFor({ state: 'attached' });
   await token(gm).locator('.token-locked').waitFor();
   await token(gm).locator('.token-health[data-mode=exact]').waitFor();

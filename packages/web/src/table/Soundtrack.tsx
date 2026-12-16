@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Music2, Play, RotateCcw, Square } from 'lucide-react';
 import { embedUrl, watchUrl, type YouTubeTrack } from '@vtt/shared/table/youtube.ts';
@@ -29,7 +30,7 @@ function Video({ src }: { src: string }) {
     };
   }, [start]);
   return <div className="music-frame" ref={host}>
-    {start ? <iframe title="YouTube · музыка локации" src={src} allow="autoplay; encrypted-media; picture-in-picture"
+    {start ? <iframe title={msg("YouTube · музыка локации")} src={src} allow="autoplay; encrypted-media; picture-in-picture"
       referrerPolicy="strict-origin-when-cross-origin" /> : <Music2 />}
   </div>;
 }
@@ -37,17 +38,17 @@ function Video({ src }: { src: string }) {
 export function Soundtrack({ music }: { music: YouTubeTrack }) {
   const [off, setOff] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  if (off) return <button className="music-resume" onClick={() => setOff(false)}><Play />Включить музыку</button>;
+  if (off) return <button className="music-resume" onClick={() => setOff(false)}><Play />{msg('Включить музыку')}</button>;
   return <aside className="soundtrack" data-testid="soundtrack">
     <header>
-      <Music2 /><strong>Музыка локации</strong><span className="spacer" />
-      <button className="icon" title="Запустить заново" onClick={() => setAttempt(n => n + 1)}><RotateCcw /></button>
-      <button className="icon" title="Остановить музыку" onClick={() => setOff(true)}><Square /></button>
+      <Music2 /><strong>{msg('Музыка локации')}</strong><span className="spacer" />
+      <button className="icon" title={msg("Запустить заново")} onClick={() => setAttempt(n => n + 1)}><RotateCcw /></button>
+      <button className="icon" title={msg("Остановить музыку")} onClick={() => setOff(true)}><Square /></button>
     </header>
     <Video key={attempt} src={embedUrl(music)} />
-    <p>Если звука нет, нажмите ▶ в плеере.</p>
+    <p>{msg('Если звука нет, нажмите ▶ в плеере.')}</p>
     <a href={watchUrl(music)} target="_blank" rel="noopener noreferrer" onClick={() => setOff(true)}>
-      Открыть на YouTube <ExternalLink />
+      {msg('Открыть на YouTube ')}<ExternalLink />
     </a>
   </aside>;
 }

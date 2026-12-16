@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Camera, Check, Minus, Plus } from 'lucide-react';
 import { colors, coord, defaultReach, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '@vtt/shared/table/protocol.ts';
@@ -51,7 +52,7 @@ export function MapEditor({ img, send, close, preparing }: { img: HTMLImageEleme
     <canvas className="mapPreview" ref={canvas} width="1920" height="1080" />
     <p>{preparing ? ru.draftMap : ru.mapHint}</p>
     <button className="primary wide" onClick={() => send({ type: 'map', image: canvas.current!.toDataURL('image/jpeg', .84) }, close)}>
-      {preparing ? 'Сохранить карту' : ru.useMap}
+      {preparing ? msg('Сохранить карту') : ru.useMap}
     </button>
   </Modal>;
 }
@@ -228,9 +229,9 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
         style={{ color: c }} onClick={() => setColor(c)}><span>{c === color && <Check />}</span></button>)}
     </div></div>
     {mob && <>
-      <details open={!at}><summary>{at ? ru.details : 'КД и заметка'}</summary>
+      <details open={!at}><summary>{at ? ru.details : msg('КД и заметка')}</summary>
       <div className={at ? 'pair mob-stats' : ''}>
-        {at && <div className="initial-health"><label htmlFor={hpId}>Максимум HP</label><span className="counter">
+        {at && <div className="initial-health"><label htmlFor={hpId}>{msg('Максимум HP')}</label><span className="counter">
           <button type="button" aria-label={'− ' + ru.hp} onClick={() => setHP(Number(hp) > 1 ? String(Number(hp)-1) : '')}><Minus /></button>
           <input id={hpId} type="number" min="1" max={healthLimit} value={hp} placeholder="—" onChange={e => setHP(e.target.value)} />
           <button type="button" aria-label={'+ ' + ru.hp} onClick={() => setHP(String(Math.min(healthLimit, Number(hp)+1)))}><Plus /></button>
@@ -246,7 +247,7 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
       {at && (start ? <small>{ru.firstTurn}</small> :
         <label className="check"><input type="checkbox" name="secret" defaultChecked />{ru.ambush}</label>)}
       {at && <label className="check"><input type="checkbox" name="unidentified" />
-        До опознания показывать «???» без портрета и свойств</label>}
+        {msg('До опознания показывать «???» без портрета и свойств')}</label>}
     </>}
     <button className="primary wide" disabled={!name.trim() || disabled || loading || invalid}>
       {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}
@@ -255,7 +256,7 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
 }
 
 function ReachField({ value, change }: { value: string; change: (value: string) => void }) {
-  return <label>Досягаемость, фт
+  return <label>{msg('Досягаемость, фт')}
     <input name="reach" type="number" inputMode="numeric" min={0} max={999} required
       value={value} onChange={event => change(event.target.value)} />
   </label>;

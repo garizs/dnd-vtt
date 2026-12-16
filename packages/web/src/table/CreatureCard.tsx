@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, LockKeyhole } from 'lucide-react';
 import { sizeNames, type Creature, type MonsterDetails } from '@vtt/shared/table/bestiary.ts';
@@ -10,7 +11,7 @@ import './creature-card.css';
 
 type Props = { token: Token; view: View; send: Send; disabled: boolean };
 const signed = (n: number) => n < 0 ? String(n) : '+' + n;
-const speedNames = { fly: 'Полёт', climb: 'Лазанье', swim: 'Плавание', burrow: 'Копание' };
+const speedNames = { fly: msg('Полёт'), climb: msg('Лазанье'), swim: msg('Плавание'), burrow: msg('Копание') };
 
 function Original({ id }: { id: string }) {
   const [entry, setEntry] = useState<MonsterDetails>();
@@ -21,16 +22,15 @@ function Original({ id }: { id: string }) {
     catalog.get(id).then(value => { if (live) setEntry(value); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [id, failed]);
-  if (failed) return <div role="alert">Не удалось открыть оригинал из SRD.
-    <button type="button" onClick={() => setFailed(false)}>Повторить</button>
+  if (failed) return <div role="alert">{msg('Не удалось открыть оригинал из SRD.')}
+    <button type="button" onClick={() => setFailed(false)}>{msg('Повторить')}</button>
   </div>;
-  if (!entry) return <small role="status">Открываем оригинал…</small>;
+  if (!entry) return <small role="status">{msg('Открываем оригинал…')}</small>;
   const { summary, text } = entry;
   return <section>
-    <h3>Оригинал · {summary.english}</h3>
-    <small>SRD 5.1 (2014), с. {summary.page} · ПО {summary.cr} · CC BY 4.0</small>
-    <p>Здесь приведены исходные значения. Для атаки на карте действуют правки вашей копии.
-      Кнопка урона учитывает первую формулу. Проверьте дополнительные эффекты в описании.</p>
+    <h3>{msg('Оригинал · ')}{summary.english}</h3>
+    <small>{msg('SRD 5.1 (2014), с. ')}{summary.page}{msg(' · ПО ')}{summary.cr} · CC BY 4.0</small>
+    <p>{msg('Здесь приведены исходные значения. Для атаки на карте действуют правки вашей копии. Кнопка урона учитывает первую формулу. Проверьте дополнительные эффекты в описании.')}</p>
     <div className="creature-source" data-testid="creature-source" lang="en" tabIndex={0}>{text}</div>
   </section>;
 }
@@ -40,13 +40,13 @@ function Facts({ token, creature }: { token: Token; creature: Creature }) {
   return <div className="creature-facts">
     <strong>{sizeNames[size]}{type && ' · ' + type}</strong>
     <dl>
-      <div><dt>КД</dt><dd>{token.stats?.ac ?? '—'}</dd></div>
-      <div><dt>Инициатива</dt><dd>{signed(initiative)}</dd></div>
-      <div><dt>Досягаемость</dt><dd>{token.reach ?? defaultReach} фт</dd></div>
-      <div><dt>Тёмное зрение</dt><dd>{darkvision ? darkvision + ' фт' : '—'}</dd></div>
-      <div><dt>Ходьба</dt><dd>{token.movement?.speed ?? 0} фт</dd></div>
+      <div><dt>{msg('КД')}</dt><dd>{token.stats?.ac ?? '—'}</dd></div>
+      <div><dt>{msg('Инициатива')}</dt><dd>{signed(initiative)}</dd></div>
+      <div><dt>{msg('Досягаемость')}</dt><dd>{token.reach ?? defaultReach}{msg(' фт')}</dd></div>
+      <div><dt>{msg('Тёмное зрение')}</dt><dd>{darkvision ? darkvision + msg(' фт') : '—'}</dd></div>
+      <div><dt>{msg('Ходьба')}</dt><dd>{token.movement?.speed ?? 0}{msg(' фт')}</dd></div>
       {(Object.keys(speedNames) as (keyof typeof speedNames)[]).map(k => speeds[k] != null &&
-        <div key={k}><dt>{speedNames[k]}</dt><dd>{speeds[k]} фт</dd></div>)}
+        <div key={k}><dt>{speedNames[k]}</dt><dd>{speeds[k]}{msg(' фт')}</dd></div>)}
     </dl>
     {srd && <Original key={srd} id={srd} />}
   </div>;
@@ -67,35 +67,35 @@ function Card({ creature, token, view, send, disabled }: Props & { creature: Cre
   return <div className="creature-card" data-testid="creature-card">
     <div className="creature-heading">
       <button type="button" className="plain" ref={trigger} data-testid="creature-open" aria-haspopup="dialog"
-        onClick={() => setOpen(true)}><BookOpen />Карточка</button>
+        onClick={() => setOpen(true)}><BookOpen />{msg('Карточка')}</button>
       <div role="status" aria-atomic="true">
         {result?.kind === 'digital' && last ? <div className="creature-result" data-testid="creature-result"
           title={last.label + ' · ' + result.formula + ' = ' + result.total}>
           <span>{last.label}</span>
           {result.natural != null && <small>d20 · {result.natural}</small>}
           <strong data-testid="creature-total">{result.total}</strong>
-        </div> : <span>{sizeNames[creature.size]} · Иниц. {signed(creature.initiative)}</span>}
+        </div> : <span>{sizeNames[creature.size]}{msg(' · Иниц. ')}{signed(creature.initiative)}</span>}
       </div>
     </div>
     {creature.attacks.length > 0 && <div className="creature-rolls">
       <div className="creature-columns">
-        <span><LockKeyhole />Только ГМ</span>
-        <span>Атака</span>
-        <span>Урон</span>
+        <span><LockKeyhole />{msg('Только ГМ')}</span>
+        <span>{msg('Атака')}</span>
+        <span>{msg('Урон')}</span>
       </div>
       {creature.attacks.map(({ name, hit, reach, damage }, i) => {
         // PHB 2014, pp. 194–196. The GM adjudicates the hit and rolls damage separately.
         const attack = '1d20' + signed(hit);
-        const range = reach != null ? ' · ' + reach + ' фт' : '';
+        const range = reach != null ? ' · ' + reach + msg(' фт') : '';
         return <div className="creature-columns" key={i}>
           <span title={name + range}>{name}{range}</span>
           <button type="button" disabled={locked} data-testid={'creature-hit-' + i}
-            aria-label={name + ' · Бросить атаку ' + attack} title={name + ' · Атака ' + attack}
-            onClick={() => roll('Атака · ' + name, attack)}>d20{signed(hit)}</button>
+            aria-label={name + msg(' · Бросить атаку ') + attack} title={name + msg(' · Атака ') + attack}
+            onClick={() => roll(msg('Атака · ') + name, attack)}>d20{signed(hit)}</button>
           {parseFormula(damage) ? <button type="button" disabled={locked} data-testid={'creature-damage-' + i}
-            aria-label={name + ' · Бросить урон ' + damage} title={name + ' · Урон ' + damage}
-            onClick={() => roll('Урон · ' + name, damage)}>{damage}</button>
-            : <span title={damage ? 'Фиксированный урон' : 'Без броска урона'}>{damage || '—'}</span>}
+            aria-label={name + msg(' · Бросить урон ') + damage} title={name + msg(' · Урон ') + damage}
+            onClick={() => roll(msg('Урон · ') + name, damage)}>{damage}</button>
+            : <span title={damage ? msg('Фиксированный урон') : msg('Без броска урона')}>{damage || '—'}</span>}
         </div>;
       })}
     </div>}

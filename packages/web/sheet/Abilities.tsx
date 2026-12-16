@@ -1,3 +1,4 @@
+import { msg } from '../src/table/i18n.ts';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { installTableActs, type TableActResult } from '@sheet/table/bridge';
 import { useStore } from '@sheet/state/store';
@@ -22,8 +23,8 @@ export function Abilities() {
   useLayoutEffect(() => installTableActs((request, resolve) => {
     const { view, error, disabled, send } = latest.current;
     const me = view?.tokens.find(t => t.id === view.self);
-    if (disabled || pending.current || !view?.sheet || !me?.slots) throw Error(error || 'Дождитесь ответа стола.');
-    if (view.pendingMove?.id === me.id) throw Error('Сначала завершите перемещение.');
+    if (disabled || pending.current || !view?.sheet || !me?.slots) throw Error(error || msg('Дождитесь ответа стола.'));
+    if (view.pendingMove?.id === me.id) throw Error(msg('Сначала завершите перемещение.'));
     const operation = operationId();
     pending.current = { operation, resolve, location: view.locationId, pool: view.sheet.turnActs?.pool?.left ?? 0 };
     send({
@@ -38,7 +39,7 @@ export function Abilities() {
     if (!p) return;
     if (!ready || !view?.sheet || p.location !== view.locationId || (error && !busy)) {
       pending.current = undefined;
-      useStore.getState().notify({ text: error || 'Стол изменился. Проверьте расход ресурсов перед повтором.' });
+      useStore.getState().notify({ text: error || msg('Стол изменился. Проверьте расход ресурсов перед повтором.') });
     } else if (p.operation === view.sheet.operation && !busy) {
       pending.current = undefined;
       const state = view.sheet.turnActs;

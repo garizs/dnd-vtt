@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookMarked, BookmarkPlus, Check, History, Search, Trash2 } from 'lucide-react';
@@ -9,8 +10,8 @@ import { Modal } from './Modal.tsx';
 import './library.css';
 
 const library = libraryClient(libraryFetch);
-const sections = { mob: 'Существа', portrait: 'Портреты', handout: 'Раздатки' };
-const labels = { mob: 'Существо', portrait: 'Портрет', handout: 'Раздатка' };
+const sections = { mob: msg('Существа'), portrait: msg('Портреты'), handout: msg('Раздатки') };
+const labels = { mob: msg('Существо'), portrait: msg('Портрет'), handout: msg('Раздатка') };
 export type LibraryOrigin = Pick<LibrarySummary, 'id' | 'name' | 'updatedAt' | 'usedAt'>;
 type Props = {
   kind: LibraryKind;
@@ -23,7 +24,7 @@ type Props = {
 };
 
 function message(error: unknown) {
-  return error instanceof Error && !(error instanceof TypeError) ? error.message : 'Проверьте связь со столом и попробуйте ещё раз.';
+  return error instanceof Error && !(error instanceof TypeError) ? error.message : msg('Проверьте связь со столом и попробуйте ещё раз.');
 }
 
 // Keep private titles and notes out of the outer form and its submit event.
@@ -44,11 +45,11 @@ export function Library({ kind, editing, disabled, drafts, choose, origin, updat
   return <div className="library-tools">
     <button type="button" data-testid="library-open" aria-haspopup="dialog" disabled={disabled}
       onClick={event => { trigger.current = event.currentTarget; setOpen('browse'); }}>
-      <BookMarked />Из библиотеки
+      <BookMarked />{msg('Из библиотеки')}
     </button>
     <button type="button" data-testid="library-save" aria-haspopup="dialog" disabled={disabled || !drafts}
       onClick={event => { trigger.current = event.currentTarget; setSaved(false); setOpen(drafts?.()); }}>
-      {saved ? <Check /> : <BookmarkPlus />}<span role="status">{saved ? 'Сохранено' : 'В библиотеку'}</span>
+      {saved ? <Check /> : <BookmarkPlus />}<span role="status">{saved ? msg('Сохранено') : msg('В библиотеку')}</span>
     </button>
     {open && createPortal(open === 'browse'
       ? <Picker {...{ kind, editing, disabled, choose, close }} />
@@ -67,7 +68,7 @@ function Preview({ entry }: { entry: LibraryInput | LibrarySummary }) {
     <div className="library-info">
       <strong>{entry.name || labels[entry.kind]}</strong>
       {entry.kind === 'mob' && <small>
-        HP {entry.hp ?? '—'} · КД {entry.ac ?? '—'} · Скорость {entry.speed} фт · Досягаемость {entry.reach} фт
+        HP {entry.hp ?? '—'}{msg(' · КД ')}{entry.ac ?? '—'}{msg(' · Скорость ')}{entry.speed}{msg(' фт · Досягаемость ')}{entry.reach}{msg(' фт')}
       </small>}
       {'preview' in entry && entry.note && <small title={entry.note}>{entry.note}</small>}
     </div>
@@ -96,7 +97,7 @@ function Save({ drafts, disabled, close, saved, origin, updated }: Pick<Props, '
     } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
-  return <Modal title="Сохранить в библиотеку" close={() => { if (!busy) close(); }}>
+  return <Modal title={msg("Сохранить в библиотеку")} close={() => { if (!busy) close(); }}>
     <form className="library-panel" data-testid="library-form" onSubmit={event => {
       event.stopPropagation();
       event.preventDefault();
@@ -107,22 +108,22 @@ function Save({ drafts, disabled, close, saved, origin, updated }: Pick<Props, '
           onClick={() => { setDraft(item); setError(''); }}>{labels[item.kind]}</button>)}
       </div>}
       <div className="library-row"><Preview entry={draft} /></div>
-      <label>Название в библиотеке
+      <label>{msg('Название в библиотеке')}
         <input required maxLength={draft.kind === 'handout' ? 80 : 32} autoComplete="off" disabled={busy}
           value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} />
       </label>
-      <label>Заметка мастера
+      <label>{msg('Заметка мастера')}
         <textarea maxLength={400} rows={3} disabled={busy} value={draft.note}
           onChange={event => setDraft({ ...draft, note: event.target.value })} />
       </label>
-      <small>Запись будет доступна только мастеру во всех кампаниях. Текущая сцена не изменится.</small>
+      <small>{msg('Запись будет доступна только мастеру во всех кампаниях. Текущая сцена не изменится.')}</small>
       {error && <small role="alert">{error}</small>}
       <button className="primary" type="submit" data-testid="library-create" disabled={disabled || busy || !draft.name.trim()}>
-        <BookmarkPlus />{busy ? 'Сохраняем…' : 'Добавить в библиотеку'}
+        <BookmarkPlus />{busy ? msg('Сохраняем…') : msg('Добавить в библиотеку')}
       </button>
       {origin && draft.kind === 'mob' && <button type="button" data-testid="library-update"
         disabled={disabled || busy || !draft.name.trim()} onClick={() => void save(true)}>
-        Обновить шаблон «{origin.name}»
+        {msg('Обновить шаблон «')}{origin.name}»
       </button>}
     </form>
   </Modal>;
@@ -167,21 +168,21 @@ function Picker({ kind, editing, disabled, choose, close }: Props & { close: () 
     } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
-  const action = kind === 'handout' ? 'В предпросмотр' : section === 'mob' ? 'Заполнить' : 'Взять портрет';
+  const action = kind === 'handout' ? msg('В предпросмотр') : section === 'mob' ? msg('Заполнить') : msg('Взять портрет');
   const cancel = () => {
     if (busy) return;
     if (confirm) { setConfirm(undefined); setError(''); }
     else close();
   };
-  return <Modal title={confirm ? 'Удалить из библиотеки?' : 'Личная библиотека'} close={cancel}>
+  return <Modal title={confirm ? msg('Удалить из библиотеки?') : msg('Личная библиотека')} close={cancel}>
     <div className="library-panel" data-testid="library-picker">
       {confirm ? <>
         <div className="library-row"><Preview entry={confirm} /></div>
-        <small>Запись исчезнет из библиотеки всех кампаний. Копии на картах и текущий показ сохранятся.</small>
+        <small>{msg('Запись исчезнет из библиотеки всех кампаний. Копии на картах и текущий показ сохранятся.')}</small>
         <div className="library-switch">
-          <button type="button" disabled={busy} onClick={cancel}>Отмена</button>
+          <button type="button" disabled={busy} onClick={cancel}>{msg('Отмена')}</button>
           <button type="button" className="danger" data-testid="library-confirm" disabled={disabled || busy}
-            onClick={() => void run(confirm, true)}><Trash2 />Удалить</button>
+            onClick={() => void run(confirm, true)}><Trash2 />{msg('Удалить')}</button>
         </div>
       </> : <>
         <div className="library-switch">
@@ -189,33 +190,33 @@ function Picker({ kind, editing, disabled, choose, close }: Props & { close: () 
             <button key={key} type="button" disabled={busy} aria-pressed={section === key}
               onClick={() => setSection(key)}>{sections[key]}</button>)}
           <button type="button" data-testid="library-recent" disabled={busy} aria-pressed={recent}
-            onClick={() => setRecent(!recent)}><History />Недавние</button>
+            onClick={() => setRecent(!recent)}><History />{msg('Недавние')}</button>
         </div>
         <label className="library-search"><Search />
-          <input type="search" aria-label="Поиск в библиотеке" placeholder="Поиск по названию и заметке" maxLength={80}
+          <input type="search" aria-label={msg("Поиск в библиотеке")} placeholder={msg("Поиск по названию и заметке")} maxLength={80}
             ref={field} value={search} disabled={busy} onChange={event => setSearch(event.target.value)} />
         </label>
-        <small>{kind === 'handout' ? 'Проверьте кадр и добавьте публичную подпись перед показом.'
-          : section === 'portrait' ? 'Поменяется только портрет в редакторе.'
-          : editing ? 'Шаблон заменит облик и параметры в редакторе. HP и ход участника сохранятся.'
-          : 'Шаблон заполнит поля редактора. Количество и видимость группы останутся прежними.'}</small>
+        <small>{kind === 'handout' ? msg('Проверьте кадр и добавьте публичную подпись перед показом.')
+          : section === 'portrait' ? msg('Поменяется только портрет в редакторе.')
+          : editing ? msg('Шаблон заменит облик и параметры в редакторе. HP и ход участника сохранятся.')
+          : msg('Шаблон заполнит поля редактора. Количество и видимость группы останутся прежними.')}</small>
         <div className="library-list" aria-label={sections[section]}>
           {rows?.map(entry => <div key={entry.id} className="library-row" data-testid="library-row">
             <Preview entry={entry} />
             <button type="button" className="library-use" data-testid="library-use" disabled={disabled || busy}
               onClick={() => void run(entry)}>{action}</button>
-            <button type="button" className="icon danger" data-testid="library-delete" aria-label={'Удалить · ' + entry.name}
+            <button type="button" className="icon danger" data-testid="library-delete" aria-label={msg('Удалить · ') + entry.name}
               disabled={disabled || busy} onClick={() => { setError(''); setConfirm(entry); }}><Trash2 /></button>
           </div>)}
-          {!error && !rows?.length && <small role="status">{!rows ? 'Загружаем…'
-            : search.trim() ? 'Ничего не найдено. Измените запрос.'
-            : recent ? 'Здесь появятся недавно выбранные записи.'
-            : 'Пока пусто. Нажмите «В библиотеку» в редакторе, чтобы добавить запись.'}</small>}
+          {!error && !rows?.length && <small role="status">{!rows ? msg('Загружаем…')
+            : search.trim() ? msg('Ничего не найдено. Измените запрос.')
+            : recent ? msg('Здесь появятся недавно выбранные записи.')
+            : msg('Пока пусто. Нажмите «В библиотеку» в редакторе, чтобы добавить запись.')}</small>}
         </div>
       </>}
       {error && <div className="library-switch">
         <small role="alert">{error}</small>
-        {!confirm && <button type="button" onClick={() => setRefresh(n => n + 1)}>Обновить</button>}
+        {!confirm && <button type="button" onClick={() => setRefresh(n => n + 1)}>{msg('Обновить')}</button>}
       </div>}
     </div>
   </Modal>;

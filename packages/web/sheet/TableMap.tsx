@@ -1,3 +1,4 @@
+import { msg } from '../src/table/i18n.ts';
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize, Minimize, Swords } from 'lucide-react';
@@ -36,7 +37,7 @@ function MapContainer({ spell, children }: { spell?: boolean; children: ReactNod
   return <div ref={attach} data-testid={spell ? 'spell-map' : 'table-map'}>
     {root && createPortal(<>
       <style>{styles}</style>
-      <section className="phone" aria-label={spell ? 'Цели заклинания' : 'Карта и очередь'}>{children}</section>
+      <section className="phone" aria-label={spell ? msg('Цели заклинания') : msg('Карта и очередь')}>{children}</section>
     </>, root)}
   </div>;
 }
@@ -79,11 +80,11 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
       <Board {...board} zoom={zoom} />
     </div>
     <footer>
-      <span><span className="phone-location">{board.selected === me.id ? 'Вы' : title}</span> · {coord(me)}</span>
+      <span><span className="phone-location">{board.selected === me.id ? msg('Вы') : title}</span> · {coord(me)}</span>
       {board.signals?.controls}
       {board.signals && <EnemyList key={view.locationId} view={view} images={board.images} />}
-      {placement && zoom && <button type="button" title="Сдвигать карту, сохраняя область" aria-pressed={pan}
-        onClick={() => setPan(!pan)}>Сдвиг</button>}
+      {placement && zoom && <button type="button" title={msg("Сдвигать карту, сохраняя область")} aria-pressed={pan}
+        onClick={() => setPan(!pan)}>{msg('Сдвиг')}</button>}
       <button type="button" className="plain" onClick={() => { setZoom(!zoom); setPan(false); }}>
         {zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}
       </button>
@@ -117,14 +118,14 @@ function Movement({ view, images, disabled, send, me }: TableProps & { me: Token
   return <>
     {view.turn && view.initiative
       ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
-      : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
+      : <div className="turn"><Swords />{view.initiative ? msg('Ход мастера') : ru.free}</div>}
     <MapBoard {...{ view, images, me }} signals={signals.board} plan={signals.active ? undefined : plan}
       selected={me.id} at={allowed && !signals.active ? destination : undefined}
-      target={canChoose ? select : undefined} hint={canChoose ? 'Выберите клетку касанием или стрелками.' : ''}
+      target={canChoose ? select : undefined} hint={canChoose ? msg('Выберите клетку касанием или стрелками.') : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
     {plan && !signals.active && <Meter actor={me} plan={plan} view={view} send={send} disabled={disabled || !!pending} />}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
-      : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
+      : me.defeated ? <p className="defeated-note">{msg('Вы повержены. Мастер может вернуть вас в бой.')}</p>
       : !plan ? <p>{ru.waiting}</p>
       : at && (!sameCell(at, me) || waypoints.length > 0) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send}
         disabled={disabled} setWaypoints={setWaypoints} cancel={cancelPlan} />
@@ -142,7 +143,7 @@ export function TableMap(props: TableProps) {
   </MapContainer>;
 }
 
-const shapeNames = { sphere: 'Сфера', cylinder: 'Цилиндр', cube: 'Куб', line: 'Линия', cone: 'Конус' };
+const shapeNames = { sphere: msg('Сфера'), cylinder: msg('Цилиндр'), cube: msg('Куб'), line: msg('Линия'), cone: msg('Конус') };
 
 /** The spell card owns this draft. No network commands, even while dragging. */
 export function SpellMap({ view, images, disabled, aoe, value, onChange }: SpellProps) {
@@ -184,18 +185,18 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
     const matches = tokens.filter(t => (id === undefined || t.id === id) && contains(t, cell));
     if (matches.length === 1) toggle(matches[0]!.id);
   }
-  const hint = !template ? 'Выберите цели на карте или в списке.'
-    : 'Укажите пересечение линий сетки касанием или стрелками.' + (directed ? ' Потяните, чтобы задать направление.' : '');
+  const hint = !template ? msg('Выберите цели на карте или в списке.')
+    : msg('Укажите пересечение линий сетки касанием или стрелками.') + (directed ? msg(' Потяните, чтобы задать направление.') : '');
   return <MapContainer spell>
-    {preset && <div className="modes" role="group" aria-label="Выбор целей">
+    {preset && <div className="modes" role="group" aria-label={msg("Выбор целей")}>
       <button type="button" disabled={disabled} aria-pressed={!template}
-        onClick={() => template && onChange({ targets: [] })}>Цели</button>
+        onClick={() => template && onChange({ targets: [] })}>{msg('Цели')}</button>
       <button type="button" disabled={disabled} aria-pressed={!!template}
         onClick={() => !template && onChange({ targets: [], area: preset })}>
-        {shapeNames[preset.kind]} · {preset.size} фт
+        {shapeNames[preset.kind]} · {preset.size}{msg(' фт')}
       </button>
     </div>}
-    <p>{aoe && !preset ? 'Для этой области нет шаблона. Укажите цели вручную.' : hint}</p>
+    <p>{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
     {!!visible.length && <style>{visible.map(id => '.piece[data-id="' + CSS.escape(id) + '"]').join(',') +
       '{box-shadow:inset 0 0 0 3px #ffe7a0;background:#fdd06855}'}</style>}
     <MapBoard view={{ ...view, tokens, area: undefined }} images={images} me={me} placement={placement}
@@ -208,23 +209,23 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
     {template ? <>
       <div className="aim-controls">
         <span aria-live="polite">X {template.origin.x} · Y {template.origin.y}</span>
-        {directed && <label>Угол {template.angle}°
+        {directed && <label>{msg('Угол ')}{template.angle}°
           <input type="range" min="0" max="359" value={template.angle} disabled={disabled}
             onChange={e => aim({ angle: e.target.valueAsNumber })} />
         </label>}
-        {template.kind === 'line' && <label>Ширина, фт
+        {template.kind === 'line' && <label>{msg('Ширина, фт')}
           <input type="number" min="1" max="999" required defaultValue={template.width} disabled={disabled}
             onChange={e => { if (e.target.validity.valid) aim({ width: e.target.valueAsNumber }); }}
             onBlur={e => { e.target.value = String(template.width); }} />
         </label>}
       </div>
-      <p role="status">{hits.length ? 'В области · ' + hits.map(t => t.name).join(', ') : 'В области никого нет'}</p>
+      <p role="status">{hits.length ? msg('В области · ') + hits.map(t => t.name).join(', ') : msg('В области никого нет')}</p>
     </> : <>
       {visible.length !== targets.length && <>
-        <p role="alert">Часть выбранных целей больше не видна. Проверьте выбор перед применением.</p>
-        <button type="button" disabled={disabled} onClick={() => onChange({ targets: visible })}>Убрать недоступные цели</button>
+        <p role="alert">{msg('Часть выбранных целей больше не видна. Проверьте выбор перед применением.')}</p>
+        <button type="button" disabled={disabled} onClick={() => onChange({ targets: visible })}>{msg('Убрать недоступные цели')}</button>
       </>}
-      <div className="targets" role="group" aria-label="Видимые участники">
+      <div className="targets" role="group" aria-label={msg("Видимые участники")}>
         {tokens.map(token => <button type="button" key={token.id} aria-pressed={visible.includes(token.id)}
           disabled={disabled} onClick={() => toggle(token.id)}>{token.name} · {coord(token)}</button>)}
       </div>

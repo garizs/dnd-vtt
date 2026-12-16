@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useState, type PointerEvent } from 'react';
 import { Check, Grid2X2, RotateCcw, TriangleAlert, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GridGuess } from '@vtt/shared/grid/detect.ts';
@@ -56,10 +57,10 @@ function fields({ cellPx, offsetX, offsetY }: Alignment) {
 }
 
 const captions = {
-  filename: 'Размер из имени файла',
-  image: 'Сетка найдена на изображении',
-  divisor: 'Линии не найдены. Проверьте размер клетки.',
-  none: 'Разметьте участок или задайте размер клетки.',
+  filename: msg('Размер из имени файла'),
+  image: msg('Сетка найдена на изображении'),
+  divisor: msg('Линии не найдены. Проверьте размер клетки.'),
+  none: msg('Разметьте участок или задайте размер клетки.'),
 };
 
 export function Calibration({ source, disabled, error, notice, close, save }: Props) {
@@ -76,11 +77,11 @@ export function Calibration({ source, disabled, error, notice, close, save }: Pr
     color: style.color, thickness: style.thickness, opacity: hidden ? 0 : opacity,
     cellPx: Number(values.cellPx || NaN), offsetX: Number(values.offsetX || NaN), offsetY: Number(values.offsetY || NaN),
   });
-  const status = pending ? 'Ищем линии…' : draft ? 'Ручная настройка'
-    : uvtt ? 'Сетка из Universal VTT' : initial ? 'Сохранённая сетка' : captions[automatic.method];
+  const status = pending ? msg('Ищем линии…') : draft ? msg('Ручная настройка')
+    : uvtt ? msg('Сетка из Universal VTT') : initial ? msg('Сохранённая сетка') : captions[automatic.method];
   const warnings = [...source.warnings ?? []];
   if (!draft && !initial && guess?.method === 'filename') warnings.push(...guess.notes);
-  if (!draft && !initial && guess === null) warnings.push('Анализ изображения недоступен. Проверьте сетку вручную.');
+  if (!draft && !initial && guess === null) warnings.push(msg('Анализ изображения недоступен. Проверьте сетку вручную.'));
   const trimmed = grid && (grid.offsetX > 0.5 || grid.offsetY > 0.5 ||
     width - grid.cols * grid.cellPx - grid.offsetX > 0.5 || height - grid.rows * grid.cellPx - grid.offsetY > 0.5);
 
@@ -94,34 +95,34 @@ export function Calibration({ source, disabled, error, notice, close, save }: Pr
     </label>;
   }
 
-  return <Modal title="Сетка карты" close={close}>
+  return <Modal title={msg("Сетка карты")} close={close}>
     <div className="calibration" data-testid="calibration" aria-busy={pending}>
       <Preview source={source} grid={grid} locked={pending || !!uvtt} change={alignment => edit(fields(alignment))} />
       <section className="calibration-settings">
         <div className="calibration-result" role="status">
-          <div><Grid2X2 /><strong>{grid ? `Поле ${grid.cols} × ${grid.rows}` : 'Игровое поле'}</strong></div>
+          <div><Grid2X2 /><strong>{grid ? msg`Поле ${grid.cols} × ${grid.rows}` : msg('Игровое поле')}</strong></div>
           <small>{status}</small>
         </div>
         <div className="calibration-fields">
-          {field('cellPx', 'cell', 'Клетка, px')}
-          {field('offsetX', 'x', 'Сдвиг X, px')}
-          {field('offsetY', 'y', 'Сдвиг Y, px')}
+          {field('cellPx', 'cell', msg('Клетка, px'))}
+          {field('offsetX', 'x', msg('Сдвиг X, px'))}
+          {field('offsetY', 'y', msg('Сдвиг Y, px'))}
         </div>
-        {!grid && !pending && <small role="alert">Проверьте размер и сдвиг. На каждой стороне должно поместиться от 1 до {maxAxis} полных клеток.</small>}
-        {trimmed && <small>Затемнённые края останутся за пределами игрового поля.</small>}
+        {!grid && !pending && <small role="alert">{msg('Проверьте размер и сдвиг. На каждой стороне должно поместиться от 1 до ')}{maxAxis}{msg(' полных клеток.')}</small>}
+        {trimmed && <small>{msg('Затемнённые края останутся за пределами игрового поля.')}</small>}
         <div className="calibration-look">
           <label className="check"><input type="checkbox" checked={!hidden} onChange={e => hide(!e.target.checked)}
-            data-testid="calibration-visible" />Показывать сетку</label>
-          <input aria-label="Цвет линий" type="color" value={style.color} disabled={hidden}
+            data-testid="calibration-visible" />{msg('Показывать сетку')}</label>
+          <input aria-label={msg("Цвет линий")} type="color" value={style.color} disabled={hidden}
             onChange={e => setStyle({ ...style, color: e.target.value })} />
         </div>
         <label className="calibration-slider">
-          <span>Непрозрачность <output>{Math.round(opacity * 100)} %</output></span>
+          <span>{msg('Непрозрачность ')}<output>{Math.round(opacity * 100)} %</output></span>
           <input type="range" min={1} max={100} value={Math.round(opacity * 100)} disabled={hidden}
             onChange={e => setStyle({ ...style, opacity: Number(e.target.value) / 100 })} />
         </label>
         <label className="calibration-slider">
-          <span>Толщина линий <output>{style.thickness.toLocaleString('ru')} px</output></span>
+          <span>{msg('Толщина линий ')}<output>{style.thickness.toLocaleString('ru')} px</output></span>
           <input type="range" min={0.5} max={5} step={0.5} value={style.thickness} disabled={hidden}
             onChange={e => setStyle({ ...style, thickness: Number(e.target.value) })} />
         </label>
@@ -130,10 +131,10 @@ export function Calibration({ source, disabled, error, notice, close, save }: Pr
           {notice && <small>{notice}</small>}
           {error && <small role="alert">{error}</small>}
           <div className="calibration-actions">
-            <button type="button" title="Вернуть исходную сетку" aria-label="Вернуть исходную сетку" disabled={pending}
+            <button type="button" title={msg("Вернуть исходную сетку")} aria-label={msg("Вернуть исходную сетку")} disabled={pending}
               onClick={() => { edit(undefined); setStyle(initial ?? defaultGrid); hide(initial?.opacity === 0); }}><RotateCcw /></button>
             <button type="button" className="primary" data-testid="calibration-save" disabled={!grid || disabled}
-              onClick={() => grid && save(grid)}><Check />Принять сетку</button>
+              onClick={() => grid && save(grid)}><Check />{msg('Принять сетку')}</button>
           </div>
         </div>
       </section>
@@ -174,15 +175,15 @@ function Preview({ source, grid, locked, change }: {
   return <section className="calibration-map">
     <div className="calibration-file">
       <span title={name}>{name}</span><small>{width} × {height} px</small>
-      <button type="button" className="icon" aria-label="Уменьшить карту" disabled={zoom === 1}
+      <button type="button" className="icon" aria-label={msg("Уменьшить карту")} disabled={zoom === 1}
         onClick={() => setZoom(zoom / 2)}><ZoomOut /></button>
-      <button type="button" className="icon" aria-label="Увеличить карту" disabled={zoom === 8}
+      <button type="button" className="icon" aria-label={msg("Увеличить карту")} disabled={zoom === 8}
         onClick={() => setZoom(zoom * 2)}><ZoomIn /></button>
     </div>
     <div className="calibration-stage">
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" data-testid="calibration-preview"
         style={{ width: `min(${100 * zoom}cqw, ${100 * zoom * width / height}cqh)`, aspectRatio: width / height }}
-        aria-label="Предпросмотр сетки" className={locked ? '' : 'measurable'}
+        aria-label={msg("Предпросмотр сетки")} className={locked ? '' : 'measurable'}
         onPointerDown={e => {
           if (locked || !e.isPrimary || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -210,7 +211,7 @@ function Preview({ source, grid, locked, change }: {
     {!source.uvtt && <div className="calibration-mark">
       {([1, 3] as const).map(n => <button type="button" key={n} disabled={locked}
         aria-pressed={n === cells} onClick={() => setCells(n)}>{n} × {n}</button>)}
-      <small>Протяните диагональ {cells === 1 ? 'одной клетки' : 'квадрата 3 × 3'} на карте.</small>
+      <small>{msg('Протяните диагональ ')}{cells === 1 ? msg('одной клетки') : msg('квадрата 3 × 3')}{msg(' на карте.')}</small>
     </div>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
 import { EnemyCard } from './EnemyCard.tsx';
 import { boardMarkers, ConditionRing, type Marker } from './ConditionRing.tsx';
@@ -37,7 +38,7 @@ export function Avatar({ token, images, marker }: { token: Token; images: Map<st
   const number = token.kind === 'mob' && / (\d{1,3})$/.exec(token.name)?.[1];
   return <span className={'avatar ' + token.kind + (token.defeated ? ' defeated' : '')} style={{ color: token.color, borderColor: token.color }}>
     {token.portrait ? <img alt="" src={images.get(token.portrait)} /> : token.name[0]?.toUpperCase()}
-    {token.defeated && <CircleSlash2 aria-label="Повержен" className="defeated-mark" />}
+    {token.defeated && <CircleSlash2 aria-label={msg("Повержен")} className="defeated-mark" />}
     {marker?.kind && <ConditionRing kind={marker.kind} facing={token.figure?.facing ?? 0} />}
     {marker?.gauge && <span className="token-health" data-mode={marker.gauge.mode} aria-hidden="true">
       <span style={{ width: marker.gauge.percent + '%' }} />
@@ -310,7 +311,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
         aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
         {...(inspect && t.kind === 'mob' ? {
-          role: 'button', tabIndex: 0, 'aria-label': 'Карточка · ' + name,
+          role: 'button', tabIndex: 0, 'aria-label': msg('Карточка · ') + name,
           onKeyDown: (e: React.KeyboardEvent) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
@@ -335,7 +336,7 @@ export function Board({ view, images, selected, at, select, target, zoom, drop, 
         {marker?.restriction && <LockKeyhole className="token-locked" aria-hidden="true" />}
         <span className="tag" style={label(t)}>{t.name}
           {view.preview && marker && <span className="token-summary">{marker.label}
-            {marker.restriction && <span>Для группы · {marker.restriction}</span>}
+            {marker.restriction && <span>{msg('Для группы · ')}{marker.restriction}</span>}
           </span>}
         </span>
       </div>;

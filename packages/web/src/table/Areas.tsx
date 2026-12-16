@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Box, Circle, Cone, Cylinder, Eye, EyeOff, MoveHorizontal, Shapes, X } from 'lucide-react';
 import { area, defaultGrid, coord, type Area, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -9,11 +10,11 @@ import type { Send } from './connection.ts';
 import './areas.css';
 
 const shapes = {
-  cone: { name: 'Конус', icon: Cone, size: 'Длина' },
-  cube: { name: 'Куб', icon: Box, size: 'Ребро' },
-  sphere: { name: 'Сфера', icon: Circle, size: 'Радиус' },
-  cylinder: { name: 'Цилиндр', icon: Cylinder, size: 'Радиус' },
-  line: { name: 'Линия', icon: MoveHorizontal, size: 'Длина' },
+  cone: { name: msg('Конус'), icon: Cone, size: msg('Длина') },
+  cube: { name: msg('Куб'), icon: Box, size: msg('Ребро') },
+  sphere: { name: msg('Сфера'), icon: Circle, size: msg('Радиус') },
+  cylinder: { name: msg('Цилиндр'), icon: Cylinder, size: msg('Радиус') },
+  line: { name: msg('Линия'), icon: MoveHorizontal, size: msg('Длина') },
 };
 const radial = (kind: Area['kind']) => kind === 'sphere' || kind === 'cylinder';
 
@@ -65,11 +66,11 @@ export function useAreaTool(view: View, send: Send, disabled: boolean) {
   const locked = disabled || blocked;
   const controls = revision != null && <div className="area-toolbar">
     <button data-testid="area-open" aria-pressed={!!draft} disabled={locked}
-      title={draft ? 'Отменить примерку' : view.area ? 'Изменить область' : 'Примерить область заклинания'}
+      title={draft ? msg('Отменить примерку') : view.area ? msg('Изменить область') : msg('Примерить область заклинания')}
       onClick={() => edit(draft ? undefined : start(revision, view.area))}>
-      <Shapes />{view.area ? shapes[view.area.kind].name + ' · ' + view.area.size + ' фт' : 'Область'}
+      <Shapes />{view.area ? shapes[view.area.kind].name + ' · ' + view.area.size + msg(' фт') : msg('Область')}
     </button>
-    {view.area && <button className="icon" data-testid="area-clear" title="Снять область" aria-label="Снять область"
+    {view.area && <button className="icon" data-testid="area-clear" title={msg("Снять область")} aria-label={msg("Снять область")}
       disabled={locked || !!draft} onClick={() => send({ type: 'area', area: null, revision })}><X /></button>}
   </div>;
   if (!draft || blocked) return { controls, close };
@@ -107,9 +108,9 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
       onChange={event => change({ [key]: event.target.value })} /></label>;
   }
   return <aside className="panel area-editor" data-testid="area-editor">
-    <header><h2>Область заклинания</h2></header>
-    <small className="area-private"><EyeOff />Примерку видите только вы</small>
-    <div className="area-shapes" role="group" aria-label="Форма">
+    <header><h2>{msg('Область заклинания')}</h2></header>
+    <small className="area-private"><EyeOff />{msg('Примерку видите только вы')}</small>
+    <div className="area-shapes" role="group" aria-label={msg("Форма")}>
       {area.shape.kind.options.map(id => {
         const { name, icon: Icon } = shapes[id];
         return <button key={id} data-testid={'area-kind-' + id} aria-pressed={kind === id}
@@ -117,38 +118,38 @@ function AreaEditor({ view, send, disabled, draft, placement, close, errors }: {
       })}
     </div>
     <div className="area-fields">
-      {field('size', shapes[kind].size + ', фт', 1, 999)}
-      {kind === 'line' && field('width', 'Ширина, фт', 1, 999)}
-      {directed && field('angle', 'Угол, °', 0, 360)}
+      {field('size', shapes[kind].size + msg(', фт'), 1, 999)}
+      {kind === 'line' && field('width', msg('Ширина, фт'), 1, 999)}
+      {directed && field('angle', msg('Угол, °'), 0, 360)}
     </div>
     <div className="area-origin">
-      <strong>{kind === 'cube' ? 'Центр грани' : directed ? 'Начало' : 'Центр'}</strong>
+      <strong>{kind === 'cube' ? msg('Центр грани') : directed ? msg('Начало') : msg('Центр')}</strong>
       {field('x', 'X → 0–' + cols, 0, cols)}
       {field('y', 'Y ↓ 0–' + rows, 0, rows)}
     </div>
-    <p>Нажмите на пересечение линий сетки.{directed && ' Потяните от него, чтобы задать направление. 0° — вправо, 90° — вниз.'}</p>
+    <p>{msg('Нажмите на пересечение линий сетки.')}{directed && msg(' Потяните от него, чтобы задать направление. 0° — вправо, 90° — вниз.')}</p>
     {((errors.has('x') && draft.x !== '') || (errors.has('y') && draft.y !== '')) &&
-      <small role="alert">Укажите целые координаты в пределах сетки.</small>}
-    {(errors.has('size') || errors.has('width')) && <small role="alert">Размер в футах — целое число от 1 до 999.</small>}
-    {errors.has('angle') && <small role="alert">Угол от 0° до 360°, не включая 360°.</small>}
-    <header className="area-count"><strong>В области <b>{targets.length}</b></strong><small>Клеток {cells.length}</small></header>
+      <small role="alert">{msg('Укажите целые координаты в пределах сетки.')}</small>}
+    {(errors.has('size') || errors.has('width')) && <small role="alert">{msg('Размер в футах — целое число от 1 до 999.')}</small>}
+    {errors.has('angle') && <small role="alert">{msg('Угол от 0° до 360°, не включая 360°.')}</small>}
+    <header className="area-count"><strong>{msg('В области ')}<b>{targets.length}</b></strong><small>{msg('Клеток ')}{cells.length}</small></header>
     <div className="area-targets" data-testid="area-targets">
-      {!targets.length && <p>{preview ? 'Никого не задевает' : 'Укажите точку и размер области'}</p>}
+      {!targets.length && <p>{preview ? msg('Никого не задевает') : msg('Укажите точку и размер области')}</p>}
       {targets.map(token => <div key={token.id}>
         <small>{coord(token)}</small><span>{token.name}</span>
-        {token.hidden ? <small><EyeOff />Скрыт</small>
-          : !fullyVisible(token, placement.grid, open) && <small><EyeOff />В тумане</small>}
+        {token.hidden ? <small><EyeOff />{msg('Скрыт')}</small>
+          : !fullyVisible(token, placement.grid, open) && <small><EyeOff />{msg('В тумане')}</small>}
       </div>)}
     </div>
-    <p>Урон и другие эффекты примените вручную.</p>
-    {conflict ? <small role="alert">Область изменилась в другом окне. Закройте примерку и откройте её заново.</small>
-      : privateScene ? <small>Игроки увидят область при открытии карты.</small>
-      : view.area && <small>Игроки видят прежнюю область до замены.</small>}
+    <p>{msg('Урон и другие эффекты примените вручную.')}</p>
+    {conflict ? <small role="alert">{msg('Область изменилась в другом окне. Закройте примерку и откройте её заново.')}</small>
+      : privateScene ? <small>{msg('Игроки увидят область при открытии карты.')}</small>
+      : view.area && <small>{msg('Игроки видят прежнюю область до замены.')}</small>}
     <div className="actions">
-      <button data-testid="area-cancel" disabled={disabled} onClick={close}>Отмена</button>
+      <button data-testid="area-cancel" disabled={disabled} onClick={close}>{msg('Отмена')}</button>
       <button className="primary" data-testid="area-show" disabled={!preview || disabled || conflict}
         onClick={() => preview && send({ type: 'area', area: preview, revision: draft.revision }, close)}>
-        <Eye />{privateScene ? 'Сохранить на карте' : 'Показать игрокам'}
+        <Eye />{privateScene ? msg('Сохранить на карте') : msg('Показать игрокам')}
       </button>
     </div>
   </aside>;
@@ -189,7 +190,7 @@ export function AreaLayer({ grid, template, cells, draft }: { grid: Grid; templa
     ? <circle cx={origin.x} cy={origin.y} r={size / feetPerCell} />
     : <polygon points={areaPolygon(template).map(p => p.x + ',' + p.y).join(' ')} />;
   return <svg className="area-layer" data-testid={draft ? 'area-draft' : 'area-shared'}
-    viewBox={`0 0 ${grid.cols} ${grid.rows}`} preserveAspectRatio="none" role="img" aria-label={shapes[kind].name + ' · ' + size + ' фт'}>
+    viewBox={`0 0 ${grid.cols} ${grid.rows}`} preserveAspectRatio="none" role="img" aria-label={shapes[kind].name + ' · ' + size + msg(' фт')}>
     {cells.length > 512
       ? <path className="area-cell" d={cells.map(p => `M${p.x} ${p.y}h1v1h-1Z`).join('')} />
       : cells.map(p => <rect className="area-cell" key={coord(p)} x={p.x} y={p.y} width="1" height="1" />)}

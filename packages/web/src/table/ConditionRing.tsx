@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import { conditionText, exactHealth, type Enemy } from '@vtt/shared/table/reveal.ts';
 
@@ -9,7 +10,7 @@ export type Marker = {
   restriction?: string;
 };
 
-const statuses = { whole: 'Цел', wounded: 'Ранен', defeated: 'Повержен' };
+const statuses = { whole: msg('Цел'), wounded: msg('Ранен'), defeated: msg('Повержен') };
 
 function healthMarker(hp: Enemy['hp'] | Token['health']): Pick<Marker, 'label' | 'gauge'> | undefined {
   if (!hp) return;
@@ -17,7 +18,7 @@ function healthMarker(hp: Enemy['hp'] | Token['health']): Pick<Marker, 'label' |
   if ('mode' in hp && hp.mode === 'bar') {
     if (!Number.isFinite(hp.percent)) return;
     const percent = Math.max(0, Math.min(100, hp.percent));
-    return { label: 'HP около ' + percent + '%', gauge: { mode: 'bar', percent } };
+    return { label: msg('HP около ') + percent + '%', gauge: { mode: 'bar', percent } };
   }
   const exact = exactHealth(hp);
   if (exact) return {
@@ -42,15 +43,15 @@ export function boardMarkers(view: Pick<View, 'locationId' | 'tokens' | 'preview
     const health = healthMarker(full ? token.health : enemy?.hp);
     if (!text && !token.defeated && !health) continue;
     // Only the explicit leading "Лёжа" marker has a dedicated shape.
-    const kind = !text ? token.defeated ? 'defeated' : undefined : text === 'Лёжа' ? 'prone'
-      : text.startsWith('Лёжа · ') ? 'both' : 'effect';
-    const label = [token.defeated && 'Повержен', text,
-      !(token.defeated && health?.label === 'Повержен') && health?.label].filter(Boolean).join(' · ');
+    const kind = !text ? token.defeated ? 'defeated' : undefined : text === /* i18n-data */ 'Лёжа' ? 'prone'
+      : text.startsWith(/* i18n-data */ 'Лёжа · ') ? 'both' : 'effect';
+    const label = [token.defeated && msg('Повержен'), text,
+      !(token.defeated && health?.label === msg('Повержен')) && health?.label].filter(Boolean).join(' · ');
     const restricted: string[] = [];
     if (preview) {
-      if (text && text !== enemy?.conditions) restricted.push('Состояния скрыты');
+      if (text && text !== enemy?.conditions) restricted.push(msg('Состояния скрыты'));
       if (health && enemy?.hp?.mode !== 'exact') restricted.push(enemy?.hp?.mode === 'bar'
-        ? 'Только полоса HP' : enemy?.hp?.mode === 'status' ? 'Только статус HP' : 'HP скрыты');
+        ? msg('Только полоса HP') : enemy?.hp?.mode === 'status' ? msg('Только статус HP') : msg('HP скрыты'));
     }
     markers.set(token.id, { kind, label, gauge: health?.gauge, restriction: restricted.join(' · ') });
   }

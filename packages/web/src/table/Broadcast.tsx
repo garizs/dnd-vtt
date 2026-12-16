@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, EyeOff, Monitor, ScanEye } from 'lucide-react';
@@ -7,22 +8,22 @@ import { Modal } from './Editor.tsx';
 import './broadcast.css';
 
 const text = {
-  display: 'Экран стола',
-  pause: 'Приватная пауза',
-  resume: 'Открыть игрокам',
-  openStatus: 'Показ игрокам открыт',
-  closedStatus: 'Пауза · ТВ и телефоны закрыты',
-  preview: 'Предпросмотр экрана стола',
-  frame: 'Кадр общего экрана 1920 × 1080',
-  future: 'После открытия игроки увидят этот кадр. Пока на ТВ и телефонах заставка. Можно готовить сцену.',
-  current: 'Этот кадр открыт игрокам на общем экране.',
-  transfer: 'Откройте отдельное окно «Экран стола» и передайте его или выделенный экран ПК на ТВ.',
-  separate: 'Оставьте интерфейс мастера на своём экране.',
-  windows: 'Окна экрана стола на ПК',
-  noWindows: 'Если окно не появилось, разрешите всплывающие окна.',
-  windowNote: 'Это число окон ПК. Трансляцию на ТВ проверьте в своей программе.',
-  intermission: 'Небольшая пауза',
-  soon: 'Скоро продолжим',
+  display: msg('Экран стола'),
+  pause: msg('Приватная пауза'),
+  resume: msg('Открыть игрокам'),
+  openStatus: msg('Показ игрокам открыт'),
+  closedStatus: msg('Пауза · ТВ и телефоны закрыты'),
+  preview: msg('Предпросмотр экрана стола'),
+  frame: msg('Кадр общего экрана 1920 × 1080'),
+  future: msg('После открытия игроки увидят этот кадр. Пока на ТВ и телефонах заставка. Можно готовить сцену.'),
+  current: msg('Этот кадр открыт игрокам на общем экране.'),
+  transfer: msg('Откройте отдельное окно «Экран стола» и передайте его или выделенный экран ПК на ТВ.'),
+  separate: msg('Оставьте интерфейс мастера на своём экране.'),
+  windows: msg('Окна экрана стола на ПК'),
+  noWindows: msg('Если окно не появилось, разрешите всплывающие окна.'),
+  windowNote: msg('Это число окон ПК. Трансляцию на ТВ проверьте в своей программе.'),
+  intermission: msg('Небольшая пауза'),
+  soon: msg('Скоро продолжим'),
 };
 
 const frameWidth = 1920;
@@ -104,16 +105,16 @@ export function Broadcast({ view, send, disabled, error, children }: BroadcastPr
           data-testid="broadcast-preview" onClick={() => setPreview(true)}><ScanEye /></button>
       </div>
       <small className="broadcast-status" role="status" data-testid="broadcast-status">
-        <span aria-hidden="true" />{closed ? text.closedStatus : preparing ? 'У игроков · ' + liveName : text.openStatus}
+        <span aria-hidden="true" />{closed ? text.closedStatus : preparing ? msg('У игроков · ') + liveName : text.openStatus}
       </small>
     </div>
     {preview && <Modal title={text.preview} close={() => setPreview(false)}>
       <section className="broadcast-preview" data-testid="broadcast-dialog" onKeyDown={event => event.stopPropagation()}>
         <p className={'broadcast-scene-note' + (closed ? ' is-private' : '')} data-testid="broadcast-preview-status">
           {closed || preparing ? <EyeOff /> : <Eye />}{preparing
-            ? 'Предпросмотр локации «' + view.locationName + '». ' + (closed
-              ? 'После смены локации заставка останется до открытия игрокам.'
-              : 'Сейчас игроки в локации «' + liveName + '».')
+            ? msg('Предпросмотр локации «') + view.locationName + '». ' + (closed
+              ? msg('После смены локации заставка останется до открытия игрокам.')
+              : msg('Сейчас игроки в локации «') + liveName + '».')
             : closed ? text.future : text.current}
         </p>
         <PreviewFrame>{children}</PreviewFrame>
@@ -129,7 +130,7 @@ export function Broadcast({ view, send, disabled, error, children }: BroadcastPr
           <small>1920 × 1080</small>
           <button type="button" className={closed ? 'primary' : ''} disabled={disabled}
             data-testid="broadcast-preview-curtain" onClick={() => toggle(true)}>
-            {closed || preparing ? <Eye /> : <EyeOff />}{preparing ? (closed ? 'Сменить за заставкой' : 'В игру') : label}
+            {closed || preparing ? <Eye /> : <EyeOff />}{preparing ? (closed ? msg('Сменить за заставкой') : msg('В игру')) : label}
           </button>
         </div>
       </section>
@@ -147,8 +148,8 @@ export function Intermission({ phone, handout }: { phone: boolean; handout: bool
         <circle cx="60" cy="60" r="5" />
       </svg>
       <div className="intermission-rule" aria-hidden="true"><i /></div>
-      <h1>{handout ? 'Игра на паузе' : text.intermission}</h1>
-      <p>{handout ? 'Посмотрите на общий экран' : text.soon}</p>
+      <h1>{handout ? msg('Игра на паузе') : text.intermission}</h1>
+      <p>{handout ? msg('Посмотрите на общий экран') : text.soon}</p>
     </div>
   </main>;
 }

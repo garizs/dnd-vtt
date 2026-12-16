@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown, ChevronRight, Download, Pencil, Plus, Upload } from 'lucide-react';
@@ -14,8 +15,7 @@ type Screen = { kind: 'list' } | { kind: 'create' } | { kind: 'edit'; version: n
 
 const edition = 'D&D 5e · 2014';
 const warning = <p className="campaign-warning">
-  Телефоны и ТВ отключатся. Заново откройте «Экран стола» и пригласите игроков.
-  Карта останется за заставкой до нажатия «Открыть игрокам».
+  {msg('Телефоны и ТВ отключатся. Заново откройте «Экран стола» и пригласите игроков. Карта останется за заставкой до нажатия «Открыть игрокам».')}
 </p>;
 
 export function Campaigns({ view, disabled }: Props) {
@@ -28,7 +28,7 @@ export function Campaigns({ view, disabled }: Props) {
   if (!current || !view.campaigns) return null;
   return <>
     <button type="button" className="campaign-trigger" data-testid="campaign-open" ref={trigger}
-      aria-label={'Кампании · ' + current.name} aria-haspopup="dialog" title={'Кампании · ' + current.name}
+      aria-label={msg('Кампании · ') + current.name} aria-haspopup="dialog" title={msg('Кампании · ') + current.name}
       disabled={disabled} onClick={() => setOpen(true)}>
       <BookOpen /><span>{current.name}</span><ChevronDown />
     </button>
@@ -69,57 +69,56 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
     setStatus('');
     try {
       await campaignAction(view, action);
-      if (action.kind === 'import') setStatus('Копия добавлена в список. Текущая игра продолжается.');
-      else if (action.kind === 'export') setStatus('Архив передан браузеру для скачивания.');
+      if (action.kind === 'import') setStatus(msg('Копия добавлена в список. Текущая игра продолжается.'));
+      else if (action.kind === 'export') setStatus(msg('Архив передан браузеру для скачивания.'));
       else close();
     } catch (err) {
-      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : 'Проверьте связь со столом и попробуйте ещё раз.');
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : msg('Проверьте связь со столом и попробуйте ещё раз.'));
     } finally {
       setBusy(false);
     }
   }
-  const title = { list: 'Кампании', create: 'Новая кампания', edit: 'Настройки кампании', select: 'Сменить кампанию?' };
-  const back = <button type="button" disabled={busy} ref={first} onClick={() => show({ kind: 'list' })}>Назад</button>;
+  const title = { list: msg('Кампании'), create: msg('Новая кампания'), edit: msg('Настройки кампании'), select: msg('Сменить кампанию?') };
+  const back = <button type="button" disabled={busy} ref={first} onClick={() => show({ kind: 'list' })}>{msg('Назад')}</button>;
   return <Modal title={title[screen.kind]} close={() => { if (!busy) close(); }}>
     <div className="campaigns">
       {screen.kind === 'list' ? <>
         <section className="campaign-current">
-          <div><small>Текущая кампания · {edition}</small><h3>{current.name}</h3></div>
+          <div><small>{msg('Текущая кампания · ')}{edition}</small><h3>{current.name}</h3></div>
           <button type="button" ref={first} disabled={blocked} data-testid="campaign-edit"
-            onClick={() => show({ kind: 'edit', version: current.version })}><Pencil />Настройки</button>
+            onClick={() => show({ kind: 'edit', version: current.version })}><Pencil />{msg('Настройки')}</button>
         </section>
         <div className="campaign-actions">
           <button type="button" className="primary" disabled={blocked} data-testid="campaign-create"
-            onClick={() => show({ kind: 'create' })}><Plus />Новая кампания</button>
+            onClick={() => show({ kind: 'create' })}><Plus />{msg('Новая кампания')}</button>
         </div>
-        {others.length > 0 && <section aria-label="Другие кампании" className="campaign-list">
+        {others.length > 0 && <section aria-label={msg("Другие кампании")} className="campaign-list">
           {others.map(c => <button type="button" key={c.id} data-testid="campaign-select" disabled={blocked}
             onClick={() => show({ kind: 'select', id: c.id, name: c.name, version: current.version })}>
             <span>{c.name}</span><ChevronRight />
           </button>)}
         </section>}
         <section className="campaign-archive">
-          <h3>Архив кампании</h3>
-          <p>ZIP содержит файлы и секреты мастера. Храните его у себя.
-            При импорте появится отдельная копия. В ней нужно заново привязать телефоны.</p>
+          <h3>{msg('Архив кампании')}</h3>
+          <p>{msg('ZIP содержит файлы и секреты мастера. Храните его у себя. При импорте появится отдельная копия. В ней нужно заново привязать телефоны.')}</p>
           <div className="campaign-actions">
             <button type="button" disabled={blocked} data-testid="campaign-export"
-              onClick={() => run({ kind: 'export' })}><Download />Скачать ZIP</button>
-            <label className="button upload"><Upload />Импорт ZIP
-              <input type="file" accept=".zip,application/zip" aria-label="Импорт ZIP" data-testid="campaign-import"
+              onClick={() => run({ kind: 'export' })}><Download />{msg('Скачать ZIP')}</button>
+            <label className="button upload"><Upload />{msg('Импорт ZIP')}
+              <input type="file" accept=".zip,application/zip" aria-label={msg("Импорт ZIP")} data-testid="campaign-import"
                 disabled={blocked} onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
                   if (!file) return;
                   if (file.size > 256 * 1024 * 1024) {
                     setStatus('');
-                    setError('Архив больше 256 МиБ.');
+                    setError(msg('Архив больше 256 МиБ.'));
                     return;
                   }
                   void run({ kind: 'import', file });
                 }} />
             </label>
-            <small>до 256 МиБ</small>
+            <small>{msg('до 256 МиБ')}</small>
           </div>
         </section>
       </> : screen.kind === 'select' ? <>
@@ -128,18 +127,18 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
         <div className="campaign-actions">
           {back}
           <button type="button" className="primary" disabled={blocked} data-testid="campaign-confirm"
-            onClick={() => run({ kind: 'select', id: screen.id })}>Открыть кампанию</button>
+            onClick={() => run({ kind: 'select', id: screen.id })}>{msg('Открыть кампанию')}</button>
         </div>
       </> : <form onSubmit={event => {
         event.preventDefault();
         if (name.trim()) void run({ kind: screen.kind, name: name.trim(), rules });
       }}>
-        <small>Редакция · {edition}</small>
-        <label>Название
+        <small>{msg('Редакция · ')}{edition}</small>
+        <label>{msg('Название')}
           <input ref={field} data-testid="campaign-name" value={name} required maxLength={80}
             disabled={busy} onChange={event => setName(event.target.value)} />
         </label>
-        <label>Домашние правила
+        <label>{msg('Домашние правила')}
           <textarea data-testid="campaign-rules" rows={5} maxLength={2000} value={rules} disabled={busy}
             onChange={event => setRules(event.target.value)} />
           <span aria-hidden="true" className="campaign-count">{rules.length} / 2000</span>
@@ -148,13 +147,13 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
         <div className="campaign-actions">
           {back}
           <button type="submit" className="primary" data-testid="campaign-save" disabled={blocked || !name.trim()}>
-            {screen.kind === 'create' ? 'Создать и открыть' : 'Сохранить'}
+            {screen.kind === 'create' ? msg('Создать и открыть') : msg('Сохранить')}
           </button>
         </div>
       </form>}
-      {stale ? <small role="alert">Данные изменились. Вернитесь к списку и откройте кампанию заново.</small>
+      {stale ? <small role="alert">{msg('Данные изменились. Вернитесь к списку и откройте кампанию заново.')}</small>
         : error && <small role="alert">{error}</small>}
-      {(busy || status) && <small role="status">{busy ? 'Подождите…' : status}</small>}
+      {(busy || status) && <small role="status">{busy ? msg('Подождите…') : status}</small>}
     </div>
   </Modal>;
 }

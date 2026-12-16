@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Eye, EyeOff, Pencil, Plus, Users } from 'lucide-react';
 import { revealedCells } from '@vtt/shared/table/fog.ts';
@@ -49,7 +50,7 @@ export function Groups({ view, images, send, disabled, error, selected }: Props)
     if (cmd.hidden !== undefined) {
       const cell = groupCollision(view.tokens, new Set(cmd.members), cmd.hidden);
       if (cell) {
-        setWarning('Клетка ' + coord(cell) + ' занята. Сначала переместите одну из фигур.');
+        setWarning(msg('Клетка ') + coord(cell) + msg(' занята. Сначала переместите одну из фигур.'));
         return;
       }
     }
@@ -59,9 +60,9 @@ export function Groups({ view, images, send, disabled, error, selected }: Props)
   return <>
     <button type="button" className="groups-open" ref={trigger} disabled={blocked}
       onClick={() => groups.size || !free.length ? showList() : create()}>
-      <Users />Группы
+      <Users />{msg('Группы')}
     </button>
-    {panel && <Modal title={panel === 'list' ? 'Группы' : panel.previous ? 'Изменить группу' : 'Новая группа'} close={close}>
+    {panel && <Modal title={panel === 'list' ? msg('Группы') : panel.previous ? msg('Изменить группу') : msg('Новая группа')} close={close}>
       <div className="mob-groups">
         {panel === 'list' ? <>
           <div className="groups-list" tabIndex={-1} ref={list}>
@@ -72,24 +73,24 @@ export function Groups({ view, images, send, disabled, error, selected }: Props)
               return <section key={name} aria-label={name}>
                 <div>
                   <strong>{name}</strong>
-                  <small>Скрыто {hidden} из {tokens.length}{mist > 0 && ' · В тумане ' + mist}</small>
+                  <small>{msg('Скрыто ')}{hidden}{msg(' из ')}{tokens.length}{mist > 0 && msg(' · В тумане ') + mist}</small>
                 </div>
                 {hidden > 0 && <button className="primary" aria-disabled={blocked}
-                  onClick={() => save({ ...change, hidden: false })}><Eye />Показать</button>}
+                  onClick={() => save({ ...change, hidden: false })}><Eye />{msg('Показать')}</button>}
                 {hidden < tokens.length && <button aria-disabled={blocked}
-                  onClick={() => save({ ...change, hidden: true })}><EyeOff />Скрыть</button>}
-                <button className="icon" aria-label={'Изменить группу · ' + name}
-                  title="Изменить группу" onClick={() => setPanel(change)}><Pencil /></button>
+                  onClick={() => save({ ...change, hidden: true })}><EyeOff />{msg('Скрыть')}</button>}
+                <button className="icon" aria-label={msg('Изменить группу · ') + name}
+                  title={msg("Изменить группу")} onClick={() => setPanel(change)}><Pencil /></button>
               </section>;
             })}
           </div>
           {free.length
-            ? <button onClick={create}><Plus />Новая группа</button>
-            : <small>{groups.size ? 'Все мобы распределены. Чтобы сменить группу, сначала исключите моба из прежней.'
-              : 'Сначала добавьте на карту хотя бы одного моба.'}</small>}
+            ? <button onClick={create}><Plus />{msg('Новая группа')}</button>
+            : <small>{groups.size ? msg('Все мобы распределены. Чтобы сменить группу, сначала исключите моба из прежней.')
+              : msg('Сначала добавьте на карту хотя бы одного моба.')}</small>}
         </> : <GroupEditor {...{ view, images, blocked, save, fogged }} initial={panel}
           nameField={nameField} back={groups.size ? showList : close} />}
-        {open && <small>Туман не снимается. Фигуры под ним останутся видны только мастеру.</small>}
+        {open && <small>{msg('Туман не снимается. Фигуры под ним останутся видны только мастеру.')}</small>}
         {(warning || error) && <small role="alert">{warning || error}</small>}
       </div>
     </Modal>}
@@ -107,25 +108,25 @@ function GroupEditor({ view, images, initial, blocked, nameField, fogged, save, 
   const all = members.size === available.length;
   const request = groupCommand.safeParse({ ...initial, name, members: [...members], hidden });
   const result = request.success && applyGroup(view.tokens, request.data);
-  const problem = result === 'invalid' ? 'На карте уже есть группа с таким названием.'
-    : result === 'stale' || result === 'access' ? 'Состав изменился. Откройте группу заново.'
-    : name.trim() && members.size && !request.success ? 'Проверьте название группы.' : '';
+  const problem = result === 'invalid' ? msg('На карте уже есть группа с таким названием.')
+    : result === 'stale' || result === 'access' ? msg('Состав изменился. Откройте группу заново.')
+    : name.trim() && members.size && !request.success ? msg('Проверьте название группы.') : '';
   function submit(event: FormEvent) {
     event.preventDefault();
     if (request.success && !problem) save(request.data);
   }
   return <form className="group-editor" onSubmit={submit}>
-    <label>Название группы
-      <input ref={nameField} required maxLength={48} value={name} placeholder="Засада у моста"
+    <label>{msg('Название группы')}
+      <input ref={nameField} required maxLength={48} value={name} placeholder={msg("Засада у моста")}
         onChange={event => setName(event.target.value)} />
     </label>
     <div className="actions">
-      <strong>Выбрано {members.size} из {available.length}</strong>
+      <strong>{msg('Выбрано ')}{members.size}{msg(' из ')}{available.length}</strong>
       <button type="button" className="plain" onClick={() => setMembers(new Set(all ? [] : ids(available)))}>
-        {all ? 'Снять выбор' : 'Выбрать всех'}
+        {all ? msg('Снять выбор') : msg('Выбрать всех')}
       </button>
     </div>
-    <div className="group-members" role="group" aria-label="Состав группы">
+    <div className="group-members" role="group" aria-label={msg("Состав группы")}>
       {available.map(token => <label key={token.id} className="check">
         <input type="checkbox" checked={members.has(token.id)} onChange={event => {
           const copy = new Set(members);
@@ -134,21 +135,21 @@ function GroupEditor({ view, images, initial, blocked, nameField, fogged, save, 
           setMembers(copy);
         }} />
         <span aria-hidden="true"><Avatar token={token} images={images} /></span>
-        <span>{token.name}<small>{coord(token)}{token.hidden && ' · Скрыт'}{fogged(token) && ' · В тумане'}</small></span>
+        <span>{token.name}<small>{coord(token)}{token.hidden && msg(' · Скрыт')}{fogged(token) && msg(' · В тумане')}</small></span>
       </label>)}
     </div>
-    <div className="group-visibility" role="group" aria-label="Видимость выбранных мобов">
-      <button type="button" aria-pressed={hidden === undefined} onClick={() => setHidden(undefined)}>Не менять видимость</button>
-      <button type="button" aria-pressed={hidden === true} onClick={() => setHidden(true)}><EyeOff />Скрыть</button>
-      <button type="button" aria-pressed={hidden === false} onClick={() => setHidden(false)}><Eye />Показать</button>
+    <div className="group-visibility" role="group" aria-label={msg("Видимость выбранных мобов")}>
+      <button type="button" aria-pressed={hidden === undefined} onClick={() => setHidden(undefined)}>{msg('Не менять видимость')}</button>
+      <button type="button" aria-pressed={hidden === true} onClick={() => setHidden(true)}><EyeOff />{msg('Скрыть')}</button>
+      <button type="button" aria-pressed={hidden === false} onClick={() => setHidden(false)}><Eye />{msg('Показать')}</button>
     </div>
     {problem && <small role="alert">{problem}</small>}
     <div className="actions">
-      <button type="button" onClick={back}>Назад</button>
-      {initial.previous && <button type="button" className="plain danger" title="Фигуры и их видимость сохранятся"
-        aria-disabled={blocked} onClick={() => save({ ...initial, name: null, members: [] })}>Распустить</button>}
+      <button type="button" onClick={back}>{msg('Назад')}</button>
+      {initial.previous && <button type="button" className="plain danger" title={msg("Фигуры и их видимость сохранятся")}
+        aria-disabled={blocked} onClick={() => save({ ...initial, name: null, members: [] })}>{msg('Распустить')}</button>}
       <button className="primary" type="submit" disabled={!request.success || !!problem} aria-disabled={blocked}>
-        <Check />Сохранить
+        <Check />{msg('Сохранить')}
       </button>
     </div>
   </form>;

@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swords, Trash2 } from 'lucide-react';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -10,16 +11,16 @@ import type { Send } from './connection.ts';
 import './initiative.css';
 
 const text = {
-  round: 'Раунд', current: 'Ходит', next: 'Следующий', nextTurn: 'Следующий ход',
-  initiative: 'Инициатива', endCombat: 'Завершить бой', yourTurn: 'Ваш ход',
-  endTurn: 'Завершить ход', youNext: 'Вы следующий', save: 'Сохранить',
-  sort: 'По результатам', score: 'Результат', up: 'Выше', down: 'Ниже',
-  hint: 'Введите результаты и нажмите «По результатам». При ничьей используйте стрелки. Текущий ход сохранится.',
-  invalid: 'Результат должен быть целым числом от −999 до 999.',
-  conflict: 'Очередь или текущий ход изменились. Загрузите текущую очередь и повторите изменения.',
-  reload: 'Загрузить текущую очередь',
-  skipped: 'Повержен · ход пропускается',
-  upcoming: 'Дальше по очереди',
+  round: msg('Раунд'), current: msg('Ходит'), next: msg('Следующий'), nextTurn: msg('Следующий ход'),
+  initiative: msg('Инициатива'), endCombat: msg('Завершить бой'), yourTurn: msg('Ваш ход'),
+  endTurn: msg('Завершить ход'), youNext: msg('Вы следующий'), save: msg('Сохранить'),
+  sort: msg('По результатам'), score: msg('Результат'), up: msg('Выше'), down: msg('Ниже'),
+  hint: msg('Введите результаты и нажмите «По результатам». При ничьей используйте стрелки. Текущий ход сохранится.'),
+  invalid: msg('Результат должен быть целым числом от −999 до 999.'),
+  conflict: msg('Очередь или текущий ход изменились. Загрузите текущую очередь и повторите изменения.'),
+  reload: msg('Загрузить текущую очередь'),
+  skipped: msg('Повержен · ход пропускается'),
+  upcoming: msg('Дальше по очереди'),
 };
 
 type PublicProps = { view: View; images: Map<string, string> };
@@ -97,7 +98,7 @@ function InitiativeEditor({ view, initiative, images, send, disabled, close }: P
           aria-disabled={disabled || !!view.pendingMove || !!view.awaitingLocation}
           checked={view.opportunities !== false}
           onChange={event => { if (!disabled) send({ type: 'opportunities', enabled: event.target.checked }); }} />
-        <span>Атаки по возможности<small>Предупреждать о выходе из досягаемости. Настройка применяется сразу.</small></span>
+        <span>{msg('Атаки по возможности')}<small>{msg('Предупреждать о выходе из досягаемости. Настройка применяется сразу.')}</small></span>
       </label>
       <p>{text.hint}</p>
       {conflict && <div className="initiative-conflict">
@@ -152,28 +153,28 @@ function EndCombat({ view, initiative, images, send, disabled, close }: Props & 
   const blocked = disabled || conflict || !!view.pendingMove || !view.locationId;
   return <Modal title={text.endCombat} close={close}>
     <div className="initiative-editor">
-      <p>Участники сохранят позиции, HP и отметку «Повержен». Расход движения и действий сбросится.</p>
+      <p>{msg('Участники сохранят позиции, HP и отметку «Повержен». Расход движения и действий сбросится.')}</p>
       {mobs.length > 0 && <div>
-        <strong>Кого убрать с карты?</strong>
-        <div className="end-combat-list" role="group" aria-label="Убрать с карты">
+        <strong>{msg('Кого убрать с карты?')}</strong>
+        <div className="end-combat-list" role="group" aria-label={msg("Убрать с карты")}>
           {mobs.map(token => <label key={token.id} className="check">
             <input type="checkbox" checked={remove.includes(token.id)} disabled={blocked}
               onChange={event => setRemove(event.target.checked
                 ? [...remove, token.id] : remove.filter(id => id !== token.id))} />
             <span aria-hidden="true"><Avatar token={token} images={images} /></span>
-            <span>{token.name}<small>{coord(token)}{token.hidden && ' · Скрыт'}{token.defeated && ' · Повержен'}</small></span>
+            <span>{token.name}<small>{coord(token)}{token.hidden && msg(' · Скрыт')}{token.defeated && msg(' · Повержен')}</small></span>
           </label>)}
         </div>
       </div>}
       {conflict && <div className="initiative-conflict">
-        <p role="alert">Состав участников или ход изменился. Обновите список и выберите мобов заново.</p>
-        <button onClick={() => { setRevision(initiative.revision); setRemove([]); }}>Обновить список</button>
+        <p role="alert">{msg('Состав участников или ход изменился. Обновите список и выберите мобов заново.')}</p>
+        <button onClick={() => { setRevision(initiative.revision); setRemove([]); }}>{msg('Обновить список')}</button>
       </div>}
       <div className="actions">
-        <button onClick={close}>Отмена</button>
+        <button onClick={close}>{msg('Отмена')}</button>
         <button className={remove.length ? 'danger wide' : 'primary wide'} disabled={blocked}
           onClick={() => send({ type: 'turn', id: null, revision, remove }, close)}>
-          {remove.length ? <><Trash2 />Завершить бой и убрать · {remove.length}</> : <><Check />{text.endCombat}</>}
+          {remove.length ? <><Trash2 />{msg('Завершить бой и убрать · ')}{remove.length}</> : <><Check />{text.endCombat}</>}
         </button>
       </div>
     </div>
@@ -186,11 +187,10 @@ function DelayTurn({ view, initiative, active, images, send, disabled, close }: 
   const eligible = new Map(view.tokens.filter(t => !t.hidden && !t.defeated).map(t => [t.id, t]));
   const later = initiative.order.slice(initiative.order.indexOf(active.id) + 1)
     .map(id => eligible.get(id)).filter(token => token !== undefined);
-  return <Modal title="Задержать ход" close={close}>
+  return <Modal title={msg("Задержать ход")} close={close}>
     <div className="initiative-editor delay-turn">
-      <p><strong>{active.name}</strong> переместится в очереди сразу за выбранным участником.
-        Ход получит {later[0]?.name}. Задержать ход можно один раз за раунд.</p>
-      <div className="delay-list" role="group" aria-label="После кого ходить">
+      <p><strong>{active.name}</strong>{msg(' переместится в очереди сразу за выбранным участником. Ход получит ')}{later[0]?.name}{msg('. Задержать ход можно один раз за раунд.')}</p>
+      <div className="delay-list" role="group" aria-label={msg("После кого ходить")}>
         {later.map(token =>
           <button key={token.id} type="button" disabled={disabled} data-testid="delay-after" data-token-id={token.id}
             onClick={() => {
@@ -248,11 +248,11 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
         {next && <Person token={next} images={images} label={text.next} role="next" />}
       </div>
       <div className="actions">
-        <button className="primary wide" title={text.nextTurn + ' · Пробел'} disabled={disabled}
+        <button className="primary wide" title={text.nextTurn + msg(' · Пробел')} disabled={disabled}
           onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
           <ArrowRight />{text.nextTurn}</button>
-        <button className="icon" ref={delayButton} disabled={disabled || !canDelay} data-testid="delay-open" aria-label="Задержать ход"
-          title="Задержать ход · Один раз за раунд до расхода движения и действий, пока есть следующие участники"
+        <button className="icon" ref={delayButton} disabled={disabled || !canDelay} data-testid="delay-open" aria-label={msg("Задержать ход")}
+          title={msg("Задержать ход · Один раз за раунд до расхода движения и действий, пока есть следующие участники")}
           onClick={() => setEditing('delay')}><ClockArrowDown /></button>
         <button className="wide plain" disabled={disabled} onClick={() => setEditing('initiative')}><ListOrdered />{text.initiative}</button>
       </div>

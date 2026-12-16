@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 // Keep the original keys for migration. IndexedDB already separates local
 // tables by origin. An installed sheet can visit multiple hosts on one origin.
 export function playerSeatKey(character?: string, origin?: string) {
@@ -22,7 +23,7 @@ function access(name: string, value?: string) {
       finished = true;
       clearTimeout(timeout);
       transaction?.db.close();
-      if (result === undefined) reject(new Error('Недоступно хранилище игрока.'));
+      if (result === undefined) reject(new Error(msg('Недоступно хранилище игрока.')));
       else resolve(result);
     };
     // Private browsing and blocked database upgrades must not stall joining.

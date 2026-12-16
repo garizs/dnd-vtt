@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUp, ChevronDown, RotateCcw, RotateCw } from 'lucide-react';
 import { sizeNames } from '@vtt/shared/table/bestiary.ts';
@@ -44,53 +45,53 @@ function Editor({ token, send, disabled }: Props) {
   }}>
     <button className="figure-toggle" type="button" data-testid="figure-toggle" ref={trigger}
       aria-controls={open ? panel : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
-      <ChevronDown />Фигура
-      <span>{draft && !open ? 'Черновик' : sizeNames[saved.size] + ' · ' + sideNames[saved.side]}</span>
+      <ChevronDown />{msg('Фигура')}
+      <span>{draft && !open ? msg('Черновик') : sizeNames[saved.size] + ' · ' + sideNames[saved.side]}</span>
       <ArrowUp aria-hidden style={{ transform: 'rotate(' + saved.facing + 'deg)' }} />{saved.facing}°
     </button>
     {open && <form id={panel} onSubmit={e => {
       e.preventDefault();
       if (canSave) send({ type: 'figure', id: token.id, revision, figure }, cancel);
     }}>
-      <label>Размер
+      <label>{msg('Размер')}
         <select data-testid="figure-size" disabled={disabled || conflict} value={size}
           onChange={e => setDraft({ ...current, size: e.target.value as Figure['size'] })}>
           {Object.entries(sizeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>
-      <label>Сторона
+      <label>{msg('Сторона')}
         <select data-testid="figure-side" disabled={disabled || conflict} value={side}
           onChange={e => setDraft({ ...current, side: e.target.value as Figure['side'] })}>
           {Object.entries(sideNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>
       <div className="figure-angle">
-        <button type="button" title="Повернуть на 90° влево" aria-label="Повернуть на 90° влево"
+        <button type="button" title={msg("Повернуть на 90° влево")} aria-label={msg("Повернуть на 90° влево")}
           disabled={disabled || conflict || !validAngle}
           onClick={() => setDraft({ ...current, facing: String((facing + 270) % 360) })}><RotateCcw /></button>
-        <label>Поворот, °
+        <label>{msg('Поворот, °')}
           <input data-testid="figure-facing" type="number" min="0" max="359" required inputMode="numeric"
             disabled={disabled || conflict} value={current.facing} aria-invalid={!validAngle}
             onChange={e => setDraft({ ...current, facing: e.target.value })} />
         </label>
-        <button type="button" title="Повернуть на 90° вправо" aria-label="Повернуть на 90° вправо"
+        <button type="button" title={msg("Повернуть на 90° вправо")} aria-label={msg("Повернуть на 90° вправо")}
           disabled={disabled || conflict || !validAngle}
           onClick={() => setDraft({ ...current, facing: String((facing + 90) % 360) })}><RotateCw /></button>
       </div>
-      {big ? <label>Ширина, 4–8 клеток
+      {big ? <label>{msg('Ширина, 4–8 клеток')}
         <input data-testid="figure-space" type="number" min="4" max="8" required inputMode="numeric"
           value={current.space} disabled={disabled || conflict} aria-invalid={!validSpace}
           onChange={e => setDraft({ ...current, space: e.target.value })} />
       </label> : <span className="figure-width">{width} × {width}</span>}
       <small className="figure-direction">
         <ArrowUp aria-hidden style={{ transform: 'rotate(' + (validAngle ? facing : 0) + 'deg)' }} />
-        {validAngle ? '0° вверх · 90° вправо' : 'Введите целое число от 0 до 359°.'}
+        {validAngle ? msg('0° вверх · 90° вправо') : msg('Введите целое число от 0 до 359°.')}
         {big && width && <strong>{width} × {width}</strong>}
       </small>
-      {conflict && <small role="alert">Фигура изменилась в другом окне. Загрузите текущие параметры.</small>}
-      <button type="button" onClick={cancel}>Отмена</button>
-      {conflict ? <button type="button" onClick={() => setDraft(undefined)}>Загрузить</button>
-        : <button className="primary" type="submit" data-testid="figure-save" disabled={!canSave}>Применить</button>}
+      {conflict && <small role="alert">{msg('Фигура изменилась в другом окне. Загрузите текущие параметры.')}</small>}
+      <button type="button" onClick={cancel}>{msg('Отмена')}</button>
+      {conflict ? <button type="button" onClick={() => setDraft(undefined)}>{msg('Загрузить')}</button>
+        : <button className="primary" type="submit" data-testid="figure-save" disabled={!canSave}>{msg('Применить')}</button>}
     </form>}
   </div>;
 }

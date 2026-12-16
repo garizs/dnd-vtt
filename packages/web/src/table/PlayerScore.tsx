@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useState, type Ref } from 'react';
 import type { InitiativeResult } from '@vtt/shared/table/collection.ts';
 import type { RollMode } from '@vtt/shared/table/dice.ts';
@@ -6,13 +7,13 @@ import type { Send } from './connection.ts';
 import './player-score.css';
 
 type Roll = Extract<Command, { type: 'initiativeRoll' }>['roll'];
-const modes = { normal: 'Обычный', advantage: 'Преимущество', disadvantage: 'Помеха' };
+const modes = { normal: msg('Обычный'), advantage: msg('Преимущество'), disadvantage: msg('Помеха') };
 const signed = (n: number) => (n >= 0 ? '+' : '') + n;
 const valid = (value: string) => /^[+-]?\d+$/.test(value) && Math.abs(Number(value)) <= 999;
 
 export function scoreDetail(result: InitiativeResult): string {
-  if (result.kind === 'physical') return 'Физический бросок';
-  return modes[result.mode ?? 'normal'] + ' · к20 [' + result.faces?.join(', ') + '] ' + signed(result.bonus ?? 0);
+  if (result.kind === 'physical') return msg('Физический бросок');
+  return modes[result.mode ?? 'normal'] + msg(' · к20 [') + result.faces?.join(', ') + '] ' + signed(result.bonus ?? 0);
 }
 
 // The sheet already has a selector for the next d20 and applies conditions to that choice.
@@ -46,29 +47,29 @@ export function InitiativeInput({ prefix, bonus, initial, disabled, submit, shee
     else submit({ kind: 'digital', mode, bonus: Number(modifier) });
   }}>
     <div className="score-fields">
-      {!manual && <select disabled={disabled} aria-label="Режим броска инициативы" data-testid={prefix + '-mode'}
+      {!manual && <select disabled={disabled} aria-label={msg("Режим броска инициативы")} data-testid={prefix + '-mode'}
         value={sheetMode?.selected ?? choice}
         onChange={event => (sheetMode?.set ?? setChoice)(event.target.value as RollMode)}>
         {(Object.keys(modes) as RollMode[]).map(key => <option key={key} value={key}>{modes[key]}</option>)}
       </select>}
       {editable ? <div className="score-number">
         <input inputMode="numeric" autoComplete="off" disabled={disabled} aria-invalid={showError}
-          aria-label={manual ? 'Итог с учётом всех бонусов' : 'Поправка к инициативе'}
-          placeholder={manual ? 'Итог с бонусами' : '±0'} data-testid={prefix + (manual ? '-total' : '-bonus')}
+          aria-label={manual ? msg('Итог с учётом всех бонусов') : msg('Поправка к инициативе')}
+          placeholder={manual ? msg('Итог с бонусами') : '±0'} data-testid={prefix + (manual ? '-total' : '-bonus')}
           value={value} onChange={event => setValue(event.target.value.replace('−', '-'))} />
-        <button type="button" disabled={disabled} aria-label="Сменить знак"
+        <button type="button" disabled={disabled} aria-label={msg("Сменить знак")}
           onClick={() => setValue(value.startsWith('-') ? value.slice(1) : '-' + value.replace(/^\+/, ''))}>±</button>
-      </div> : <span data-testid={prefix + '-fixed'}>Из листа <strong>{signed(bonus)}</strong></span>}
+      </div> : <span data-testid={prefix + '-fixed'}>{msg('Из листа ')}<strong>{signed(bonus)}</strong></span>}
     </div>
-    {showError && <small role="alert">Введите целое число от −999 до 999.</small>}
+    {showError && <small role="alert">{msg('Введите целое число от −999 до 999.')}</small>}
     {!manual && sheetMode?.note && <small>{sheetMode.note}</small>}
-    {manual && <small>{bonus !== undefined && 'Из листа ' + signed(bonus) + '. '}Укажите итог с учётом всех бонусов.</small>}
+    {manual && <small>{bonus !== undefined && msg('Из листа ') + signed(bonus) + '. '}{msg('Укажите итог с учётом всех бонусов.')}</small>}
     <button className="primary" type="submit" disabled={disabled || invalid} data-testid={prefix + (manual ? '-send' : '-roll')}>
-      {manual ? 'Записать инициативу' : 'Бросить к20' + (invalid ? '' : ' ' + signed(bonus ?? Number(modifier)))}
+      {manual ? msg('Записать инициативу') : msg('Бросить к20') + (invalid ? '' : ' ' + signed(bonus ?? Number(modifier)))}
     </button>
     <button type="button" className="score-switch" disabled={disabled}
       data-testid={prefix + (manual ? '-digital' : '-physical')} onClick={() => setManual(!manual)}>
-      {manual ? 'Бросить за столом' : 'Ввести результат с кубика'}
+      {manual ? msg('Бросить за столом') : msg('Ввести результат с кубика')}
     </button>
   </form>;
 }
@@ -86,12 +87,12 @@ export function PlayerScore({ view, send, disabled, sheetMode, ref }: Props) {
   if (!request) return null;
   const { call, id } = request;
   const result = call.entries[id];
-  return <section ref={ref} className="player-score" data-testid="player-score" tabIndex={-1} aria-label="Инициатива">
+  return <section ref={ref} className="player-score" data-testid="player-score" tabIndex={-1} aria-label={msg("Инициатива")}>
     <div role="status" aria-atomic="true">
       {result ? <div data-testid="player-score-result">
-        <strong>Инициатива принята · <span data-testid="player-score-value">{result.total}</span></strong>
+        <strong>{msg('Инициатива принята · ')}<span data-testid="player-score-value">{result.total}</span></strong>
         <small>{scoreDetail(result)}</small>
-      </div> : <strong>Мастер собирает инициативу</strong>}
+      </div> : <strong>{msg('Мастер собирает инициативу')}</strong>}
     </div>
     {!result && <InitiativeInput key={call.id + id} prefix="player-score" bonus={call.bonuses[id]}
       disabled={disabled} sheetMode={sheetMode} submit={roll => send({

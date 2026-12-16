@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { KeyRound, RefreshCw, Smartphone } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -7,22 +8,22 @@ import { Modal } from './Editor.tsx';
 import './recovery.css';
 
 const text = {
-  recover: 'Вернуть героя',
-  transfer: 'Передать героя',
-  transferTitle: 'Передать героя на другой телефон',
-  phoneHint: 'Сообщите код лично мастеру и дождитесь передачи героя. Оставьте это окно открытым.',
-  privateCode: 'Код для мастера',
-  lifetime: 'Код действует до 2 минут. Не показывайте его другим игрокам.',
-  requesting: 'Получаем код…',
-  unavailable: 'Код недоступен. Запросите новый, когда соединение восстановится.',
-  expired: 'Время кода истекло. Запросите новый и сообщите его мастеру.',
-  newCode: 'Получить новый код',
-  close: 'Закрыть',
-  online: 'Герой сейчас подключён с другого устройства.',
-  offline: 'Герой сейчас не в сети.',
-  revoke: 'Прежний телефон потеряет доступ. Позиция, ход и запас движения сохранятся.',
-  gmHint: 'Игрок открывает ссылку или сканирует QR и нажимает «Вернуть героя». Введите код с его экрана.',
-  enterCode: 'Код с нового телефона',
+  recover: msg('Вернуть героя'),
+  transfer: msg('Передать героя'),
+  transferTitle: msg('Передать героя на другой телефон'),
+  phoneHint: msg('Сообщите код лично мастеру и дождитесь передачи героя. Оставьте это окно открытым.'),
+  privateCode: msg('Код для мастера'),
+  lifetime: msg('Код действует до 2 минут. Не показывайте его другим игрокам.'),
+  requesting: msg('Получаем код…'),
+  unavailable: msg('Код недоступен. Запросите новый, когда соединение восстановится.'),
+  expired: msg('Время кода истекло. Запросите новый и сообщите его мастеру.'),
+  newCode: msg('Получить новый код'),
+  close: msg('Закрыть'),
+  online: msg('Герой сейчас подключён с другого устройства.'),
+  offline: msg('Герой сейчас не в сети.'),
+  revoke: msg('Прежний телефон потеряет доступ. Позиция, ход и запас движения сохранятся.'),
+  gmHint: msg('Игрок открывает ссылку или сканирует QR и нажимает «Вернуть героя». Введите код с его экрана.'),
+  enterCode: msg('Код с нового телефона'),
 };
 
 type Props = { send: Send; disabled: boolean };
@@ -117,7 +118,7 @@ function TransferDialog({ hero, online, send, disabled, error, close, playUrl }:
       <p className={online ? 'connected' : undefined}>{online ? text.online : text.offline}</p>
       <p>{text.revoke}</p>
       <div className="recovery-link">
-        {qr && <img src={qr} alt="Страница входа игрока" />}
+        {qr && <img src={qr} alt={msg("Страница входа игрока")} />}
         <div><p id={hintId}>{text.gmHint}</p><small>{playUrl}</small></div>
       </div>
       <label>{text.enterCode}

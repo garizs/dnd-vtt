@@ -1,10 +1,11 @@
+import { msg } from './i18n.ts';
 import type { ReactNode } from 'react';
 import { Circle, Crown, Diamond, Heart, Moon, Star, Triangle, UsersRound, Zap } from 'lucide-react';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 
 type Props = { view: Pick<View, 'tokens' | 'online'>; images: Map<string, string> };
-const text = { connected: 'В сети', waiting: 'Ждём игроков' };
+const text = { connected: msg('В сети'), waiting: msg('Ждём игроков') };
 const symbols = [Star, Heart, Diamond, Moon, Crown, Triangle, Zap, Circle];
 const publicHero = (token: Token) => token.kind === 'hero' && !token.hidden;
 

@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Footprints, MapPinPlus, Move, Pencil, RotateCw, TriangleAlert, Undo2, X } from 'lucide-react';
 import { coord, sameCell, type Cell, type Command, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -21,7 +22,7 @@ export function Meter({ actor, plan, view, send, edit, disabled }: {
       {!view.initiative || view.turn === actor.id ? <MovementModeSelect {...{ actor, view, send, disabled }} />
         : <span><Footprints />{label}</span>}
       <strong aria-live="polite" title={label}>{plan.mine ? plan.remaining + ' / ' : ''}{plan.budget} {ru.feet}</strong>
-      {edit && <button type="button" className="icon" data-testid="action-correct" title="Исправить расход движения"
+      {edit && <button type="button" className="icon" data-testid="action-correct" title={msg("Исправить расход движения")}
         disabled={disabled} onClick={edit}><Pencil /></button>}
     </header>
     {plan.mine && <div className="track">
@@ -99,7 +100,7 @@ export function MovePreview({ actor, view, plan, at, gm, send, disabled, cancel,
     return () => cancelAnimationFrame(frame);
   }, [at.x, at.y, pinned, risk, reason]);
   const fear = reason === 'blocked' && plan.strictness !== 'off' && fearLimit(actor, view.tokens)?.(actor, at) === false;
-  const details = fear ? 'Нельзя приближаться к источнику страха.'
+  const details = fear ? msg('Нельзя приближаться к источнику страха.')
     : reason === 'range' ? [ru.missing, path!.cost - remaining, ru.feet].join(' ')
     : reason === 'access' ? ru.waiting : reason ? ru[reason]
     : plan.free ? ru.freeHint : [ru.after, Math.max(0, remaining - path!.cost), ru.feet].join(' ');
@@ -115,31 +116,31 @@ export function MovePreview({ actor, view, plan, at, gm, send, disabled, cancel,
       preview: !relocate && path ? { path: path.cells, cost: path.cost, risk } : undefined,
     }, cancel);
   }
-  const addLabel = full ? 'Достигнут предел точек маршрута' : 'Добавить точку маршрута · ' + coord(at);
-  const undoLabel = last && 'Убрать последнюю точку маршрута · ' + coord(last);
+  const addLabel = full ? msg('Достигнут предел точек маршрута') : msg('Добавить точку маршрута · ') + coord(at);
+  const undoLabel = last && msg('Убрать последнюю точку маршрута · ') + coord(last);
   return <div ref={preview} className={'preview route-preview' + (warn ? ' overrun' : reason ? ' refused' : '')}>
     <div aria-live="polite">
       <strong>{coord(actor)} → {coord(at)}{path && ' · ' + path.cost + ' ' + ru.feet}</strong>
       <span>{details}</span>
-      {pinned && <small>{full ? 'Выберите конечную клетку' : 'Выберите следующую клетку'}</small>}
-      {risk && <span className="move-risk" data-testid="move-risk"><TriangleAlert />Риск атаки по возможности</span>}
+      {pinned && <small>{full ? msg('Выберите конечную клетку') : msg('Выберите следующую клетку')}</small>}
+      {risk && <span className="move-risk" data-testid="move-risk"><TriangleAlert />{msg('Риск атаки по возможности')}</span>}
     </div>
     <div className="actions">
       <button type="button" data-testid="waypoint-add" className="waypoint-add" title={addLabel} aria-label={addLabel}
         disabled={disabled || !path || pinned || full} onClick={() => setWaypoints([...waypoints, at])}>
-        <MapPinPlus />{last ? waypoints.length + '/' + maxWaypoints : 'Точка'}
+        <MapPinPlus />{last ? waypoints.length + '/' + maxWaypoints : msg('Точка')}
       </button>
       {last && <button type="button" data-testid="waypoint-undo" className="icon" title={undoLabel} aria-label={undoLabel}
         disabled={disabled} onClick={() => setWaypoints(waypoints.slice(0, -1))}><Undo2 /></button>}
       {check.retry ? <button type="button" className="primary" data-testid="route-retry" onClick={check.retry}>
-        <RotateCw />Повторить проверку
+        <RotateCw />{msg('Повторить проверку')}
       </button> : (!reason || override || warn) && <button type="button" data-testid="move-confirm"
         className={override ? 'danger' : 'primary'} disabled={disabled || check.waiting} onClick={() => confirm()}>
-        <Check />{check.waiting ? 'Проверяем путь…' : warn ? 'Идти сверх лимита' : override ? ru.override : ru.move + ' · ' + coord(at)}
+        <Check />{check.waiting ? msg('Проверяем путь…') : warn ? msg('Идти сверх лимита') : override ? ru.override : ru.move + ' · ' + coord(at)}
       </button>}
       {gm && reason !== 'occupied' && <button type="button" data-testid="move-relocate" disabled={disabled}
-        title="Телепортация или вынужденное перемещение без расхода движения и атак по возможности"
-        onClick={() => confirm(true)}><Move />Перенести без затрат</button>}
+        title={msg("Телепортация или вынужденное перемещение без расхода движения и атак по возможности")}
+        onClick={() => confirm(true)}><Move />{msg('Перенести без затрат')}</button>}
       <button type="button" className="icon" aria-label={ru.cancel} title={ru.cancel} onClick={cancel}><X /></button>
     </div>
   </div>;

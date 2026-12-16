@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   BrickWall, Brush, Check, ChevronLeft, ChevronRight, Columns2, DoorClosed, DoorOpen, Eraser,
@@ -10,12 +11,12 @@ import type { Send } from './connection.ts';
 import './terrain.css';
 
 const tools = {
-  select: { label: 'Выбор', icon: MousePointer2 },
-  wall: { label: 'Стена', icon: BrickWall },
-  polyline: { label: 'Ломаная', icon: Waypoints },
-  door: { label: 'Дверь', icon: DoorClosed },
-  window: { label: 'Окно', icon: Columns2 },
-  brush: { label: 'Местность', icon: Brush },
+  select: { label: msg('Выбор'), icon: MousePointer2 },
+  wall: { label: msg('Стена'), icon: BrickWall },
+  polyline: { label: msg('Ломаная'), icon: Waypoints },
+  door: { label: msg('Дверь'), icon: DoorClosed },
+  window: { label: msg('Окно'), icon: Columns2 },
+  brush: { label: msg('Местность'), icon: Brush },
 };
 type Tool = keyof typeof tools;
 type Draft = {
@@ -71,9 +72,9 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
     if (selected && selection && !locked) apply({ kind: 'remove', index: selection.index });
   }
   const controls = revision != null && <button type="button" className="terrain-open" data-testid="terrain-open"
-    aria-pressed={!!draft} aria-keyshortcuts="W" aria-label="Стены и местность" disabled={disabled || blocked}
-    title={draft ? 'Закрыть редактор стен · Esc' : 'Стены и местность · W'} onClick={draft ? close : open}>
-    <BrickWall /><span>Стены</span>
+    aria-pressed={!!draft} aria-keyshortcuts="W" aria-label={msg("Стены и местность")} disabled={disabled || blocked}
+    title={draft ? msg('Закрыть редактор стен · Esc') : msg('Стены и местность · W')} onClick={draft ? close : open}>
+    <BrickWall /><span>{msg('Стены')}</span>
   </button>;
   const actions = { controls, open, close, undo, remove };
   if (!draft || blocked) return { ...actions, panel: undefined, placement: undefined };
@@ -98,9 +99,9 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
   const rule = (alternate: boolean, level: Strictness) =>
     apply({ kind: 'rules', alternating: alternate, strictness: level });
   const panel = <aside className="panel terrain-editor" data-testid="terrain-editor">
-    <header><h2>Стены и местность</h2><b title="Отрезков на карте">{walls.length}</b></header>
-    <small>Изменения сохраняются сразу.</small>
-    <div className="terrain-tools" role="group" aria-label="Инструмент карты" inert={disabled || !!reset}>
+    <header><h2>{msg('Стены и местность')}</h2><b title={msg("Отрезков на карте")}>{walls.length}</b></header>
+    <small>{msg('Изменения сохраняются сразу.')}</small>
+    <div className="terrain-tools" role="group" aria-label={msg("Инструмент карты")} inert={disabled || !!reset}>
       {(Object.keys(tools) as Tool[]).map(kind => {
         const { label, icon: Icon } = tools[kind];
         return <button key={kind} data-testid={'terrain-' + kind} aria-pressed={tool === kind}
@@ -108,23 +109,23 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
       })}
     </div>
     {conflict ? <>
-      <small role="alert">Преграды изменились в другом окне. Начните линию заново.</small>
-      <button onClick={() => update({ points: [], revision })}>Сбросить вершины</button>
+      <small role="alert">{msg('Преграды изменились в другом окне. Начните линию заново.')}</small>
+      <button onClick={() => update({ points: [], revision })}>{msg('Сбросить вершины')}</button>
     </> : <div className="terrain-fields" inert={locked}>
       {tool === 'select' ? <>
         <div className="terrain-pick">
-          <button className="icon" aria-label="Предыдущий отрезок" disabled={!walls.length}
+          <button className="icon" aria-label={msg("Предыдущий отрезок")} disabled={!walls.length}
             onClick={() => select(index <= 0 ? walls.length - 1 : index - 1)}><ChevronLeft /></button>
           <small role="status">{selected ? <>
             <strong>{tools[selected.kind].label} №{index + 1}
-              {selected.kind === 'door' && (selected.closed ? ' · закрыта' : ' · открыта')}</strong>
+              {selected.kind === 'door' && (selected.closed ? msg(' · закрыта') : msg(' · открыта'))}</strong>
             {position(selected.from)} → {position(selected.to)}
-          </> : walls.length ? 'Нажмите на отрезок или выберите стрелками.' : 'Выберите инструмент для рисования.'}</small>
-          <button className="icon" aria-label="Следующий отрезок" disabled={!walls.length}
+          </> : walls.length ? msg('Нажмите на отрезок или выберите стрелками.') : msg('Выберите инструмент для рисования.')}</small>
+          <button className="icon" aria-label={msg("Следующий отрезок")} disabled={!walls.length}
             onClick={() => select((index + 1) % walls.length)}><ChevronRight /></button>
         </div>
         {selected && <>
-          <div className="terrain-row" role="group" aria-label="Изменить тип отрезка">
+          <div className="terrain-row" role="group" aria-label={msg("Изменить тип отрезка")}>
             {(['wall', 'door', 'window'] as const).map(material =>
               <button key={material} data-testid={'terrain-edit-' + material} aria-pressed={selected.kind === material}
                 onClick={() => selected.kind !== material && apply({ kind: 'edit', index, material,
@@ -133,72 +134,72 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
           <div className="actions">
             {selected.kind === 'door' && <button className="primary" data-testid="terrain-toggle"
               onClick={() => apply({ kind: 'edit', index, material: 'door', closed: !selected.closed })}>
-              {selected.closed ? <DoorOpen /> : <DoorClosed />}{selected.closed ? 'Открыть дверь' : 'Закрыть дверь'}
+              {selected.closed ? <DoorOpen /> : <DoorClosed />}{selected.closed ? msg('Открыть дверь') : msg('Закрыть дверь')}
             </button>}
             <button className="danger" data-testid="terrain-delete" onClick={remove} aria-keyshortcuts="Delete">
-              <Trash2 />Удалить</button>
+              <Trash2 />{msg('Удалить')}</button>
           </div>
         </>}
       </> : tool === 'brush' ? <>
-        <div className="terrain-row" role="group" aria-label="Трудная местность">
+        <div className="terrain-row" role="group" aria-label={msg("Трудная местность")}>
           <button data-testid="terrain-paint" aria-pressed={difficult} onClick={() => update({ difficult: true })}>
-            <Brush />Трудная</button>
+            <Brush />{msg('Трудная')}</button>
           <button data-testid="terrain-erase" aria-pressed={!difficult} onClick={() => update({ difficult: false })}>
-            <Eraser />Стереть</button>
+            <Eraser />{msg('Стереть')}</button>
         </div>
-        <div className="terrain-radius" role="group" aria-label="Диаметр кисти в клетках">
-          <small>Ширина, клеток</small>
+        <div className="terrain-radius" role="group" aria-label={msg("Диаметр кисти в клетках")}>
+          <small>{msg('Ширина, клеток')}</small>
           {stamps.map((_, r) => <button key={r} data-testid={'terrain-radius-' + r} aria-pressed={radius === r}
             onClick={() => update({ radius: r })}>{2 * r + 1}</button>)}
         </div>
-        <p>Нажмите на клетку или проведите кистью по карте.</p>
+        <p>{msg('Нажмите на клетку или проведите кистью по карте.')}</p>
       </> : <>
         <label className="check"><input type="checkbox" checked={snap} data-testid="terrain-snap"
-          onChange={e => update({ snap: e.target.checked })} />Привязка к углам клеток</label>
-        <p>{tool === 'polyline' ? 'Отметьте вершины стены по порядку.'
-          : tool === 'wall' ? 'Укажите начало и конец стены или протяните линию.'
-          : 'Отметьте края проёма на стене. Для наклонной стены отключите привязку к углам.'}</p>
+          onChange={e => update({ snap: e.target.checked })} />{msg('Привязка к углам клеток')}</label>
+        <p>{tool === 'polyline' ? msg('Отметьте вершины стены по порядку.')
+          : tool === 'wall' ? msg('Укажите начало и конец стены или протяните линию.')
+          : msg('Отметьте края проёма на стене. Для наклонной стены отключите привязку к углам.')}</p>
         {tool === 'polyline' && <button className="primary" data-testid="terrain-finish" disabled={points.length < 2}
-          onClick={() => draw(points, true)}><Check />Завершить · {points.length} из {limit}</button>}
+          onClick={() => draw(points, true)}><Check />{msg('Завершить · ')}{points.length}{msg(' из ')}{limit}</button>}
       </>}
     </div>}
     <div className="terrain-rules" inert={locked || !!points.length}>
-      <strong>Правила кампании</strong>
+      <strong>{msg('Правила кампании')}</strong>
       {/* PHB 2014 p. 192 (grid), DMG 2014 pp. 251–252 (alternating diagonals). */}
-      <label className="check" title="PHB 2014, с. 192 · DMG 2014, с. 251–252">
+      <label className="check" title={msg("PHB 2014, с. 192 · DMG 2014, с. 251–252")}>
         <input type="checkbox" data-testid="terrain-alternating" checked={alternating}
-          onChange={e => rule(e.target.checked, strictness)} />Диагонали 5–10–5 фт
+          onChange={e => rule(e.target.checked, strictness)} />{msg('Диагонали 5–10–5 фт')}
       </label>
-      <label>Проверка движения игроков
+      <label>{msg('Проверка движения игроков')}
         <select data-testid="terrain-strictness" value={strictness}
           onChange={e => rule(alternating, e.target.value as Strictness)}>
-          <option value="block">Блокировать</option><option value="warn">Предупреждать</option>
-          <option value="off">Выключить</option>
+          <option value="block">{msg('Блокировать')}</option><option value="warn">{msg('Предупреждать')}</option>
+          <option value="off">{msg('Выключить')}</option>
         </select>
       </label>
-      <small>{strictness === 'block' ? 'Действуют преграды и запас движения.'
-        : strictness === 'warn' ? 'Можно превысить запас движения. Преграды остаются.'
-        : 'Остаются запреты на туман и занятую конечную клетку.'}</small>
+      <small>{strictness === 'block' ? msg('Действуют преграды и запас движения.')
+        : strictness === 'warn' ? msg('Можно превысить запас движения. Преграды остаются.')
+        : msg('Остаются запреты на туман и занятую конечную клетку.')}</small>
     </div>
     <div className="terrain-end">
       {reset ? <>
-        <small role="alert">{terrainSource ? 'Вернуть стены и проёмы из UVTT и убрать трудную местность?'
-          : 'Удалить все преграды и трудную местность на этой карте?'}</small>
+        <small role="alert">{terrainSource ? msg('Вернуть стены и проёмы из UVTT и убрать трудную местность?')
+          : msg('Удалить все преграды и трудную местность на этой карте?')}</small>
         <div className="terrain-row">
-          <button disabled={disabled} onClick={() => update({ reset: false })}>Отмена</button>
+          <button disabled={disabled} onClick={() => update({ reset: false })}>{msg('Отмена')}</button>
           <button className="danger" data-testid="terrain-confirm-reset" disabled={disabled}
-            onClick={() => apply({ kind: 'reset' })}>Сбросить</button>
+            onClick={() => apply({ kind: 'reset' })}>{msg('Сбросить')}</button>
         </div>
       </> : <>
         <button className="plain" data-testid="terrain-undo" aria-keyshortcuts="Control+Z"
           disabled={disabled || (!points.length && !view.undo)} onClick={undo}>
-          <Undo2 />{points.length ? 'Убрать вершину' : 'Отменить ' + (view.undo?.label ?? 'правку')} · Ctrl+Z
+          <Undo2 />{points.length ? msg('Убрать вершину') : msg('Отменить ') + (view.undo?.label ?? msg('правку'))} · Ctrl+Z
         </button>
         <div className="actions">
           <button className="plain" data-testid="terrain-reset" disabled={locked || !!points.length ||
             (!terrainSource && !walls.length && !view.terrain?.difficult)} onClick={() => update({ reset: true, revision })}>
-            <RotateCcw />{terrainSource ? 'Вернуть из UVTT' : 'Очистить'}</button>
-          <button data-testid="terrain-close" onClick={close}>Закрыть</button>
+            <RotateCcw />{terrainSource ? msg('Вернуть из UVTT') : msg('Очистить')}</button>
+          <button data-testid="terrain-close" onClick={close}>{msg('Закрыть')}</button>
         </div>
       </>}
     </div>
@@ -348,7 +349,7 @@ export function TerrainLayer({ view, placement }: { view: View; placement?: Terr
     </svg>
     {placement && <button type="button" className="terrain-aim" data-testid="terrain-aim" ref={target}
       aria-disabled={locked} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter"
-      aria-label={tools[placement.tool].label + ' · Стрелки и Enter' +
+      aria-label={tools[placement.tool].label + msg(' · Стрелки и Enter') +
         (cursor ? ' · ' + (brush ? coord(cursor) : position(cursor)) : '')}
       onPointerDown={event => {
         if (locked || !event.isPrimary || event.button !== 0) return;

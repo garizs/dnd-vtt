@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Brush, Check, CloudFog, Eye, EyeOff, Pentagon, RectangleHorizontal, Undo2 } from 'lucide-react';
 import { defaultGrid, sameCell, type Cell, type Grid, type View } from '@vtt/shared/table/protocol.ts';
@@ -7,9 +8,9 @@ import type { Send } from './connection.ts';
 import './fog.css';
 
 const tools = {
-  brush: { label: 'Кисть', icon: Brush, hint: 'Нажмите на клетку или проведите кистью по карте.' },
-  rect: { label: 'Прямоугольник', icon: RectangleHorizontal, hint: 'Протяните от одной угловой клетки до противоположной.' },
-  polygon: { label: 'Контур', icon: Pentagon, hint: 'Отметьте вершины многоугольника на узлах сетки. Нажмите на первую вершину, чтобы замкнуть контур.' },
+  brush: { label: msg('Кисть'), icon: Brush, hint: msg('Нажмите на клетку или проведите кистью по карте.') },
+  rect: { label: msg('Прямоугольник'), icon: RectangleHorizontal, hint: msg('Протяните от одной угловой клетки до противоположной.') },
+  polygon: { label: msg('Контур'), icon: Pentagon, hint: msg('Отметьте вершины многоугольника на узлах сетки. Нажмите на первую вершину, чтобы замкнуть контур.') },
 };
 type Draft = FogShape & {
   mask: string; history: string[]; reveal: boolean; revision: number; mapRevision: number;
@@ -41,8 +42,8 @@ export function useFogTool(view: View, send: Send, disabled: boolean) {
   }
   const controls = revision != null && <button type="button" className="fog-open" data-testid="fog-open"
     disabled={disabled || blocked} aria-pressed={!!draft} aria-keyshortcuts="F"
-    aria-label="Туман войны" title={draft ? 'Отменить правки тумана · Esc' : 'Туман войны · F'} onClick={draft ? close : open}>
-    <CloudFog /><span>Туман</span>
+    aria-label={msg("Туман войны")} title={draft ? msg('Отменить правки тумана · Esc') : msg('Туман войны · F')} onClick={draft ? close : open}>
+    <CloudFog /><span>{msg('Туман')}</span>
   </button>;
   if (!draft || blocked) return { controls, open, close, undo };
 
@@ -68,54 +69,54 @@ export function useFogTool(view: View, send: Send, disabled: boolean) {
     },
   };
   const panel = <aside className="panel fog-editor" data-testid="fog-editor">
-    <header><h2>Туман войны</h2><b>Черновик</b></header>
-    <small className="fog-note"><EyeOff />Изменения видите только вы</small>
+    <header><h2>{msg('Туман войны')}</h2><b>{msg('Черновик')}</b></header>
+    <small className="fog-note"><EyeOff />{msg('Изменения видите только вы')}</small>
     <div className="fog-options" inert={locked}>
-      <div className="fog-row" role="group" aria-label="Видимость клеток">
+      <div className="fog-row" role="group" aria-label={msg("Видимость клеток")}>
         <button data-testid="fog-reveal" aria-pressed={reveal} disabled={!!points.length}
-          onClick={() => edit({ ...draft, reveal: true })}><Eye />Открывать</button>
+          onClick={() => edit({ ...draft, reveal: true })}><Eye />{msg('Открывать')}</button>
         <button data-testid="fog-hide" aria-pressed={!reveal} disabled={!!points.length}
-          onClick={() => edit({ ...draft, reveal: false })}><EyeOff />Закрывать</button>
+          onClick={() => edit({ ...draft, reveal: false })}><EyeOff />{msg('Закрывать')}</button>
       </div>
-      <div className="fog-row fog-tools" role="group" aria-label="Инструмент">
+      <div className="fog-row fog-tools" role="group" aria-label={msg("Инструмент")}>
         {(['brush', 'rect', 'polygon'] as const).map(tool => {
           const { icon: Icon, label } = tools[tool];
           return <button key={tool} aria-pressed={kind === tool} disabled={!!points.length}
             data-testid={'fog-' + tool} onClick={() => edit({ ...draft, kind: tool })}><Icon />{label}</button>;
         })}
       </div>
-      {kind === 'brush' && <div className="fog-width" role="group" aria-label="Ширина кисти в клетках">
-        <small>Ширина, клеток</small>
+      {kind === 'brush' && <div className="fog-width" role="group" aria-label={msg("Ширина кисти в клетках")}>
+        <small>{msg('Ширина, клеток')}</small>
         {[0, 1, 2].map(r => <button key={r} aria-pressed={radius === r}
           onClick={() => edit({ ...draft, radius: r })}>{2 * r + 1}</button>)}
       </div>}
       <p>{tools[kind].hint}</p>
       {kind === 'polygon' && <button data-testid="fog-finish" disabled={points.length < 3}
-        onClick={() => commit(preview)}>Замкнуть контур · {points.length}</button>}
+        onClick={() => commit(preview)}>{msg('Замкнуть контур · ')}{points.length}</button>}
       <div className="fog-row">
-        <button data-testid="fog-reveal-all" disabled={!!points.length} onClick={() => commit(all, false)}>Открыть всё</button>
-        <button data-testid="fog-hide-all" disabled={!!points.length} onClick={() => commit(fillFog(grid, false), true)}>Закрыть всё</button>
+        <button data-testid="fog-reveal-all" disabled={!!points.length} onClick={() => commit(all, false)}>{msg('Открыть всё')}</button>
+        <button data-testid="fog-hide-all" disabled={!!points.length} onClick={() => commit(fillFog(grid, false), true)}>{msg('Закрыть всё')}</button>
       </div>
       <button className="plain" data-testid="fog-undo" aria-keyshortcuts="Control+Z"
         disabled={!points.length && !history.length} onClick={undo}>
-        <Undo2 />{points.length ? 'Убрать вершину' : 'Отменить правку'} · Ctrl+Z
+        <Undo2 />{points.length ? msg('Убрать вершину') : msg('Отменить правку')} · Ctrl+Z
       </button>
     </div>
-    <header className="fog-count"><strong>Открыто клеток</strong><b>{shown?.size ?? total} из {total}</b></header>
+    <header className="fog-count"><strong>{msg('Открыто клеток')}</strong><b>{shown?.size ?? total}{msg(' из ')}{total}</b></header>
     {conflict ? <>
-      <small role="alert">Карта или туман изменились в другом окне. На столе уже новая версия. Этот черновик применить нельзя.</small>
-      <button disabled={disabled} onClick={open}>Начать заново</button>
+      <small role="alert">{msg('Карта или туман изменились в другом окне. На столе уже новая версия. Этот черновик применить нельзя.')}</small>
+      <button disabled={disabled} onClick={open}>{msg('Начать заново')}</button>
     </> : <>
-      {!!waiting.length && <small className="fog-warning" role="status">Под туманом · {waiting.map(t => t.name).join(', ')}.
-        {' '}Чтобы игрок увидел карту на телефоне, откройте все клетки его героя.</small>}
-      <small>{privateScene ? 'Игроки увидят изменения при показе карты.' : 'После подтверждения карта обновится на ТВ и телефонах.'}</small>
+      {!!waiting.length && <small className="fog-warning" role="status">{msg('Под туманом · ')}{waiting.map(t => t.name).join(', ')}.
+        {' '}{msg('Чтобы игрок увидел карту на телефоне, откройте все клетки его героя.')}</small>}
+      <small>{privateScene ? msg('Игроки увидят изменения при показе карты.') : msg('После подтверждения карта обновится на ТВ и телефонах.')}</small>
     </>}
     <div className="actions">
-      <button data-testid="fog-cancel" disabled={disabled} onClick={close}>Отмена</button>
+      <button data-testid="fog-cancel" disabled={disabled} onClick={close}>{msg('Отмена')}</button>
       <button className="primary" data-testid="fog-apply" disabled={locked || !changed || unfinished}
         onClick={() => send({ type: 'fog', mask: preview === all ? null : preview,
           revision: draft.revision, mapRevision: draft.mapRevision }, close)}>
-        <Check />{privateScene ? 'Сохранить' : 'Применить'}
+        <Check />{privateScene ? msg('Сохранить') : msg('Применить')}
       </button>
     </div>
   </aside>;

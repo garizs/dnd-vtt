@@ -1,3 +1,4 @@
+import { msg } from '../src/table/i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Character } from '@sheet/rules/character';
 import { contextualRollMode } from '@sheet/rules/rollcontext';
@@ -65,17 +66,17 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
   if (focusInitiative && view.self) {
     const result = view.initiativeCall?.entries[view.self];
     return <div className="session-banner">
-      <span role="status"><b>{result ? 'Инициатива принята · ' + result.total : 'Мастер собирает инициативу'}</b>
+      <span role="status"><b>{result ? msg('Инициатива принята · ') + result.total : msg('Мастер собирает инициативу')}</b>
         <small>{view.locationName}</small></span>
       <button className={result ? undefined : 'primary'} data-testid="sheet-score-enter" onClick={focusInitiative}>
-        Открыть «Бой»
+        {msg('Открыть «Бой»')}
       </button>
     </div>;
   }
   if (!view.initiative || entered) return null;
   return <div className="session-banner">
-    <span><b>Начался бой</b><small>{view.locationName} · раунд {view.initiative?.round}</small></span>
-    <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>Вступить в бой</button>
+    <span><b>{msg('Начался бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative?.round}</small></span>
+    <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>{msg('Вступить в бой')}</button>
   </div>;
 }
 
@@ -97,7 +98,7 @@ function Join({ c, sheet }: TableCombatProps) {
     try {
       const profile = heroProfile.safeParse(deriveProfile(c, sheet));
       if (profile.success) return { profile: profile.data };
-      return { problem: 'Проверьте характеристики и ресурсы перед подключением.' };
+      return { problem: msg('Проверьте характеристики и ресурсы перед подключением.') };
     } catch (err) { return { problem: (err as Error).message }; }
   }, [c, sheet]);
   const { profile } = derived;
@@ -112,54 +113,54 @@ function Join({ c, sheet }: TableCombatProps) {
     });
   }, [submit, ready, profile, view, busy, send, color, code, c.portrait]);
   if (view?.paused) return <div className="session-card" role="status">
-    <b>Вы за столом</b>
-    <p>{error} Подключение сохранено.</p>
-    <button onClick={() => leave(false)}>Отключиться</button>
+    <b>{msg('Вы за столом')}</b>
+    <p>{error}{msg(' Подключение сохранено.')}</p>
+    <button onClick={() => leave(false)}>{msg('Отключиться')}</button>
   </div>;
   if (view) return <div className="session-card">
-    <b>Это место связано с другим героем</b>
-    <p>Выберите в списке героя, с которым подключались к этому столу.</p>
-    <button onClick={() => leave(false)}>Отключиться</button>
+    <b>{msg('Это место связано с другим героем')}</b>
+    <p>{msg('Выберите в списке героя, с которым подключались к этому столу.')}</p>
+    <button onClick={() => leave(false)}>{msg('Отключиться')}</button>
   </div>;
   if (active && waiting) return <WaitingForGM waiting={waiting} send={send} disabled={busy || !ready} />;
   if (active && pin) return <div className="session-card" role="status">
-    <b>Покажите код мастеру</b>
+    <b>{msg('Покажите код мастеру')}</b>
     <div className="session-pin" data-testid="sheet-pin">{pin}</div>
-    <p>Мастер выберет «{c.name}» и введёт код в течение двух минут. Вы продолжите с того же хода. На прежнем телефоне игра отключится.</p>
-    <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>Получить новый код</button>
-    <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>Отмена</button>
+    <p>{msg('Мастер выберет «')}{c.name}{msg('» и введёт код в течение двух минут. Вы продолжите с того же хода. На прежнем телефоне игра отключится.')}</p>
+    <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>{msg('Получить новый код')}</button>
+    <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
   </div>;
   return <details className="session-card" open={!!invite || active || undefined}>
-    <summary>Подключиться к столу</summary>
-    <p>Подключитесь к Wi-Fi мастера. На его ПК попадут боевые параметры только этого героя. Заметки и другие герои останутся на телефоне.</p>
+    <summary>{msg('Подключиться к столу')}</summary>
+    <p>{msg('Подключитесь к Wi-Fi мастера. На его ПК попадут боевые параметры только этого героя. Заметки и другие герои останутся на телефоне.')}</p>
     {profile && <div className="session-profile"><strong>{profile.name}</strong>
-      <span>HP {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>КД {profile.ac}</span>
-      <span>Инициатива {profile.initiative >= 0 ? '+' : ''}{profile.initiative}</span>
-      <span>{profile.speed} фт</span></div>}
-    <div className="session-colors" role="group" aria-label="Цвет миниатюры">
-      {colors.map((value, i) => <button key={value} type="button" aria-label={'Цвет ' + (i + 1)}
+      <span>HP {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{profile.ac}</span>
+      <span>{msg('Инициатива ')}{profile.initiative >= 0 ? '+' : ''}{profile.initiative}</span>
+      <span>{profile.speed}{msg(' фт')}</span></div>}
+    <div className="session-colors" role="group" aria-label={msg("Цвет миниатюры")}>
+      {colors.map((value, i) => <button key={value} type="button" aria-label={msg('Цвет ') + (i + 1)}
         aria-pressed={color === value} style={{ background: value }} onClick={() => setColor(value)}>
         {color === value ? '✓' : ''}</button>)}
     </div>
     {installedSheet && <TableAddress address={address} setAddress={setAddress} setCode={setCode}
       disabled={(active && !unavailable) || busy || !!submit} />}
-    <label>Код с экрана стола
+    <label>{msg('Код с экрана стола')}
       <input type="text" inputMode="numeric" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
     {(derived.problem || error) && <p ref={notice} role="alert">{derived.problem || error}</p>}
     <button className="primary" data-testid="sheet-join" disabled={!profile || code.length !== 4 || busy || !!submit || target == null}
-      onClick={() => { setSubmit('join'); connect(target!); }}>{submit ? 'Подключаемся…' : unavailable ? 'Повторить подключение' : 'Подключиться'}</button>
+      onClick={() => { setSubmit('join'); connect(target!); }}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение') : msg('Подключиться')}</button>
     <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
-      onClick={() => { setSubmit('recover'); connect(target!); }}>Продолжить с другого телефона</button>
+      onClick={() => { setSubmit('recover'); connect(target!); }}>{msg('Продолжить с другого телефона')}</button>
     {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
-      onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? 'Изменить адрес' : 'Отмена'}</button>}
+      onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? msg('Изменить адрес') : msg('Отмена')}</button>}
   </details>;
 }
 
 function resourceSummary(c: Character) {
   const used = c.slotsUsed.reduce((n, count) => n + count, c.pactUsed);
-  return `HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`;
+  return msg`HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`;
 }
 
 function Combat(props: TableCombatProps) {
@@ -172,33 +173,33 @@ function Combat(props: TableCombatProps) {
   if (!bound || !view) return <Join key={props.c.id} {...props} />;
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
-    <div className="session-heading"><b>{view.locationName ?? 'За столом'}</b>
-      <button className="small" data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>Отключиться</button>
+    <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b>
+      <button className="small" data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>{msg('Отключиться')}</button>
     </div>
     {confirm && <div>
-      <p>{storageError ?? (!canSave ? 'При выходе останется последняя сохранённая версия героя.'
-        : 'Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.')}</p>
-      {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>Сохранить и выйти</button>}
-      {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>Выйти без новых изменений</button>}
-      <button onClick={() => setConfirm(false)}>Отмена</button>
+      <p>{storageError ?? (!canSave ? msg('При выходе останется последняя сохранённая версия героя.')
+        : msg('Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.'))}</p>
+      {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>{msg('Сохранить и выйти')}</button>}
+      {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>{msg('Выйти без новых изменений')}</button>}
+      <button onClick={() => setConfirm(false)}>{msg('Отмена')}</button>
     </div>}
     {error && <p role="alert">{error}</p>}
     {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
-      <b>Лист изменился вне стола</b>
-      <p>За столом · {resourceSummary(conflict.table)}<br />В листе · {resourceSummary(props.c)}</p>
-      <p>На телефоне и у мастера разный остаток ресурсов. Можно принять все значения со стола или выйти с локальными данными.</p>
-      <button className="primary" disabled={!ready || busy} onClick={conflict.accept}>Принять ресурсы со стола</button>
-      <button onClick={() => leave(false)}>Оставить свои и выйти</button>
+      <b>{msg('Лист изменился вне стола')}</b>
+      <p>{msg('За столом · ')}{resourceSummary(conflict.table)}<br />{msg('В листе · ')}{resourceSummary(props.c)}</p>
+      <p>{msg('На телефоне и у мастера разный остаток ресурсов. Можно принять все значения со стола или выйти с локальными данными.')}</p>
+      <button className="primary" disabled={!ready || busy} onClick={conflict.accept}>{msg('Принять ресурсы со стола')}</button>
+      <button onClick={() => leave(false)}>{msg('Оставить свои и выйти')}</button>
     </div>}
     {proposed && view.sheet && me?.slots && <div className="session-conflict" data-testid="sheet-conflict">
-      <b>На телефоне другая версия героя</b>
-      <p>За столом · {view.sheet.level} ур. · HP {me.health?.current}/{me.health?.max}<br />
-        В листе · {proposed.level} ур. · HP {proposed.hp.current}/{proposed.hp.max}</p>
-      <p>После боя можно обновить параметры и способности. Текущие HP и потраченные ресурсы останутся со стола.</p>
+      <b>{msg('На телефоне другая версия героя')}</b>
+      <p>{msg('За столом · ')}{view.sheet.level}{msg(' ур. · HP ')}{me.health?.current}/{me.health?.max}<br />
+        {msg('В листе · ')}{proposed.level}{msg(' ур. · HP ')}{proposed.hp.current}/{proposed.hp.max}</p>
+      <p>{msg('После боя можно обновить параметры и способности. Текущие HP и потраченные ресурсы останутся со стола.')}</p>
       <button className="primary" disabled={!!view.initiative || !ready || busy}
         onClick={() => send({ type: 'updateProfile', id: me.id, revision: view.sheet!.revision,
           slotRevision: me.slots!.revision, healthRevision: me.healthRevision ?? 0, profile: proposed })}>
-        Обновить параметры за столом
+        {msg('Обновить параметры за столом')}
       </button>
     </div>}
     {session.focusInitiative && <PlayerScore ref={session.scoreCard} view={view} send={send} disabled={disabled}
@@ -219,16 +220,16 @@ function Turn({ sheet, c }: TableCombatProps) {
   const extra = c.turn?.extraActions ?? 0;
   const action = extra > 0 ? null : actions.action;
   const buttons = [
-    ['action', 'Действие', action], ['bonus', 'Бонус', actions.bonus],
-    ['reaction', 'Реакция', actions.reaction], ['dash', 'Рывок', action],
-    ['disengage', 'Отход', action], [actions.prone ? 'stand' : 'prone', actions.prone ? 'Встать' : 'Лечь', actions.prone && !canStandUp(token)],
+    ['action', msg('Действие'), action], ['bonus', msg('Бонус'), actions.bonus],
+    ['reaction', msg('Реакция'), actions.reaction], ['dash', msg('Рывок'), action],
+    ['disengage', msg('Отход'), action], [actions.prone ? 'stand' : 'prone', actions.prone ? msg('Встать') : msg('Лечь'), actions.prone && !canStandUp(token)],
   ] as const;
   return <><div className="session-turn">{buttons.map(([kind, label, used]) => <button key={kind}
-    title={kind === 'stand' ? (used ? 'Недостаточно движения' : 'Встать за ' + standCost(effectiveSpeed(token)) + ' фт') : undefined}
+    title={kind === 'stand' ? (used ? msg('Недостаточно движения') : msg('Встать за ') + standCost(effectiveSpeed(token)) + msg(' фт')) : undefined}
     disabled={disabled || token.defeated || !!used || view.pendingMove?.id === token.id || (!mine && kind !== 'reaction')}
     onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
       initiativeRevision: view.initiative!.revision, change: { kind } })}>
-    {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + ' фт' : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
+    {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + msg(' фт') : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
   </button>)}
     {mine && <button data-testid="sheet-interact" title={ru.interact} aria-pressed={!!actions.interaction}
       disabled={disabled || token.defeated || !!actions.interaction || view.pendingMove?.id === token.id}
@@ -245,9 +246,9 @@ function Turn({ sheet, c }: TableCombatProps) {
   </div>
     {mine && <div role="status" className="tip" data-testid="sheet-turn-acts">
       {[
-        c.turn?.attacks ? 'Атаки ' + c.turn.attacks + ' из ' + sheet.attacksPerAction : '',
-        c.turn?.pool ? c.turn.pool.label + ' · осталось ' + c.turn.pool.left : '',
-        extra ? 'Доп. действий ' + extra : '',
+        c.turn?.attacks ? msg('Атаки ') + c.turn.attacks + msg(' из ') + sheet.attacksPerAction : '',
+        c.turn?.pool ? c.turn.pool.label + msg(' · осталось ') + c.turn.pool.left : '',
+        extra ? msg('Доп. действий ') + extra : '',
       ].filter(Boolean).join(' · ')}
     </div>}
   </>;
@@ -317,22 +318,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     && !sameTableResources(local, current));
   const canSave = bound && !!current && !proposed && !!build && !diverged;
   const disabled = !canSave || !ready || busy || !view?.sheet;
-  const warning = (proposed && error) || projection.conflict || (bound && !build ? 'Проверьте параметры героя в автономном листе.' :
-    view?.fogged ? 'Миниатюра в тумане. Мастер откроет вашу позицию на карте.' :
-    view?.paused ? 'Мастер приостановил показ стола.' :
+  const warning = (proposed && error) || projection.conflict || (bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
+    view?.fogged ? msg('Миниатюра в тумане. Мастер откроет вашу позицию на карте.') :
+    view?.paused ? msg('Мастер приостановил показ стола.') :
     active && status === 'offline' ? installedSheet && !confirmed
-      ? error || 'Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.'
-      : 'Нет связи. Подтверждённые данные доступны для чтения.' : error);
+      ? error || msg('Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.')
+      : msg('Нет связи. Подтверждённые данные доступны для чтения.') : error);
   useLayoutEffect(() => {
     if (!bound || !local) return;
     return installTableSession({
       id: local.id,
       read: () => {
-        if (disabled || !current) throw Error(warning || 'Дождитесь ответа стола.');
+        if (disabled || !current) throw Error(warning || msg('Дождитесь ответа стола.'));
         return current;
       },
       change: (before, after) => {
-        if (disabled || !me || !view) throw Error('Дождитесь ответа стола.');
+        if (disabled || !me || !view) throw Error(msg('Дождитесь ответа стола.'));
         changeResource(before, after, view, send);
       },
     });
@@ -432,5 +433,5 @@ function changeResource(before: Character, after: Character, view: View, send: S
       if (delta === 1 || delta === -1) return send({ type: 'adjust', id, revision, change: { kind: 'counter', resource, delta } });
     }
   }
-  throw Error('Для этой правки сначала сохраните итоги и выйдите из сессии.');
+  throw Error(msg('Для этой правки сначала сохраните итоги и выйдите из сессии.'));
 }

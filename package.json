@@ -8,6 +8,8 @@
   },
   "scripts": {
     "test": "vitest run",
+    "lint:i18n": "node tools/i18n/check.mjs",
+    "i18n:extract": "node tools/i18n/check.mjs --extract",
     "typecheck": "pnpm -r --parallel typecheck",
     "build": "pnpm -r build",
     "lab": "pnpm --filter @vtt/spikes lab",

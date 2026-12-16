@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
@@ -70,7 +71,7 @@ function SheetLink() {
     void fetch('/sheet/index.html', { method: 'HEAD' }).then(res => setAvailable(res.ok)).catch(() => {});
   }, []);
   if (!available) return null;
-  return <a className="button sheet-link" href={'/sheet/' + (room ? '?code=' + room : '')}>Играть из листа персонажа</a>;
+  return <a className="button sheet-link" href={'/sheet/' + (room ? '?code=' + room : '')}>{msg('Играть из листа персонажа')}</a>;
 }
 
 type TableProps = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
@@ -189,7 +190,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     };
     dest ??= openCells(candidate).next().value;
     if (!dest || !free(candidate, dest)) {
-      setCatalogError('Выберите свободное место для всей миниатюры.');
+      setCatalogError(msg('Выберите свободное место для всей миниатюры.'));
       return;
     }
     select(undefined);
@@ -206,7 +207,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       const { mob } = await catalog.get(id);
       if (request === dropRequest.current) placeMonster(mob, dest);
     } catch {
-      if (request === dropRequest.current) setCatalogError('Не удалось загрузить существо. Повторите выбор.');
+      if (request === dropRequest.current) setCatalogError(msg('Не удалось загрузить существо. Повторите выбор.'));
     }
   }
   function duplicate(original: Token) {
@@ -219,7 +220,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       if (!nearest || distance(p) < distance(nearest)) nearest = p;
       if (distance(nearest) <= 1) break;
     }
-    if (!nearest) return setCatalogError('Для копии такого размера нет свободного места.');
+    if (!nearest) return setCatalogError(msg('Для копии такого размера нет свободного места.'));
     place(nearest);
     select(undefined);
     setCopy({ ...original, name: base + ' ' + n });
@@ -320,7 +321,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         return;
       }
       if (e.key === 'Escape') choose();
-      if (current?.kind === 'mob' && ['h', 'р'].includes(e.key.toLowerCase())) toggle(current);
+      if (current?.kind === 'mob' && ['h', /* i18n-data */ 'р'].includes(e.key.toLowerCase())) toggle(current);
       if (!lockedHero && current && e.key === 'Delete') setModal('remove');
     }
     document.addEventListener('keydown', key);
@@ -333,13 +334,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <span className="spacer" />
       <button type="button" className="icon" data-testid="undo" onClick={undoLast}
         disabled={disabled || !view.undo || drawing || view.paused}
-        title={view.undo ? 'Отменить ' + view.undo.label + ' · Ctrl+Z' : 'Нет действий для отмены · Ctrl+Z'}>
+        title={view.undo ? msg('Отменить ') + view.undo.label + ' · Ctrl+Z' : msg('Нет действий для отмены · Ctrl+Z')}>
         <Undo2 />
       </button>
       <Dice view={view} send={send} disabled={disabled || !!view.paused} error={error} />
       {!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
       <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}
-        <b>{view.lobby?.requests.length ? 'Ждут ' + view.lobby.requests.length : view.online?.length}</b>
+        <b>{view.lobby?.requests.length ? msg('Ждут ') + view.lobby.requests.length : view.online?.length}</b>
       </button>
       <Broadcast view={view} send={send} disabled={disabled} error={error}>
         {view.preview && <Display view={view.preview} images={images} />}
@@ -350,7 +351,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         <Locations {...{ view, images, send, disabled, error }} />
         {awaitingLocation && <button className="primary" data-testid="move-awaiting-location" disabled={disabled || view.paused}
           title={view.locations?.find(location => location.id === awaitingLocation)?.name}
-          onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>К запросу движения</button>}
+          onClick={() => send({ type: 'selectScene', id: awaitingLocation })}>{msg('К запросу движения')}</button>}
         <span className="spacer" />
         {!placing && signals.controls}
         {!signals.active && !marks.placement && !fog.placement && !area.placement && terrain.controls}
@@ -373,8 +374,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       </div>
       {signals.active ? signals.panel : preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} setWaypoints={setWaypoints} cancel={cancelPlan} /> :
-        <footer>{drawing ? <span>{terrain.placement ? 'Стены и местность · Ctrl+Z — отменить' : marks.placement ? 'Метки' : fog.placement ? 'Туман · Ctrl+Z — отменить правку' : 'Примерка'} · Esc — выйти</span> : hp.undoButton ?? <span>{pending ? 'Выберите реакции справа или разрешите пройти без них.'
-          : current?.health?.max && !lockedHero ? 'Введите число. Enter — урон, Shift + Enter — лечение.'
+        <footer>{drawing ? <span>{terrain.placement ? msg('Стены и местность · Ctrl+Z — отменить') : marks.placement ? msg('Метки') : fog.placement ? msg('Туман · Ctrl+Z — отменить правку') : msg('Примерка')}{msg(' · Esc — выйти')}</span> : hp.undoButton ?? <span>{pending ? msg('Выберите реакции справа или разрешите пройти без них.')
+          : current?.health?.max && !lockedHero ? msg('Введите число. Enter — урон, Shift + Enter — лечение.')
           : current ? ru.gmHint : ru.cellHint}</span>}
           <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
@@ -397,8 +398,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       </MoveDecision> : <>
         <header className="roster-title"><h2>{ru.everyone}</h2><b>{view.tokens.length}</b>
           <button className="catalog-open" data-testid="bestiary-open" type="button" ref={catalogButton}
-            disabled={disabled || drawing} title="Бестиарий · B" aria-keyshortcuts="B" onClick={browse}>
-            <BookOpen />Бестиарий</button>
+            disabled={disabled || drawing} title={msg("Бестиарий · B")} aria-keyshortcuts="B" onClick={browse}>
+            <BookOpen />{msg('Бестиарий')}</button>
           <Groups key={view.locationId} view={view} images={images} send={send} error={error} selected={current?.id}
             disabled={disabled || !!view.paused || !!pending} /></header>
         <div className="roster-add">
@@ -415,7 +416,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
               <span><strong>{t.name}</strong><small>{coord(t)}
                 {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
                 {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
-                {t.defeated && ' · Повержен'}
+                {t.defeated && msg(' · Повержен')}
               </small></span>
             </button>
             <Slots token={t} send={send} disabled={disabled || preparing || !!view.paused} error={error} />
@@ -442,12 +443,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             </button>}
             <button className={'defeat-button' + (current.health?.current === 0 ? ' at-zero' : '')}
               data-testid="defeat" disabled={disabled || lockedHero} aria-pressed={!!current.defeated}
-              title={lockedHero ? ru.party : current.defeated ? 'Вернуть участника в очередь' : 'Отметить поверженным и пропускать ход'}
+              title={lockedHero ? ru.party : current.defeated ? msg('Вернуть участника в очередь') : msg('Отметить поверженным и пропускать ход')}
               onClick={() => send({ type: 'defeat', id: current.id, defeated: !current.defeated })}>
-              {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? 'Вернуть в бой' : 'Повержен'}
+              {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? msg('Вернуть в бой') : msg('Повержен')}
             </button>
           </div>
-          {current.defeated ? <p className="defeated-note">Ход пропускается. Миниатюра остаётся на карте.</p>
+          {current.defeated ? <p className="defeated-note">{msg('Ход пропускается. Миниатюра остаётся на карте.')}</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
           <SpeedControls key={'speed-' + view.locationId + ':' + current.id} actor={current} view={view} send={send}
@@ -476,12 +477,12 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       {view.invite && <Invite url={view.invite} />}
       <button className="primary wide" onClick={() => send({ type: 'invite', open: !view.invite })}>
         {view.invite ? ru.stop : ru.start}</button>
-      <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>Проверить связь и файлы</button>
+      <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>{msg('Проверить связь и файлы')}</button>
       <About />
     </Modal>}
-    {modal === 'check' && <Modal title="Проверка перед игрой" close={close}>
+    {modal === 'check' && <Modal title={msg("Проверка перед игрой")} close={close}>
       <Readiness playUrl={view.playUrl} />
-      <button className="plain wide" onClick={() => setModal('invite')}>К приглашению</button>
+      <button className="plain wide" onClick={() => setModal('invite')}>{msg('К приглашению')}</button>
     </Modal>}
     {modal === 'hero' && at && <Modal title={ru.createHero} close={close}>
       <p>{ru.heroHint}</p>
@@ -529,7 +530,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
         revision: me.inspirationRevision ?? 0 })}><Star fill="currentColor" />{ru.spendInspiration}</button>}
     {view.initiativeCall && !me.defeated ? <PlayerScore view={view} send={send} disabled={disabled} />
       : active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
-      : <div className="turn"><Swords />{view.initiative ? 'Ход мастера' : ru.free}</div>}
+      : <div className="turn"><Swords />{view.initiative ? msg('Ход мастера') : ru.free}</div>}
     <div className="scroller"><Board view={view} images={images} selected={me.id} at={signals.active ? undefined : destination}
       signals={signals.board} zoom={zoom} plan={allowed && !signals.active ? plan : undefined}
       target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) && !waypoints.length ? undefined : p) : undefined} /></div>
@@ -540,7 +541,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     </footer>
     {!me.defeated && !signals.active && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
-      : me.defeated ? <p className="defeated-note">Вы повержены. Мастер может вернуть вас в бой.</p>
+      : me.defeated ? <p className="defeated-note">{msg('Вы повержены. Мастер может вернуть вас в бой.')}</p>
       : allowed ? at && (!sameCell(at, me) || waypoints.length > 0) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
       setWaypoints={setWaypoints} cancel={cancelPlan} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
       : <p>{ru.waiting}</p>}
@@ -563,7 +564,7 @@ export function App() {
   return <PlayerSignals view={mode === 'play' ? view : undefined} status={status}>
     {view ? <div inert={offline}>
       {mode === 'gm' ? <Master key={view.campaign?.id} view={view} {...props} />
-        : view.fogged ? <main className="entry"><h2>Миниатюра в тумане</h2><p>Мастер откроет вашу позицию на карте. Подключение сохранено.</p></main>
+        : view.fogged ? <main className="entry"><h2>{msg('Миниатюра в тумане')}</h2><p>{msg('Мастер откроет вашу позицию на карте. Подключение сохранено.')}</p></main>
         : view.paused ? <Intermission phone={mode === 'play'} handout={!view.curtain} /> : mode === 'display'
         ? <Display key={view.locationId} view={view} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}
     </div> : <main className="entry">

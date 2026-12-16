@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, ChevronDown, Hourglass, Swords, Wifi, WifiOff } from 'lucide-react';
 import type { View } from '@vtt/shared/table/protocol.ts';
@@ -5,7 +6,7 @@ import { participants } from './Initiative.tsx';
 import './player-signals.css';
 
 const storage = 'dnd.player.signals.v1';
-const names = { alerts: 'Показывать ход и очередь', tone: 'Звук в начале хода', wake: 'Не гасить экран' };
+const names = { alerts: msg('Показывать ход и очередь'), tone: msg('Звук в начале хода'), wake: msg('Не гасить экран') };
 type Options = Record<keyof typeof names, boolean>;
 type Status = 'ready' | 'offline' | 'connecting' | 'guest';
 const Settings = createContext<{
@@ -148,7 +149,7 @@ export function PlayerSignals({ view, status, children }: { view?: View; status:
   }, [notice, mine]);
 
   const online = status === 'ready';
-  const label = online ? 'Стол на связи' : status === 'connecting' ? 'Подключение к столу' : 'Нет связи со столом';
+  const label = online ? msg('Стол на связи') : status === 'connecting' ? msg('Подключение к столу') : msg('Нет связи со столом');
   return <Settings.Provider value={view ? { options, toggle, held } : null}>
     {children}
     {view && <span className="player-link" data-testid="player-link" data-status={status} role="status" aria-label={label}>
@@ -157,11 +158,11 @@ export function PlayerSignals({ view, status, children }: { view?: View; status:
     {foreground && notice && notice === cue && view?.initiative && (mine
       ? <button type="button" className="player-now" data-testid="player-now" onClick={() => announce('')}>
           <span className="player-now-badge"><Swords /></span>
-          <span>Раунд {view.initiative.round}</span>
-          <strong role="alert">Твой ход</strong>
-          <span>Коснись, чтобы продолжить</span>
+          <span>{msg('Раунд ')}{view.initiative.round}</span>
+          <strong role="alert">{msg('Твой ход')}</strong>
+          <span>{msg('Коснись, чтобы продолжить')}</span>
         </button>
-      : <div className="player-next" role="status" data-testid="player-next"><Hourglass />Ты следующий</div>)}
+      : <div className="player-next" role="status" data-testid="player-next"><Hourglass />{msg('Ты следующий')}</div>)}
   </Settings.Provider>;
 }
 
@@ -170,14 +171,14 @@ export function SignalSettings() {
   if (!settings) return null;
   const { options, toggle, held } = settings;
   return <details className="player-signals" data-testid="player-signals">
-    <summary><Bell />Сигналы хода<span>{options.alerts ? 'Вкл.' : 'Выкл.'}</span><ChevronDown /></summary>
+    <summary><Bell />{msg('Сигналы хода')}<span>{options.alerts ? msg('Вкл.') : msg('Выкл.')}</span><ChevronDown /></summary>
     {(['alerts', 'tone', 'wake'] as const).map(name => name === 'tone' && !options.alerts ? null :
       <label key={name}>
         <input type="checkbox" data-testid={'player-option-' + name} checked={options[name]}
           disabled={name === 'wake' && !navigator.wakeLock} onChange={() => toggle(name)} />
-        {name === 'alerts' && typeof navigator.vibrate === 'function' ? 'Ход, очередь и вибрация' : names[name]}
+        {name === 'alerts' && typeof navigator.vibrate === 'function' ? msg('Ход, очередь и вибрация') : names[name]}
       </label>)}
-    {options.wake && <small>{held ? 'Экран включён, пока открыта игра.'
-      : 'Браузер не удерживает экран. Он может погаснуть.'}</small>}
+    {options.wake && <small>{held ? msg('Экран включён, пока открыта игра.')
+      : msg('Браузер не удерживает экран. Он может погаснуть.')}</small>}
   </details>;
 }

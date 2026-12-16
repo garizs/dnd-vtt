@@ -1,3 +1,4 @@
+import { msg } from '../src/table/i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { catalog } from '@sheet/data/catalog';
 import { ECONOMY_RU, spellEconomy } from '@sheet/rules/acts';
@@ -13,18 +14,18 @@ import { SpellMap, type SpellSelection } from './TableMap.tsx';
 import './Spell.css';
 
 function cost({ access, result, source, sheet }: TableSpellProps) {
-  const level = result.slot + ' ур.';
+  const level = result.slot + msg(' ур.');
   if (access.resourceId) {
     const counter = sheet.resources.find(row => row.id === access.resourceId);
-    return (counter?.unlimited ? 'Без ограничений' : 'Особое использование') + ' · ' + level;
+    return (counter?.unlimited ? msg('Без ограничений') : msg('Особое использование')) + ' · ' + level;
   }
-  if (!result.spell.level) return 'Заговор · без ячейки';
+  if (!result.spell.level) return msg('Заговор · без ячейки');
   switch (source?.kind) {
-    case 'spellcasting': return 'Ячейка ' + level;
-    case 'pact': return 'Ячейка договора ' + level;
-    case 'mastery': return 'Мастерство · без ячейки';
-    case 'signature': return 'Фирменное · одно использование без ячейки';
-    default: return 'Выберите источник';
+    case 'spellcasting': return msg('Ячейка ') + level;
+    case 'pact': return msg('Ячейка договора ') + level;
+    case 'mastery': return msg('Мастерство · без ячейки');
+    case 'signature': return msg('Фирменное · одно использование без ячейки');
+    default: return msg('Выберите источник');
   }
 }
 
@@ -37,13 +38,13 @@ export function Spell(props: TableSpellProps) {
   const slotRevision = me?.slots?.revision;
   if (!view?.locationId || view.paused || !me || !profile || profile.characterId !== c.id || slotRevision === undefined) {
     return <div className="warn-box table-spell" role="status">
-      {error || (view?.paused ? ru.paused : 'Дождитесь подтверждения героя и его ресурсов за столом.')}
+      {error || (view?.paused ? ru.paused : msg('Дождитесь подтверждения героя и его ресурсов за столом.'))}
     </div>;
   }
   // If the socket closed after the server committed but before the ack, the
   // next snapshot is proof of the cast. Never offer to resend this draft.
   if (sent && profile.operation === sent) {
-    return <div className="info-box table-spell" role="status">Стол подтвердил применение заклинания.</div>;
+    return <div className="info-box table-spell" role="status">{msg('Стол подтвердил применение заклинания.')}</div>;
   }
 
   // Remount the private draft when the meaning of a target, source or slot changes.
@@ -62,7 +63,7 @@ export function Spell(props: TableSpellProps) {
       slotRevision, request, targets: value.targets, area: value.area, label: result.spell.name,
     }, onAck);
   };
-  const unavailable = me.defeated ? 'Герой повержен.' : view.pendingMove?.id === me.id ? ru.pending : null;
+  const unavailable = me.defeated ? msg('Герой повержен.') : view.pendingMove?.id === me.id ? ru.pending : null;
   return <Draft key={key} {...props} view={view} images={images} disabled={disabled}
     error={error} unavailable={unavailable} submit={submit} />;
 }
@@ -85,8 +86,8 @@ function Draft(props: DraftProps) {
   const { spell } = result;
   const { economy } = spellEconomy(spell.cast);
   const combat = !!view.initiative;
-  const blocked = combat && economy === 'passive' ? 'Долгое наложение доступно вне боя.' : props.blocked;
-  const ritualBlocked = combat ? 'Завершить ритуал можно вне боя.' : ritual?.blocked;
+  const blocked = combat && economy === 'passive' ? msg('Долгое наложение доступно вне боя.') : props.blocked;
+  const ritualBlocked = combat ? msg('Завершить ритуал можно вне боя.') : ritual?.blocked;
   const replacing = spell.conc && c.concentration && catalog.spells[c.concentration];
   const targets = view.tokens.filter(token => !token.hidden && value.targets.includes(token.id));
   const locked = disabled || !!unavailable || targets.length !== value.targets.length;
@@ -95,30 +96,30 @@ function Draft(props: DraftProps) {
     submit(value, asRitual, () => close.current?.());
   };
 
-  return <section className="table-spell" aria-label="Применение за столом">
+  return <section className="table-spell" aria-label={msg("Применение за столом")}>
     <SpellMap view={view} images={images} disabled={disabled}
       value={value} onChange={setValue} aoe={spell.aoe} />
     {!value.area && <div className="tip" role="status">
-      {targets.length ? 'Цели · ' + targets.map(token => token.name).join(', ') : 'Без целей на карте'}
+      {targets.length ? msg('Цели · ') + targets.map(token => token.name).join(', ') : msg('Без целей на карте')}
     </div>}
-    {replacing && <div className="warn-box">Концентрация на «{replacing.name}» закончится.</div>}
+    {replacing && <div className="warn-box">{msg('Концентрация на «')}{replacing.name}{msg('» закончится.')}</div>}
     {error && <div className="bad-box" role="alert">{error}</div>}
     {unavailable && <div className="warn-box" role="status">{unavailable}</div>}
-    {disabled && !error && <div className="tip" role="status">Ждём ответа стола…</div>}
+    {disabled && !error && <div className="tip" role="status">{msg('Ждём ответа стола…')}</div>}
     {!access.ritualOnly && <>
       <div className="info-box" aria-live="polite">
         {combat && economy !== 'passive' && <>{ECONOMY_RU[economy]} · </>}{cost(props)}
       </div>
       <button type="button" className="primary" data-testid="sheet-cast"
-        disabled={locked || !!blocked} onClick={() => cast(false)}>Применить за столом</button>
+        disabled={locked || !!blocked} onClick={() => cast(false)}>{msg('Применить за столом')}</button>
       {blocked && <div className="tip" role="status">{blocked}</div>}
     </>}
     {ritual && <>
       {/* PHB 2014 pp. 201–202. The sheet supplies the base-level ritual result. */}
       <div className="tip">{ritualBlocked ||
-        `Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
+        msg`Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
       <button type="button" data-testid="sheet-ritual" disabled={locked || !!ritualBlocked}
-        onClick={() => cast(true)}>Завершить ритуал · без ячейки</button>
+        onClick={() => cast(true)}>{msg('Завершить ритуал · без ячейки')}</button>
     </>}
   </section>;
 }

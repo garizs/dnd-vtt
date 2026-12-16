@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, List, X } from 'lucide-react';
@@ -7,7 +8,7 @@ import { Avatar } from './Board.tsx';
 import { EnemyCard } from './EnemyCard.tsx';
 
 type Props = { view: View; images: Map<string, string> };
-const quadrants = ['слева вверху', 'справа вверху', 'слева внизу', 'справа внизу'];
+const quadrants = [msg('слева вверху'), msg('справа вверху'), msg('слева внизу'), msg('справа внизу')];
 
 function Picker({ view, images, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -29,7 +30,7 @@ function Picker({ view, images, close }: Props & { close: () => void }) {
     group.push(token);
     tiny.set(cell, group);
   }
-  const fold = (s: string) => s.trim().toLowerCase().replaceAll('ё', 'е');
+  const fold = (s: string) => s.trim().toLowerCase().replaceAll(/* i18n-data */ 'ё', /* i18n-data */ 'е');
   const matches = mobs.filter(t => !query || fold(t.name + ' ' + coord(t)).includes(fold(query)))
     .sort((a, b) => a.y - b.y || a.x - b.x);
 
@@ -45,17 +46,17 @@ function Picker({ view, images, close }: Props & { close: () => void }) {
     last.current = null;
   }, [selection, current]);
   return <>
-    <dialog ref={dialog} className="enemy-list" data-testid="enemy-list" aria-label="Существа на карте"
+    <dialog ref={dialog} className="enemy-list" data-testid="enemy-list" aria-label={msg("Существа на карте")}
       onCancel={e => { e.preventDefault(); e.stopPropagation(); close(); }}
       onPointerDown={e => { outside.current = e.target === e.currentTarget; }}
       onClick={e => { if (outside.current && e.target === e.currentTarget) close(); }}>
       <header>
-        <h2>Существа</h2>
-        <button type="button" className="icon" data-testid="enemy-list-close" aria-label="Закрыть список"
+        <h2>{msg('Существа')}</h2>
+        <button type="button" className="icon" data-testid="enemy-list-close" aria-label={msg("Закрыть список")}
           ref={dismiss} onClick={close}><X /></button>
       </header>
       {(mobs.length > 8 || query) && <input type="search" value={query} onChange={e => search(e.target.value)}
-        placeholder="Имя или клетка" aria-label="Найти по имени или клетке" />}
+        placeholder={msg("Имя или клетка")} aria-label={msg("Найти по имени или клетке")} />}
       <div className="enemy-list-rows">
         {matches.map(token => {
           const group = tiny.get(coord(token));
@@ -64,12 +65,12 @@ function Picker({ view, images, close }: Props & { close: () => void }) {
             aria-haspopup="dialog" onClick={e => { last.current = e.currentTarget; select(token.id); }}>
             <Avatar token={token} images={images} />
             <span><strong>{token.name}</strong>
-              <small>{coord(token)}{place && ' · ' + place}{token.defeated && ' · Повержен'}</small>
+              <small>{coord(token)}{place && ' · ' + place}{token.defeated && msg(' · Повержен')}</small>
             </span>
             <ChevronRight />
           </button>;
         })}
-        {!matches.length && <span role="status">{mobs.length ? 'Совпадений нет.' : 'На карте нет видимых существ.'}</span>}
+        {!matches.length && <span role="status">{mobs.length ? msg('Совпадений нет.') : msg('На карте нет видимых существ.')}</span>}
       </div>
     </dialog>
     {current && <EnemyCard token={current} images={images} close={() => select(undefined)} />}
@@ -85,12 +86,12 @@ export function EnemyList({ view, images }: Props) {
   }
   return <>
     <button type="button" ref={trigger} className="enemy-list-open" data-testid="enemy-list-open"
-      aria-label="Существа на карте" title="Существа на карте" aria-haspopup="dialog" aria-expanded={!!host}
+      aria-label={msg("Существа на карте")} title={msg("Существа на карте")} aria-haspopup="dialog" aria-expanded={!!host}
       onClick={e => {
         // Keep the sheet's theme inside its shadow root, outside the map footer.
         const root = e.currentTarget.getRootNode();
         setHost(root instanceof ShadowRoot ? root : document.body);
-      }}><List /><span>Существа</span></button>
+      }}><List /><span>{msg('Существа')}</span></button>
     {host && createPortal(<Picker view={view} images={images} close={close} />, host)}
   </>;
 }

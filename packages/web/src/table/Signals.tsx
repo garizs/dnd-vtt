@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Eraser, Ruler, Send as SendIcon, Undo2, X } from 'lucide-react';
 import { coord, defaultGrid, sameCell, type Cell, type View } from '@vtt/shared/table/protocol.ts';
@@ -33,10 +34,10 @@ export function useSignals(view: View, send: Send, disabled: boolean) {
   const open = () => { if (!disabled && !blocked) update([]); };
   const undo = () => { if (points?.length && !disabled) update(points.slice(0, -1)); };
   const locked = blocked || disabled;
-  const controls = <button type="button" className="ruler-open" data-testid="ruler-open" aria-label="Линейка"
+  const controls = <button type="button" className="ruler-open" data-testid="ruler-open" aria-label={msg("Линейка")}
     aria-keyshortcuts={gm ? 'R' : undefined} aria-pressed={active} disabled={locked}
-    title={active ? 'Закрыть линейку' : 'Линейка' + (gm ? ' · R' : '') + '. Удерживайте клетку, чтобы указать её группе.'}
-    onClick={active ? close : open}><Ruler /><span>Линейка</span></button>;
+    title={active ? msg('Закрыть линейку') : msg('Линейка') + (gm ? ' · R' : '') + msg('. Удерживайте клетку, чтобы указать её группе.')}
+    onClick={active ? close : open}><Ruler /><span>{msg('Линейка')}</span></button>;
   const board: BoardSignals = {
     controls,
     points: active ? points : undefined,
@@ -47,25 +48,25 @@ export function useSignals(view: View, send: Send, disabled: boolean) {
       if (!active || locked || points.length >= maxSignalPoints) return;
       if (points.length && sameCell(points.at(-1)!, cell)) return;
       const next = [...points, cell];
-      if (!canShare(view, next)) return warn('Выберите открытый путь и видимые цели.');
+      if (!canShare(view, next)) return warn(msg('Выберите открытый путь и видимые цели.'));
       update(next);
     },
   };
   const obscured = active && points.length > 0 && !canShare(view, points);
   const panel = active ? <div className="ruler-panel" data-testid="ruler-panel">
     <div role="status">
-      <strong data-testid="ruler-distance">{distance(points, view.alternating)} фт</strong>
-      <small>{warning || (obscured ? 'Цель скрыта. Измените путь.' : points.length === 0 ? 'Укажите начало пути.' : points.length === 1
-        ? 'Укажите следующую клетку.' : points.length >= maxSignalPoints ? `Максимальное число точек — ${maxSignalPoints}.`
-        : 'Добавьте точки или покажите путь без перемещения.')}</small>
+      <strong data-testid="ruler-distance">{distance(points, view.alternating)}{msg(' фт')}</strong>
+      <small>{warning || (obscured ? msg('Цель скрыта. Измените путь.') : points.length === 0 ? msg('Укажите начало пути.') : points.length === 1
+        ? msg('Укажите следующую клетку.') : points.length >= maxSignalPoints ? msg`Максимальное число точек — ${maxSignalPoints}.`
+        : msg('Добавьте точки или покажите путь без перемещения.'))}</small>
     </div>
     <button type="button" data-testid="ruler-undo" disabled={locked || !points.length}
-      title="Убрать последнюю точку" aria-label="Убрать последнюю точку" onClick={undo}><Undo2 /></button>
+      title={msg("Убрать последнюю точку")} aria-label={msg("Убрать последнюю точку")} onClick={undo}><Undo2 /></button>
     <button type="button" data-testid="ruler-clear" disabled={locked || !points.length}
-      title="Очистить путь" aria-label="Очистить путь" onClick={() => update([])}><Eraser /></button>
+      title={msg("Очистить путь")} aria-label={msg("Очистить путь")} onClick={() => update([])}><Eraser /></button>
     <button type="button" className="primary" data-testid="ruler-send" disabled={locked || points.length < 2 || obscured}
-      onClick={() => send({ type: 'signal', points }, close)}><SendIcon />Показать всем</button>
-    <button type="button" data-testid="ruler-close" title="Закрыть линейку" aria-label="Закрыть линейку"
+      onClick={() => send({ type: 'signal', points }, close)}><SendIcon />{msg('Показать всем')}</button>
+    <button type="button" data-testid="ruler-close" title={msg("Закрыть линейку")} aria-label={msg("Закрыть линейку")}
       onClick={close}><X /></button>
   </div> : undefined;
   return { board, active, controls, panel, open, close, undo };
@@ -114,7 +115,7 @@ export function SignalLayer({ view, draft }: { view: View; draft?: Cell[] }) {
   const { cols, rows } = grid;
   const actor = !draft && signal?.from ? view.tokens.find(t => t.id === signal.from) : undefined;
   if (!draft && signal?.from && (!actor || !visibleToken(view.fog, grid, actor))) return null;
-  const author = actor?.name ?? 'Мастер';
+  const author = actor?.name ?? msg('Мастер');
   const end = points.at(-1)!;
   const left = (end.x + .5) * 100 / cols;
   const top = (end.y + .5) * 100 / rows;
@@ -124,10 +125,10 @@ export function SignalLayer({ view, draft }: { view: View; draft?: Cell[] }) {
   const above = previous && previous.y !== end.y && top > 35 && top < 65 ? previous.y > end.y : top >= 50;
   const route = points.length > 1;
   const line = points.map(p => (p.x + .5) + ',' + (p.y + .5)).join(' ');
-  const label = route ? distance(points, view.alternating) + ' фт' : coord(end);
+  const label = route ? distance(points, view.alternating) + msg(' фт') : coord(end);
   return <div className={'signal-layer' + (draft ? ' draft' : '')} style={{ color: actor?.color ?? (draft ? '#87f4de' : '#ffda7d') }}
     data-testid={draft ? 'ruler-draft' : route ? 'signal-route' : 'signal-ping'}
-    role="img" aria-label={(draft ? 'Линейка' : author) + ' · ' + label}>
+    role="img" aria-label={(draft ? msg('Линейка') : author) + ' · ' + label}>
     {route && <svg viewBox={`0 0 ${cols} ${rows}`} preserveAspectRatio="none" aria-hidden="true">
       <polyline points={line} stroke="#10191e" strokeWidth=".145" />
       <polyline points={line} stroke="currentColor" strokeWidth=".078" />

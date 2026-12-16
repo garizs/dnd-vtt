@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
@@ -40,9 +41,9 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
   const dialog = target && !view.paused && <HealthDialog key={target.id} token={target} gm={gm}
     initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
   const undoButton = updated && undo && <button type="button" className="plain hp-undo" disabled={disabled}
-    data-testid="health-undo" title={'Отменить последнее изменение HP · ' + updated.name}
+    data-testid="health-undo" title={msg('Отменить последнее изменение HP · ') + updated.name}
     onClick={() => send({ type: 'health', ...undo }, () => setUndo(undefined))}>
-    <Undo2 />Отменить изменение HP{gm && <span> · {updated.name}</span>}
+    <Undo2 />{msg('Отменить изменение HP')}{gm && <span> · {updated.name}</span>}
   </button>;
   return { open, dialog, undoButton };
 }

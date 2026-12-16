@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, BookMarked, BookOpen, ChevronRight, GripVertical, MapPinPlus, Search, X } from 'lucide-react';
 import { sizeNames, type MobTemplate, type MonsterDetails, type MonsterSummary } from '@vtt/shared/table/bestiary.ts';
@@ -12,7 +13,7 @@ const library = libraryClient(libraryFetch);
 const sizes = Object.values(sizeNames);
 const rating = (cr: string) => cr.startsWith('1/') ? 1 / Number(cr.slice(2)) : Number(cr);
 const explain = (err: unknown) => err instanceof Error && !(err instanceof TypeError)
-  ? err.message : 'Проверьте связь со столом и попробуйте ещё раз.';
+  ? err.message : msg('Проверьте связь со столом и попробуйте ещё раз.');
 
 function StatLine({ line }: { line: string }) {
   if (/^(Actions|Reactions|Legendary Actions|Bonus Actions)$/.test(line)) return <h3>{line}</h3>;
@@ -40,22 +41,22 @@ function Card({ monster, disabled, choose }: Omit<Props, 'close'> & { monster: M
   }, [monster.id, attempt]);
   return <>
     <article className="bestiary-card" data-testid="bestiary-card" tabIndex={0} aria-label={monster.name}>
-      <small>SRD 5.1 (2014) · с. {monster.page} · CC BY 4.0</small>
+      <small>{msg('SRD 5.1 (2014) · с. ')}{monster.page} · CC BY 4.0</small>
       <h2>{monster.name}</h2>
-      <span>{monster.size} · {monster.type} · ПО {monster.cr}</span>
+      <span>{monster.size} · {monster.type}{msg(' · ПО ')}{monster.cr}</span>
       <div className="bestiary-stats">
-        <span>КД <strong>{monster.ac}</strong></span>
+        <span>{msg('КД ')}<strong>{monster.ac}</strong></span>
         <span>HP <strong>{monster.hp}</strong></span>
-        {detail && <span>Ходьба <strong>{detail.mob.speed} фт</strong></span>}
+        {detail && <span>{msg('Ходьба ')}<strong>{detail.mob.speed}{msg(' фт')}</strong></span>}
       </div>
       {error ? <>
         <p role="alert">{error}</p>
-        <button onClick={() => setAttempt(n => n + 1)}>Повторить</button>
-      </> : !detail ? <small role="status">Открываем карточку…</small> :
+        <button onClick={() => setAttempt(n => n + 1)}>{msg('Повторить')}</button>
+      </> : !detail ? <small role="status">{msg('Открываем карточку…')}</small> :
         <div lang="en">{detail.text.split('\n').map((line, i) => <StatLine key={i} line={line} />)}</div>}
     </article>
     <button className="primary" data-testid="bestiary-choose" disabled={disabled || !detail}
-      onClick={() => detail && choose(detail.mob)}><MapPinPlus />На карту</button>
+      onClick={() => detail && choose(detail.mob)}><MapPinPlus />{msg('На карту')}</button>
   </>;
 }
 
@@ -155,11 +156,11 @@ export function Bestiary({ disabled, close, choose }: Props) {
       : event.key === 'End' ? list.current.lastElementChild : null;
     if (next instanceof HTMLElement) { event.preventDefault(); next.focus(); }
   }
-  return <section className="bestiary" data-testid="bestiary" aria-label="Бестиарий" onKeyDown={key}>
+  return <section className="bestiary" data-testid="bestiary" aria-label={msg("Бестиарий")} onKeyDown={key}>
     <header>
       {monster ? <button autoFocus className="plain" data-testid="bestiary-back" onClick={() => setMonster(undefined)}>
-        <ArrowLeft />К списку</button> : <h2>Бестиарий</h2>}
-      <button className="icon" data-testid="bestiary-close" aria-label="Закрыть бестиарий" title="Закрыть бестиарий · Esc"
+        <ArrowLeft />{msg('К списку')}</button> : <h2>{msg('Бестиарий')}</h2>}
+      <button className="icon" data-testid="bestiary-close" aria-label={msg("Закрыть бестиарий")} title={msg("Закрыть бестиарий · Esc")}
         onClick={close}><X /></button>
     </header>
     {/* Keep the result list mounted so returning from a long stat block restores the exact scroll position. */}
@@ -168,47 +169,47 @@ export function Bestiary({ disabled, close, choose }: Props) {
         <button data-testid="bestiary-srd" aria-pressed={!personal} disabled={busy}
           onClick={() => { if (personal) { reset(); setPersonal(false); } }}><BookOpen />SRD 5.1</button>
         <button data-testid="bestiary-personal" aria-pressed={personal} disabled={busy}
-          onClick={() => { if (!personal) { reset(); setPersonal(true); } }}><BookMarked />Свои</button>
+          onClick={() => { if (!personal) { reset(); setPersonal(true); } }}><BookMarked />{msg('Свои')}</button>
       </div>
       <div className="bestiary-search"><Search />
-        <input type="search" data-testid="bestiary-search" aria-label="Поиск существ" maxLength={80} ref={search}
-          placeholder={personal ? 'Название или заметка' : 'Гоблин или Goblin'} value={query} disabled={busy}
+        <input type="search" data-testid="bestiary-search" aria-label={msg("Поиск существ")} maxLength={80} ref={search}
+          placeholder={personal ? msg('Название или заметка') : msg('Гоблин или Goblin')} value={query} disabled={busy}
           onChange={e => setQuery(e.target.value)} />
       </div>
       {!personal && <div className="bestiary-filters">
-        <select value={type} onChange={e => setType(e.target.value)} aria-label="Тип существа" data-testid="bestiary-type">
-          <option value="">Тип</option>
+        <select value={type} onChange={e => setType(e.target.value)} aria-label={msg("Тип существа")} data-testid="bestiary-type">
+          <option value="">{msg('Тип')}</option>
           {Array.from(types).sort((a, b) => a.localeCompare(b, 'ru')).map(t =>
-            <option key={t} value={t}>{t.startsWith('Рой ') ? 'Рой' : t}</option>)}
+            <option key={t} value={t}>{t.startsWith(/* i18n-data */ 'Рой ') ? msg('Рой') : t}</option>)}
         </select>
-        <select value={size} onChange={e => setSize(e.target.value)} aria-label="Размер" data-testid="bestiary-size">
-          <option value="">Размер</option>
+        <select value={size} onChange={e => setSize(e.target.value)} aria-label={msg("Размер")} data-testid="bestiary-size">
+          <option value="">{msg('Размер')}</option>
           {sizes.map(s => <option key={s}>{s}</option>)}
         </select>
-        <select value={cr} onChange={e => setCr(e.target.value)} aria-label="Показатель опасности"
-          title="Показатель опасности" data-testid="bestiary-cr">
-          <option value="">ПО</option>
+        <select value={cr} onChange={e => setCr(e.target.value)} aria-label={msg("Показатель опасности")}
+          title={msg("Показатель опасности")} data-testid="bestiary-cr">
+          <option value="">{msg('ПО')}</option>
           {Array.from(ratings).sort((a, b) => rating(a) - rating(b)).map(r => <option key={r}>{r}</option>)}
         </select>
       </div>}
       {error ? <div>
         <p role="alert">{error}</p>
-        <button onClick={() => setRefresh(n => n + 1)}>Обновить</button>
+        <button onClick={() => setRefresh(n => n + 1)}>{msg('Обновить')}</button>
       </div> : <>
         <div className="bestiary-count">
-          <small role="status">{!visible ? 'Ищем…' : 'Найдено ' + visible.length}</small>
-          {(query || type || size || cr) && <button className="plain" disabled={busy} onClick={reset}>Сбросить поиск</button>}
+          <small role="status">{!visible ? msg('Ищем…') : msg('Найдено ') + visible.length}</small>
+          {(query || type || size || cr) && <button className="plain" disabled={busy} onClick={reset}>{msg('Сбросить поиск')}</button>}
         </div>
         {visible && !visible.length && <div>
-          {query || type || size || cr ? <p>По этим условиям никого нет.</p>
-            : <p>В редакторе существа нажмите «В библиотеку». Копия появится здесь во всех кампаниях.</p>}
+          {query || type || size || cr ? <p>{msg('По этим условиям никого нет.')}</p>
+            : <p>{msg('В редакторе существа нажмите «В библиотеку». Копия появится здесь во всех кампаниях.')}</p>}
         </div>}
         <div className="bestiary-list" ref={list}>
           {visible?.map(row => {
             const own = 'kind' in row;
             return <button key={row.id} className="bestiary-row" data-testid="bestiary-row" data-id={row.id}
               data-english={own ? undefined : row.english} disabled={own && (disabled || busy)}
-              title={own ? 'Взять копию' : row.english + ' · Открыть карточку или перетащить на карту'}
+              title={own ? msg('Взять копию') : row.english + msg(' · Открыть карточку или перетащить на карту')}
               draggable={!own && !disabled} onDragStart={e => {
                 if (disabled || own) return e.preventDefault();
                 e.dataTransfer.setData('application/x-vtt-srd', row.id);
@@ -216,16 +217,16 @@ export function Bestiary({ disabled, close, choose }: Props) {
               }} onClick={e => void open(row, e.currentTarget)}>
               {own ? row.preview && <img src={row.preview} alt="" /> : <GripVertical />}
               <span><strong>{row.name}</strong>
-                <small>{own ? 'КД ' + (row.ac ?? '—') + ' · HP ' + (row.hp ?? '—') + ' · ' + row.speed + ' фт'
+                <small>{own ? msg('КД ') + (row.ac ?? '—') + ' · HP ' + (row.hp ?? '—') + ' · ' + row.speed + msg(' фт')
                   : row.type + ' · ' + row.size}</small>
               </span>
-              {own ? <ChevronRight /> : <b>ПО {row.cr}</b>}
+              {own ? <ChevronRight /> : <b>{msg('ПО ')}{row.cr}</b>}
             </button>;
           })}
         </div>
       </>}
-      <small>{personal ? 'Выберите существо, чтобы изменить копию перед размещением.'
-        : 'Нажмите на имя для просмотра или перетащите существо на карту.'}</small>
+      <small>{personal ? msg('Выберите существо, чтобы изменить копию перед размещением.')
+        : msg('Нажмите на имя для просмотра или перетащите существо на карту.')}</small>
     </div>
     {monster && <Card monster={monster} choose={choose} disabled={disabled} />}
   </section>;

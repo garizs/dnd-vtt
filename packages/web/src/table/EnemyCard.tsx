@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -5,14 +6,14 @@ import type { Enemy } from '@vtt/shared/table/reveal.ts';
 import './enemy-card.css';
 
 type Props = { token: Token; images: Map<string, string> };
-const statuses = { whole: 'Цел', wounded: 'Ранен', defeated: 'Повержен' };
-const speeds = { walk: 'Ходьба', fly: 'Полёт', swim: 'Плавание', climb: 'Лазание', burrow: 'Копание' };
+const statuses = { whole: msg('Цел'), wounded: msg('Ранен'), defeated: msg('Повержен') };
+const speeds = { walk: msg('Ходьба'), fly: msg('Полёт'), swim: msg('Плавание'), climb: msg('Лазание'), burrow: msg('Копание') };
 
 function Life({ hp }: { hp: NonNullable<Enemy['hp']> }) {
   return <span className="enemy-life" data-testid="enemy-hp" data-mode={hp.mode}>
-    {hp.mode === 'bar' ? <span className="enemy-bar" role="meter" aria-label="Запас здоровья"
+    {hp.mode === 'bar' ? <span className="enemy-bar" role="meter" aria-label={msg("Запас здоровья")}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={hp.percent}
-      aria-valuetext={'Около ' + hp.percent + ' процентов'}>
+      aria-valuetext={msg('Около ') + hp.percent + msg(' процентов')}>
       <span style={{ width: hp.percent + '%' }} />
     </span> : hp.mode === 'exact' ? hp.current + '/' + hp.max + ' HP' : statuses[hp.value]}
   </span>;
@@ -28,7 +29,7 @@ function Identity({ token, images }: Props) {
     </span>
     <div className="enemy-name">
       <strong>{token.name}</strong>
-      <span>{coord(token)}{token.defeated && hp?.mode !== 'status' && ' · Повержен'}</span>
+      <span>{coord(token)}{token.defeated && hp?.mode !== 'status' && msg(' · Повержен')}</span>
     </div>
     {hp && <Life hp={hp} />}
   </div>;
@@ -52,18 +53,18 @@ function Facts({ enemy, frame }: { enemy: Enemy; frame?: number }) {
   }, [text, frame]);
   const movement = enemy.speeds;
   return <div className="enemy-facts" ref={pane}>
-    {enemy.conditions && <span data-testid="enemy-conditions"><strong>Состояния</strong> {enemy.conditions}</span>}
-    {enemy.ac != null && <span data-testid="enemy-ac"><strong>КД</strong> {enemy.ac}</span>}
-    {movement && <span data-testid="enemy-speeds"><strong>Скорости</strong> {
+    {enemy.conditions && <span data-testid="enemy-conditions"><strong>{msg('Состояния')}</strong> {enemy.conditions}</span>}
+    {enemy.ac != null && <span data-testid="enemy-ac"><strong>{msg('КД')}</strong> {enemy.ac}</span>}
+    {movement && <span data-testid="enemy-speeds"><strong>{msg('Скорости')}</strong> {
       (Object.keys(speeds) as (keyof typeof speeds)[]).filter(k => movement[k] != null)
-        .map(k => speeds[k] + ' ' + movement[k] + ' фт').join(', ')
+        .map(k => speeds[k] + ' ' + movement[k] + msg(' фт')).join(', ')
     }</span>}
-    {enemy.defenses && <span data-testid="enemy-defenses"><strong>Защита</strong> {enemy.defenses}</span>}
-    {!!enemy.attacks?.length && <span data-testid="enemy-attacks"><strong>Атаки</strong> {
+    {enemy.defenses && <span data-testid="enemy-defenses"><strong>{msg('Защита')}</strong> {enemy.defenses}</span>}
+    {!!enemy.attacks?.length && <span data-testid="enemy-attacks"><strong>{msg('Атаки')}</strong> {
       enemy.attacks.map(a => a.name + ' ' + (a.hit < 0 ? '−' : '+') + Math.abs(a.hit)
-        + (a.reach == null ? '' : ', ' + a.reach + ' фт') + (a.damage ? ', урон ' + a.damage : '')).join(' · ')
+        + (a.reach == null ? '' : ', ' + a.reach + msg(' фт')) + (a.damage ? msg(', урон ') + a.damage : '')).join(' · ')
     }</span>}
-    {enemy.features && <span data-testid="enemy-features"><strong>Особенности</strong> {enemy.features}</span>}
+    {enemy.features && <span data-testid="enemy-features"><strong>{msg('Особенности')}</strong> {enemy.features}</span>}
   </div>;
 }
 
@@ -76,7 +77,7 @@ export function EnemyCard({ token, images, close }: Props & { close: () => void 
     return () => dialog?.close();
   }, []);
   return <dialog ref={ref} className="enemy-modal" data-testid="enemy-card" data-enemy-id={token.id}
-    aria-label={'Карточка · ' + token.name} onCancel={e => { e.preventDefault(); e.stopPropagation(); close(); }}
+    aria-label={msg('Карточка · ') + token.name} onCancel={e => { e.preventDefault(); e.stopPropagation(); close(); }}
     onPointerDown={e => { e.stopPropagation(); outside.current = e.currentTarget === e.target; }}
     onPointerUp={e => e.stopPropagation()} onClick={e => {
       e.stopPropagation();
@@ -84,12 +85,12 @@ export function EnemyCard({ token, images, close }: Props & { close: () => void 
     }}>
     <div className="enemy-heading">
       <Identity token={token} images={images} />
-      <button type="button" className="icon" data-testid="enemy-close" aria-label="Закрыть карточку" onClick={close}>
+      <button type="button" className="icon" data-testid="enemy-close" aria-label={msg("Закрыть карточку")} onClick={close}>
         <X />
       </button>
     </div>
     {hasFacts(token.enemy) ? <Facts enemy={token.enemy} />
-      : <div className="enemy-empty">Другие свойства пока не раскрыты.</div>}
+      : <div className="enemy-empty">{msg('Другие свойства пока не раскрыты.')}</div>}
   </dialog>;
 }
 
@@ -126,13 +127,13 @@ export function EnemyStrip({ view, images }: { view: View; images: Map<string, s
   const frame = Math.floor(tick / (2 * pages)) * 2 + tick % 2;
   const group = others.slice(index * slots, (index + 1) * slots);
   if (active) group.unshift(active);
-  return <section className="enemy-strip" data-testid="enemy-strip" data-expanded={expanded} aria-label="Существа на карте">
+  return <section className="enemy-strip" data-testid="enemy-strip" data-expanded={expanded} aria-label={msg("Существа на карте")}>
     {group.map(token => <article key={token.id} data-testid="enemy-tv" data-enemy-id={token.id}
       aria-current={token === active ? 'step' : undefined} className="enemy-tv">
       <Identity token={token} images={images} />
       {hasFacts(token.enemy) && <Facts enemy={token.enemy} frame={token === active ? tick : frame} />}
     </article>)}
-    {pages > 1 && <button type="button" aria-label="Следующие существа" className="enemy-next"
+    {pages > 1 && <button type="button" aria-label={msg("Следующие существа")} className="enemy-next"
       onClick={() => setTick(n => n + 2)}>{index + 1}/{pages}<ChevronRight /></button>}
   </section>;
 }

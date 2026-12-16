@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'lucide-react';
 import { fullMap, maxZoom, panCamera, zoomCamera } from '@vtt/shared/table/camera.ts';
@@ -85,24 +86,24 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
 
   const blocked = disabled || inert || view.paused || view.curtain || !view.locationId ||
     view.activeId !== view.locationId || view.cameraRevision == null;
-  const reason = view.curtain ? 'Сначала откройте показ игрокам'
-    : view.activeId !== view.locationId ? 'Доступно в текущей локации игроков' : undefined;
+  const reason = view.curtain ? msg('Сначала откройте показ игрокам')
+    : view.activeId !== view.locationId ? msg('Доступно в текущей локации игроков') : undefined;
   const shared = !reason && view.camera?.zoom === local.zoom && view.camera.x === local.x && view.camera.y === local.y;
   function broadcast(next: Camera | null) {
     if (!blocked && view.cameraRevision != null) send?.({ type: 'camera', camera: next, revision: view.cameraRevision });
   }
   return <div className="camera-master" inert={inert}>
-    <div className="camera-controls" role="group" aria-label="Камера карты">
-      <button type="button" data-testid="camera-out" title="Отдалить карту" disabled={local.zoom === 1}
+    <div className="camera-controls" role="group" aria-label={msg("Камера карты")}>
+      <button type="button" data-testid="camera-out" title={msg("Отдалить карту")} disabled={local.zoom === 1}
         onClick={() => zoom(1 / 1.5)}><Minus /></button>
-      <button type="button" className="camera-fit" data-testid="camera-fit" title="Вписать карту у мастера"
-        aria-label="Вписать карту у мастера" onClick={() => { setLocal(fullMap); setHand(false); }}>
+      <button type="button" className="camera-fit" data-testid="camera-fit" title={msg("Вписать карту у мастера")}
+        aria-label={msg("Вписать карту у мастера")} onClick={() => { setLocal(fullMap); setHand(false); }}>
         <Maximize />{Math.round(local.zoom * 100)}%
       </button>
-      <button type="button" data-testid="camera-in" title="Приблизить карту" disabled={local.zoom === maxZoom}
+      <button type="button" data-testid="camera-in" title={msg("Приблизить карту")} disabled={local.zoom === maxZoom}
         onClick={() => zoom(1.5)}><Plus /></button>
       <button type="button" data-testid="camera-pan" aria-pressed={panning} disabled={local.zoom === 1}
-        title="Двигать карту мышью или стрелками · Shift или средняя кнопка без смены инструмента"
+        title={msg("Двигать карту мышью или стрелками · Shift или средняя кнопка без смены инструмента")}
         onClick={() => setHand(!hand)} onKeyDown={event => {
           const dx = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0;
           const dy = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
@@ -114,13 +115,13 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
         }}><Hand /></button>
       <span className="spacer" />
       <button type="button" className="camera-send" data-testid="camera-send" disabled={blocked || local.zoom === 1 || shared}
-        title={reason ?? (shared ? 'Этот ракурс уже на экране стола' : 'Передать текущий ракурс на экран стола')}
+        title={reason ?? (shared ? msg('Этот ракурс уже на экране стола') : msg('Передать текущий ракурс на экран стола'))}
         onClick={() => broadcast(local)}>
-        {shared ? <Check /> : <MonitorUp />}Мой вид на ТВ
+        {shared ? <Check /> : <MonitorUp />}{msg('Мой вид на ТВ')}
       </button>
       <button type="button" data-testid="camera-reset" disabled={blocked || !view.camera}
-        title={reason ?? 'Показать на ТВ всю карту, сохранив ракурс мастера'} onClick={() => broadcast(null)}>
-        <Monitor />Вся карта на ТВ
+        title={reason ?? msg('Показать на ТВ всю карту, сохранив ракурс мастера')} onClick={() => broadcast(null)}>
+        <Monitor />{msg('Вся карта на ТВ')}
       </button>
     </div>
     {stage}

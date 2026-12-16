@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { maxUvttBytes } from '@vtt/shared/table/uvtt.ts';
 import { Modal } from './Modal.tsx';
 
@@ -14,12 +15,12 @@ export function mapUploadStep(file: Pick<File, 'size' | 'name'>) {
 export function LargeMapWarning({ close, proceed, disabled }: {
   close: () => void; proceed: () => void; disabled: boolean;
 }) {
-  return <Modal title="Загрузить большую карту?" close={close}>
-    <p data-testid="map-size-warning">Файл больше 100 МиБ. Обработка может занять много времени и памяти на ПК мастера.</p>
+  return <Modal title={msg("Загрузить большую карту?")} close={close}>
+    <p data-testid="map-size-warning">{msg('Файл больше 100 МиБ. Обработка может занять много времени и памяти на ПК мастера.')}</p>
     <div className="actions">
-      <button type="button" onClick={close}>Отмена</button>
+      <button type="button" onClick={close}>{msg('Отмена')}</button>
       <button type="button" className="primary" data-testid="map-size-confirm" disabled={disabled} onClick={proceed}>
-        Загрузить карту
+        {msg('Загрузить карту')}
       </button>
     </div>
   </Modal>;

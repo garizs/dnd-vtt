@@ -1,3 +1,4 @@
+import { msg } from '../src/table/i18n.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import jsQR from 'jsqr';
@@ -44,7 +45,7 @@ function reader() {
   };
 }
 
-const manual = 'Введите адрес ПК и код вручную.';
+const manual = msg('Введите адрес ПК и код вручную.');
 
 export function TableAddress({ address, setAddress, setCode, disabled }: Props) {
   const hint = useId();
@@ -63,9 +64,9 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
     if (parsed?.code) {
       setAddress(parsed.origin);
       setCode(parsed.code);
-      setNotice('Сверьте адрес и код, затем нажмите «Подключиться».');
+      setNotice(msg('Сверьте адрес и код, затем нажмите «Подключиться».'));
     } else if (scanned) {
-      setNotice('Нужен QR приглашения на экране стола. ' + manual);
+      setNotice(msg('Нужен QR приглашения на экране стола. ') + manual);
     } else {
       setNotice('');
       setAddress(value);
@@ -77,7 +78,7 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
     if (disabled || run.current || !box || !video) return;
     setChecked(false);
     if (!navigator.mediaDevices?.getUserMedia || !box.showModal) {
-      setNotice('Камера недоступна. ' + manual);
+      setNotice(msg('Камера недоступна. ') + manual);
       return;
     }
     setNotice('');
@@ -91,7 +92,7 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
         setNotice(message + ' ' + manual);
       }
     }
-    const timeout = window.setTimeout(() => fail('Время сканирования истекло.'), 90_000);
+    const timeout = window.setTimeout(() => fail(msg('Время сканирования истекло.')), 90_000);
     signal.addEventListener('abort', () => {
       run.current = null;
       window.clearTimeout(frame);
@@ -116,7 +117,7 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
         stream.getTracks().forEach(track => track.stop());
         return;
       }
-      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => fail('Камера отключена.'), { signal }));
+      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => fail(msg('Камера отключена.')), { signal }));
       video.srcObject = stream;
       await video.play();
       const read = reader();
@@ -129,32 +130,32 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
             controller.abort();
             fill(value, true);
           } else frame = window.setTimeout(tick, 180);
-        } catch { fail('Не удалось прочитать QR.'); }
+        } catch { fail(msg('Не удалось прочитать QR.')); }
       };
       void tick();
     } catch (err) {
       fail(err instanceof DOMException && err.name === 'NotAllowedError'
-        ? 'Нет доступа к камере.' : 'Не удалось запустить камеру.');
+        ? msg('Нет доступа к камере.') : msg('Не удалось запустить камеру.'));
     }
   }
 
   return <div className="table-address">
     <button type="button" data-testid="sheet-scan" disabled={disabled} onClick={scan} aria-haspopup="dialog">
-      <ScanLine size={20} aria-hidden />Сканировать QR
+      <ScanLine size={20} aria-hidden />{msg('Сканировать QR')}
     </button>
-    <label>Адрес ПК мастера
+    <label>{msg('Адрес ПК мастера')}
       <input type="text" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
         disabled={disabled} data-testid="sheet-address" placeholder="192.168.1.10:8080" value={address}
         aria-describedby={hint} aria-invalid={invalid} onBlur={() => setChecked(true)}
         onChange={e => fill(e.target.value)} />
     </label>
     <small id={hint} role="status" data-testid="sheet-address-hint">
-      {invalid ? 'Проверьте адрес ПК или вставьте ссылку с экрана стола.' : notice || 'Для порта 8080 достаточно ввести IP.'}
+      {invalid ? msg('Проверьте адрес ПК или вставьте ссылку с экрана стола.') : notice || msg('Для порта 8080 достаточно ввести IP.')}
     </small>
-    <dialog ref={modal} aria-label="Сканирование QR" onCancel={stop} onClose={e => { if (!e.currentTarget.open) stop(); }}>
-      <h2>Наведите камеру на QR стола</h2>
+    <dialog ref={modal} aria-label={msg("Сканирование QR")} onCancel={stop} onClose={e => { if (!e.currentTarget.open) stop(); }}>
+      <h2>{msg('Наведите камеру на QR стола')}</h2>
       <video data-testid="sheet-camera" ref={camera} muted playsInline autoPlay />
-      <button type="button" data-testid="sheet-scan-stop" onClick={stop}>Закрыть камеру</button>
+      <button type="button" data-testid="sheet-scan-stop" onClick={stop}>{msg('Закрыть камеру')}</button>
     </dialog>
   </div>;
 }

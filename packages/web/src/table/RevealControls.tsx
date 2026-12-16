@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Eye, EyeOff, Pencil } from 'lucide-react';
 import type { Token } from '@vtt/shared/table/protocol.ts';
@@ -11,16 +12,16 @@ type Fields = Required<Dossier>;
 type Draft = { revision: number; before: Fields; values: Fields };
 
 const flags = {
-  name: 'Имя', portrait: 'Портрет', ac: 'КД', speeds: 'Скорости',
-  defenses: 'Защиты', attacks: 'Атаки', features: 'Особенности', conditions: 'Состояния',
+  name: msg('Имя'), portrait: msg('Портрет'), ac: msg('КД'), speeds: msg('Скорости'),
+  defenses: msg('Защиты'), attacks: msg('Атаки'), features: msg('Особенности'), conditions: msg('Состояния'),
 };
-const health = { hidden: 'Скрыто', status: 'Статус', bar: 'Полоса', exact: 'Числа' };
-const summaries = { hidden: 'HP скрыты', status: 'Статус HP', bar: 'Полоса HP', exact: 'Точные HP' };
-const statuses = { whole: 'Цел', wounded: 'Ранен', defeated: 'Повержен' };
+const health = { hidden: msg('Скрыто'), status: msg('Статус'), bar: msg('Полоса'), exact: msg('Числа') };
+const summaries = { hidden: msg('HP скрыты'), status: msg('Статус HP'), bar: msg('Полоса HP'), exact: msg('Точные HP') };
+const statuses = { whole: msg('Цел'), wounded: msg('Ранен'), defeated: msg('Повержен') };
 const texts = [
-  { key: 'defenses', label: 'Сопротивления и иммунитеты', limit: 400 },
-  { key: 'features', label: 'Особенности', limit: 800 },
-  { key: 'conditions', label: 'Состояния', limit: 160 },
+  { key: 'defenses', label: msg('Сопротивления и иммунитеты'), limit: 400 },
+  { key: 'features', label: msg('Особенности'), limit: 800 },
+  { key: 'conditions', label: msg('Состояния'), limit: 160 },
 ] as const;
 
 function Controls({ token, send, disabled }: Props) {
@@ -80,61 +81,61 @@ function Controls({ token, send, disabled }: Props) {
   return <div className="reveal-controls" ref={box}>
     <button type="button" className="reveal-toggle" aria-expanded={open} aria-controls={open ? panel : undefined}
       data-testid="reveal-toggle" onClick={() => setOpen(!open)}>
-      <ChevronDown />ТВ и игроки
-      <span>{draft ? 'Черновик' : !reveal.name && '???'}{(draft || !reveal.name) && ' · '}{summaries[reveal.health]}</span>
+      <ChevronDown />{msg('ТВ и игроки')}
+      <span>{draft ? msg('Черновик') : !reveal.name && '???'}{(draft || !reveal.name) && ' · '}{summaries[reveal.health]}</span>
     </button>
-    {open && <section id={panel} aria-label="Видимость карточки">
-      {token.hidden && <small>Существо скрыто. Настройки вступят в силу после показа.</small>}
+    {open && <section id={panel} aria-label={msg("Видимость карточки")}>
+      {token.hidden && <small>{msg('Существо скрыто. Настройки вступят в силу после показа.')}</small>}
       <div className="reveal-flags">
         {(Object.keys(flags) as (keyof typeof flags)[]).map(key => {
           const Icon = reveal[key] ? Eye : EyeOff;
           return <button type="button" key={key} data-testid={'reveal-' + key}
-            title={(reveal[key] ? 'Скрыть' : 'Показать') + ' · ' + flags[key]}
+            title={(reveal[key] ? msg('Скрыть') : msg('Показать')) + ' · ' + flags[key]}
             disabled={disabled} aria-pressed={reveal[key]} onClick={() => permit({ [key]: !reveal[key] })}>
             <Icon aria-hidden="true" />{flags[key]}{key === 'name' && !reveal.name && ' · ???'}
           </button>;
         })}
       </div>
-      <small className="reveal-status">Здоровье
+      <small className="reveal-status">{msg('Здоровье')}
         <strong>{hp?.mode === 'exact' ? hp.current + ' / ' + hp.max
           : hp?.mode === 'status' ? statuses[hp.value] : hp?.mode === 'bar' ? '≈ ' + hp.percent + '%'
-          : reveal.health === 'hidden' ? 'Скрыто' : 'HP не заданы'}</strong>
+          : reveal.health === 'hidden' ? msg('Скрыто') : msg('HP не заданы')}</strong>
       </small>
-      <div className="reveal-health" role="group" aria-label="Здоровье на ТВ и телефонах">
+      <div className="reveal-health" role="group" aria-label={msg("Здоровье на ТВ и телефонах")}>
         {(Object.keys(health) as (keyof typeof health)[]).map(level =>
           <button type="button" key={level} data-testid={'reveal-health-' + level}
             disabled={disabled} aria-pressed={reveal.health === level} onClick={() => permit({ health: level })}>
             {health[level]}
           </button>)}
       </div>
-      <small>«Повержен» видно всегда. «Лёжа» входит в состояния.</small>
+      <small>{msg('«Повержен» видно всегда. «Лёжа» входит в состояния.')}</small>
       <button type="button" className="wide" ref={trigger} aria-haspopup="dialog" data-testid="reveal-texts"
-        onClick={() => setWriting(true)}><Pencil />{draft ? 'Продолжить черновик' : 'Тексты карточки'}</button>
+        onClick={() => setWriting(true)}><Pencil />{draft ? msg('Продолжить черновик') : msg('Тексты карточки')}</button>
     </section>}
-    {writing && <Modal title={'Карточка · ' + token.name} close={close}>
+    {writing && <Modal title={msg('Карточка · ') + token.name} close={close}>
       <form className="reveal-form" onSubmit={event => { event.preventDefault(); save(); }}>
-        <small>После сохранения открытые поля обновятся на ТВ и телефонах. Скрытые останутся у мастера.</small>
+        <small>{msg('После сохранения открытые поля обновятся на ТВ и телефонах. Скрытые останутся у мастера.')}</small>
         {texts.map(({ key, label, limit }) => <div key={key}>
           <label>
             <span>{label}<small className={reveal[key] ? 'shared' : undefined}>
-              {reveal[key] ? 'Открыто' : 'Только ГМ'}
+              {reveal[key] ? msg('Открыто') : msg('Только ГМ')}
             </small></span>
             <textarea data-testid={'reveal-input-' + key} maxLength={limit} rows={key === 'features' ? 4 : 2}
               value={values[key]} onChange={event => change(key, event.target.value)} />
           </label>
           {conflict && draft.before[key] !== saved[key] &&
-            <div className="reveal-incoming">Сейчас в карточке — {saved[key] || 'поле пустое'}</div>}
+            <div className="reveal-incoming">{msg('Сейчас в карточке — ')}{saved[key] || msg('поле пустое')}</div>}
         </div>)}
         {conflict && <div role="alert" data-testid="reveal-conflict">
-          Карточка изменилась. Проверьте новые значения и видимость полей.
-          <button type="button" onClick={merge} data-testid="reveal-merge">Оставить мои правки</button>
+          {msg('Карточка изменилась. Проверьте новые значения и видимость полей.')}
+          <button type="button" onClick={merge} data-testid="reveal-merge">{msg('Оставить мои правки')}</button>
         </div>}
         <div className="reveal-submit">
           <button type="button" disabled={!draft} onClick={() => setDraft(undefined)} data-testid="reveal-reset">
-            {conflict ? 'Загрузить текущую версию' : 'Отменить правки'}
+            {conflict ? msg('Загрузить текущую версию') : msg('Отменить правки')}
           </button>
           <button type="submit" className="primary" disabled={disabled || !draft || conflict}
-            data-testid="reveal-save">Сохранить</button>
+            data-testid="reveal-save">{msg('Сохранить')}</button>
         </div>
       </form>
     </Modal>}

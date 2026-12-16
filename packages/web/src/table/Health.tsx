@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowRight, Heart, Minus, Pencil, Plus, RefreshCw, Shield, X } from 'lucide-react';
 import type { Token } from '@vtt/shared/table/protocol.ts';
@@ -10,9 +11,9 @@ type Operation = 'damage' | 'heal' | 'temp';
 type Initial = { digit: string; heal: boolean };
 
 const operations = {
-  damage: { label: 'Урон', icon: Minus },
-  heal: { label: 'Лечение', icon: Plus },
-  temp: { label: 'Временные', icon: Shield },
+  damage: { label: msg('Урон'), icon: Minus },
+  heal: { label: msg('Лечение'), icon: Plus },
+  temp: { label: msg('Временные'), icon: Shield },
 };
 
 function integer(value: string, min: number, max = healthLimit) {
@@ -33,15 +34,15 @@ function draft(token: Token, firstDigit = '') {
 export function HealthButton({ token, disabled, open }: { token: Token; disabled: boolean; open: () => void }) {
   const health = token.health;
   const label = health
-    ? `Здоровье · ${token.name} · ${health.current}${health.max ? ` из ${health.max}` : ''} HP${health.temp ? `, временные ${health.temp}` : ''}`
-    : `Задать HP · ${token.name}`;
+    ? msg`Здоровье · ${token.name} · ${health.current}${health.max ? msg` из ${health.max}` : ''} HP${health.temp ? msg`, временные ${health.temp}` : ''}`
+    : msg`Задать HP · ${token.name}`;
   return <button type="button" className={'health-button' + (health?.current === 0 ? ' health-empty' : '')}
     data-testid="health-button" data-token-id={token.id} disabled={disabled} onClick={open} aria-label={label} title={label}>
     <Heart aria-hidden="true" />
     {health ? <span className="health-button-values">
       <span><strong>{health.current}</strong><span className="health-button-max">{health.max ? `/${health.max}` : ' HP'}</span></span>
       {!!health.temp && <span className="health-button-temp"><Shield aria-hidden="true" />+{health.temp}</span>}
-    </span> : <span>Задать HP</span>}
+    </span> : <span>{msg('Задать HP')}</span>}
     {!!health?.max && <span aria-hidden="true" className="health-mini-bar">
       <span style={{ width: (100 * health.current / health.max) + '%' }} />
     </span>}
@@ -50,7 +51,7 @@ export function HealthButton({ token, disabled, open }: { token: Token; disabled
 
 function HealthValue({ health }: { health: Health }) {
   return <span className="health-value"><strong>{health.current}</strong><span>{health.max ? ` / ${health.max}` : ' HP'}</span>
-    {!!health.temp && <small><Shield aria-hidden="true" />+{health.temp} врем.</small>}
+    {!!health.temp && <small><Shield aria-hidden="true" />+{health.temp}{msg(' врем.')}</small>}
   </span>;
 }
 
@@ -122,38 +123,38 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
     requestAnimationFrame(() => (token.health?.max ? amountInput.current : maxInput.current)?.focus());
   }
 
-  const action = manual ? editing.health ? 'Сохранить здоровье' : 'Задать HP'
-    : kind === 'damage' ? 'Нанести урон' : kind === 'heal' ? 'Восстановить HP' : 'Задать временные HP';
-  return <Modal title="Здоровье" close={close}>
+  const action = manual ? editing.health ? msg('Сохранить здоровье') : msg('Задать HP')
+    : kind === 'damage' ? msg('Нанести урон') : kind === 'heal' ? msg('Восстановить HP') : msg('Задать временные HP');
+  return <Modal title={msg("Здоровье")} close={close}>
     <form className="health-editor" data-testid="health-dialog" onSubmit={save}>
       <div className="health-person"><Heart aria-hidden="true" /><strong>{token.name}</strong>
-        <small>{gm ? token.kind === 'mob' ? 'Противник' : 'Герой' : 'Ваш герой'}</small></div>
+        <small>{gm ? token.kind === 'mob' ? msg('Противник') : msg('Герой') : msg('Ваш герой')}</small></div>
       {conflict && <div className="health-conflict" data-testid="health-conflict">
-        <p role="alert">Здоровье изменилось с другого устройства. Обновите данные и повторите действие.</p>
-        <button type="button" onClick={reload} disabled={disabled} data-testid="health-reload"><RefreshCw />Обновить данные</button>
+        <p role="alert">{msg('Здоровье изменилось с другого устройства. Обновите данные и повторите действие.')}</p>
+        <button type="button" onClick={reload} disabled={disabled} data-testid="health-reload"><RefreshCw />{msg('Обновить данные')}</button>
       </div>}
       {editing.health && <div className="health-summary">
-        <div><span>Сейчас</span><HealthValue health={editing.health} /></div>
+        <div><span>{msg('Сейчас')}</span><HealthValue health={editing.health} /></div>
         <div className="health-track" aria-hidden="true"><span style={{ width: `${editing.health.max ? 100 * editing.health.current / editing.health.max : 0}%` }} /></div>
       </div>}
       {manual ? <>
-        {!editing.health?.max && <p>{editing.health ? 'Укажите максимум HP, чтобы учитывать урон и лечение.' : 'Укажите максимум HP. Текущие по умолчанию будут равны максимуму.'}</p>}
+        {!editing.health?.max && <p>{editing.health ? msg('Укажите максимум HP, чтобы учитывать урон и лечение.') : msg('Укажите максимум HP. Текущие по умолчанию будут равны максимуму.')}</p>}
         <div className="health-fields">
-          <label>Максимум<input ref={maxInput} data-testid="health-max" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={4}
-            required value={editing.max} disabled={locked} placeholder="Например, 24"
+          <label>{msg('Максимум')}<input ref={maxInput} data-testid="health-max" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={4}
+            required value={editing.max} disabled={locked} placeholder={msg("Например, 24")}
             onChange={event => setEditing(previous => ({ ...previous, max: event.target.value }))} /></label>
-          <label>Текущие<input data-testid="health-current" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4}
-            value={editing.current} disabled={locked} placeholder={max?.toString() ?? 'Как максимум'}
+          <label>{msg('Текущие')}<input data-testid="health-current" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4}
+            value={editing.current} disabled={locked} placeholder={max?.toString() ?? msg('Как максимум')}
             onChange={event => setEditing(previous => ({ ...previous, current: event.target.value }))} /></label>
-          <label>Временные<input data-testid="health-temp" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={4}
+          <label>{msg('Временные')}<input data-testid="health-temp" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={4}
             required value={editing.temp} disabled={locked}
             onChange={event => setEditing(previous => ({ ...previous, temp: event.target.value }))} /></label>
         </div>
         {editing.current && max !== undefined && current === undefined
-          ? <small role="alert">Текущие HP должны быть от 0 до {max}.</small>
-          : <small>Максимум от 1 до {healthLimit}. Текущие HP не могут превышать максимум.</small>}
+          ? <small role="alert">{msg('Текущие HP должны быть от 0 до ')}{max}.</small>
+          : <small>{msg('Максимум от 1 до ')}{healthLimit}{msg('. Текущие HP не могут превышать максимум.')}</small>}
       </> : <>
-        <div className="health-operations" role="group" aria-label="Изменение здоровья">
+        <div className="health-operations" role="group" aria-label={msg("Изменение здоровья")}>
           {(Object.keys(operations) as Operation[]).map(operation => {
             const Icon = operations[operation].icon;
             return <button key={operation} type="button" data-testid={'health-kind-' + operation}
@@ -161,37 +162,37 @@ export function HealthDialog({ token, gm, send, disabled, error, close, initial 
               onClick={() => { setKind(operation); amountInput.current?.focus(); }}><Icon />{operations[operation].label}</button>;
           })}
         </div>
-        <label className="health-amount">{kind === 'temp' ? 'Новое количество временных HP' : kind === 'heal' ? 'Сколько восстановить' : 'Сколько урона'}
+        <label className="health-amount">{kind === 'temp' ? msg('Новое количество временных HP') : kind === 'heal' ? msg('Сколько восстановить') : msg('Сколько урона')}
           <input ref={amountInput} data-testid="health-amount" type="text" inputMode="numeric" pattern="[0-9]+"
             maxLength={4} autoComplete="off" required value={amount} disabled={locked} placeholder="0" onKeyDown={key}
             onChange={event => { if (/^\d{0,4}$/.test(event.target.value)) setAmount(event.target.value); }} />
         </label>
-        <small>{kind === 'temp' ? 'Заменяют прежние без сложения. 0 снимает временные HP.'
-          : kind === 'heal' ? 'Лечение до максимума. Временные HP сохранятся.' : 'Сначала расходуются временные HP, затем текущие.'}</small>
+        <small>{kind === 'temp' ? msg('Заменяют прежние без сложения. 0 снимает временные HP.')
+          : kind === 'heal' ? msg('Лечение до максимума. Временные HP сохранятся.') : msg('Сначала расходуются временные HP, затем текущие.')}</small>
       </>}
       {preview && <div className={'health-preview health-preview-' + (manual ? 'set' : kind)} data-testid="health-preview" aria-live="polite">
-        <span><ArrowRight aria-hidden="true" />После {manual ? 'сохранения' : kind === 'damage' ? 'урона' : kind === 'heal' ? 'лечения' : 'изменения'}</span>
+        <span><ArrowRight aria-hidden="true" />{msg('После ')}{manual ? msg('сохранения') : kind === 'damage' ? msg('урона') : kind === 'heal' ? msg('лечения') : msg('изменения')}</span>
         <HealthValue health={preview} />
-        {editing.health && editing.health.temp > 0 && preview.temp === 0 && <small>Временных HP не останется</small>}
+        {editing.health && editing.health.temp > 0 && preview.temp === 0 && <small>{msg('Временных HP не останется')}</small>}
       </div>}
       {error && <small role="alert" data-testid="health-error">{error}</small>}
       <button type="submit" className="primary wide health-save" data-testid="health-apply" disabled={locked || !change}>
         {manual ? <Heart /> : kind === 'damage' ? <Minus /> : kind === 'heal' ? <Plus /> : <Shield />}{action}
       </button>
-      {gm && !manual && <small className="health-shortcut">Enter — {kind === 'heal' ? 'лечение' : kind === 'temp' ? 'временные HP' : 'урон'} · Shift + Enter — лечение</small>}
+      {gm && !manual && <small className="health-shortcut">Enter — {kind === 'heal' ? msg('лечение') : kind === 'temp' ? msg('временные HP') : msg('урон')}{msg(' · Shift + Enter — лечение')}</small>}
       {editing.health && <div className="health-management">
         {!!editing.health.max && <button type="button" className="plain" disabled={locked} data-testid="health-manual"
           onClick={() => { setManual(!manual); setConfirmClear(false); }}>
-          {manual ? <ArrowRight /> : <Pencil />}{manual ? 'К урону и лечению' : 'Исправить вручную'}
+          {manual ? <ArrowRight /> : <Pencil />}{manual ? msg('К урону и лечению') : msg('Исправить вручную')}
         </button>}
         {!confirmClear && <button type="button" className="plain health-disable" disabled={locked}
-          data-testid="health-clear" onClick={() => setConfirmClear(true)}>Отключить учёт HP</button>}
+          data-testid="health-clear" onClick={() => setConfirmClear(true)}>{msg('Отключить учёт HP')}</button>}
       </div>}
       {confirmClear && <div className="health-clear-confirm">
-        <p>Убрать текущие, максимальные и временные HP? Их можно будет задать заново.</p>
+        <p>{msg('Убрать текущие, максимальные и временные HP? Их можно будет задать заново.')}</p>
         <div><button type="button" className="danger" data-testid="health-clear-confirm" disabled={locked}
-          onClick={() => submit({ kind: 'clear' })}><X />Отключить</button>
-          <button type="button" className="plain" onClick={() => setConfirmClear(false)}>Отмена</button></div>
+          onClick={() => submit({ kind: 'clear' })}><X />{msg('Отключить')}</button>
+          <button type="button" className="plain" onClick={() => setConfirmClear(false)}>{msg('Отмена')}</button></div>
       </div>}
     </form>
   </Modal>;

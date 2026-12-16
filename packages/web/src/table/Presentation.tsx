@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ImagePlus, Monitor, Pause, Replace } from 'lucide-react';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
@@ -8,27 +9,27 @@ import type { Send } from './connection.ts';
 import './presentation.css';
 
 const text = {
-  open: 'Показать на ТВ',
-  replace: 'Заменить показ',
-  back: 'Вернуть карту',
-  onTV: 'На ТВ',
-  paused: 'Ходы и движение на паузе',
-  title: 'Портрет или раздатка',
-  preview: 'Предварительный кадр ТВ',
-  empty: 'Выберите изображение',
-  upload: 'Загрузить изображение',
-  formats: 'JPG, PNG или WebP · до 20 МБ. Изображение целиком, без обрезки.',
-  portraits: 'Портрет видимого участника',
-  noPortraits: 'У видимых участников пока нет портретов.',
-  caption: 'Публичная подпись',
-  optional: 'Необязательно · до 80 символов',
-  privacy: 'На ТВ попадут только изображение и эта подпись. Имя и заметки участника не добавляются.',
-  pauseNotice: 'Пока на ТВ изображение, ходы и движение на паузе. Вернуть карту можно одной кнопкой.',
-  badImage: 'Не удалось открыть изображение. Выберите JPG, PNG или WebP до 20 МБ.',
-  unavailable: 'Этот портрет больше недоступен для показа. Выберите другое изображение.',
-  replaced: 'Показ на ТВ изменился. Откройте его заново или выберите другое изображение.',
-  loading: 'Готовим изображение…',
-  cancel: 'Отмена',
+  open: msg('Показать на ТВ'),
+  replace: msg('Заменить показ'),
+  back: msg('Вернуть карту'),
+  onTV: msg('На ТВ'),
+  paused: msg('Ходы и движение на паузе'),
+  title: msg('Портрет или раздатка'),
+  preview: msg('Предварительный кадр ТВ'),
+  empty: msg('Выберите изображение'),
+  upload: msg('Загрузить изображение'),
+  formats: msg('JPG, PNG или WebP · до 20 МБ. Изображение целиком, без обрезки.'),
+  portraits: msg('Портрет видимого участника'),
+  noPortraits: msg('У видимых участников пока нет портретов.'),
+  caption: msg('Публичная подпись'),
+  optional: msg('Необязательно · до 80 символов'),
+  privacy: msg('На ТВ попадут только изображение и эта подпись. Имя и заметки участника не добавляются.'),
+  pauseNotice: msg('Пока на ТВ изображение, ходы и движение на паузе. Вернуть карту можно одной кнопкой.'),
+  badImage: msg('Не удалось открыть изображение. Выберите JPG, PNG или WebP до 20 МБ.'),
+  unavailable: msg('Этот портрет больше недоступен для показа. Выберите другое изображение.'),
+  replaced: msg('Показ на ТВ изменился. Откройте его заново или выберите другое изображение.'),
+  loading: msg('Готовим изображение…'),
+  cancel: msg('Отмена'),
 };
 
 const imageLimit = 3_500_000;
@@ -72,7 +73,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
     : portraits.some(token => token.id === source.id && token.portrait === source.portrait));
   const ready = !!draft && allowed && !loading && !fileError && !disabled;
   const active = !!view.presentation;
-  const action = active ? text.replace : view.curtain ? 'Подготовить показ' : text.open;
+  const action = active ? text.replace : view.curtain ? msg('Подготовить показ') : text.open;
 
   function choosePortrait(token: (typeof portraits)[number]) {
     const image = images.get(token.portrait);
@@ -128,7 +129,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
   return <>
     <div className={'show-control' + (active ? ' showing' : '')}>
       {active && <span className="show-state" role="status" data-testid="presentation-status">
-        <strong><Pause />{view.curtain ? 'За заставкой' : text.onTV}</strong><small>{text.paused}</small>
+        <strong><Pause />{view.curtain ? msg('За заставкой') : text.onTV}</strong><small>{text.paused}</small>
       </span>}
       <button type="button" data-testid="presentation-open" onClick={showEditor} disabled={disabled}>
         {active ? <Replace /> : <ImagePlus />}{action}
@@ -189,7 +190,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
           </section>
         </div>
         <p className="show-pause"><Pause />{view.curtain
-          ? 'Заставка останется на экранах. Чтобы начать показ, нажмите «Открыть игрокам».'
+          ? msg('Заставка останется на экранах. Чтобы начать показ, нажмите «Открыть игрокам».')
           : text.pauseNotice}</p>
         <div className="show-errors" aria-live="polite">
           {fileError && <small role="alert">{text.badImage}</small>}

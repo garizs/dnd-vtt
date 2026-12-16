@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useState } from 'react';
 import { Eye, Sparkles } from 'lucide-react';
 import { areaCells } from '@vtt/shared/table/areas.ts';
@@ -20,19 +21,19 @@ export function Casts({ view, send, disabled, error }: Props) {
   }
   return <>
     <button className="wide" data-testid="gm-casts" onClick={() => select(entries[0]!.operation)}>
-      <Sparkles />Заклинания игроков · {entries.length}
+      <Sparkles />{msg('Заклинания игроков · ')}{entries.length}
     </button>
     {cast && <Modal title={cast.label} close={() => select(undefined)}>
-      <p>{view.tokens.find(t => t.id === cast.id)?.name ?? 'Герой'} · {cast.level ? 'Уровень ' + cast.level : 'Заговор'}</p>
-      <p>{cast.area ? 'Сейчас в области' : 'Выбранные цели'}</p>
-      <ul>{targets.map(t => <li key={t.id}>{t.name} · {coord(t)}{t.hidden ? ' · скрыт' : ''}</li>)}</ul>
-      {!targets.length && <p>Нет отмеченных участников.</p>}
-      <p>Расход записан. Урон, спасброски и прочие последствия определяет мастер.</p>
+      <p>{view.tokens.find(t => t.id === cast.id)?.name ?? msg('Герой')} · {cast.level ? msg('Уровень ') + cast.level : msg('Заговор')}</p>
+      <p>{cast.area ? msg('Сейчас в области') : msg('Выбранные цели')}</p>
+      <ul>{targets.map(t => <li key={t.id}>{t.name} · {coord(t)}{t.hidden ? msg(' · скрыт') : ''}</li>)}</ul>
+      {!targets.length && <p>{msg('Нет отмеченных участников.')}</p>}
+      <p>{msg('Расход записан. Урон, спасброски и прочие последствия определяет мастер.')}</p>
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <button disabled={disabled} onClick={() => resolve(false)}>Принято</button>
+        <button disabled={disabled} onClick={() => resolve(false)}>{msg('Принято')}</button>
         {cast.area && <button className="primary" disabled={disabled} onClick={() => resolve(true)}>
-          <Eye />{view.area ? 'Заменить область' : 'Показать область'}
+          <Eye />{view.area ? msg('Заменить область') : msg('Показать область')}
         </button>}
       </div>
     </Modal>}

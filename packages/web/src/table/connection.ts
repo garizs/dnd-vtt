@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { modeFromPath } from '../mode.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
@@ -44,12 +45,12 @@ export async function readiness(id?: string) {
   const response = await fetch('/api/table/readiness' + (id ? '/' + id : ''), {
     method: id ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + key }, cache: 'no-store',
   });
-  if (!response.ok) throw Error(response.status === 404 ? 'Срок проверки истёк.' : 'Проверка недоступна.');
+  if (!response.ok) throw Error(response.status === 404 ? msg('Срок проверки истёк.') : msg('Проверка недоступна.'));
   return response.json();
 }
 
 export async function libraryFetch(path: string, init: RequestInit = {}) {
-  if (mode !== 'gm' || !/^\/api\/table\/library(?:[/?]|$)/.test(path)) throw Error('Откройте окно мастера.');
+  if (mode !== 'gm' || !/^\/api\/table\/library(?:[/?]|$)/.test(path)) throw Error(msg('Откройте окно мастера.'));
   const headers = new Headers(init.headers);
   headers.set('Authorization', 'Bearer ' + key);
   return fetch(path, { ...init, headers, cache: 'no-store', redirect: 'error' });
@@ -59,7 +60,7 @@ type CampaignAction = { kind: 'create' | 'edit'; name: string; rules: string } |
   | { kind: 'import'; file: File } | { kind: 'export' };
 
 export async function campaignAction(view: View, action: CampaignAction): Promise<void> {
-  if (!view.campaign || mode !== 'gm') throw Error('Откройте окно мастера.');
+  if (!view.campaign || mode !== 'gm') throw Error(msg('Откройте окно мастера.'));
   const headers = new Headers({ Authorization: 'Bearer ' + key, 'If-Match': String(view.campaign.version) });
   const binary = action.kind === 'import';
   headers.set('Content-Type', binary ? 'application/zip' : 'application/json');
@@ -69,7 +70,7 @@ export async function campaignAction(view: View, action: CampaignAction): Promis
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw Error(response.status === 413 ? 'Архив больше 256 МиБ.' : data.message || 'Не удалось изменить кампанию.');
+    throw Error(response.status === 413 ? msg('Архив больше 256 МиБ.') : data.message || msg('Не удалось изменить кампанию.'));
   }
   if (action.kind === 'export') {
     const url = URL.createObjectURL(await response.blob());
@@ -88,10 +89,10 @@ async function readMap(url: string, file?: File): Promise<Source> {
   const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store' });
   if (!result.ok) {
     const message = result.status === 400 ? (await result.json()).message : undefined;
-    throw new Error(message ?? (result.status === 413 ? 'Размер файла превышает 160 МиБ.' : 'Не удалось загрузить карту.'));
+    throw new Error(message ?? (result.status === 413 ? msg('Размер файла превышает 160 МиБ.') : msg('Не удалось загрузить карту.')));
   }
   const source = await result.json();
-  return { ...source, name: file?.name ?? 'Карта локации', uvtt: !!source.uvtt };
+  return { ...source, name: file?.name ?? msg('Карта локации'), uvtt: !!source.uvtt };
 }
 export const uploadMap = (file: File) => readMap('/api/table/maps' + (/\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name) ? '/uvtt' : ''), file);
 export const currentMap = () => readMap('/api/table/maps/current');
@@ -113,7 +114,7 @@ export async function getTile(view: View, level: number, col: number, row: numbe
   }
   const response = await fetch(url, request);
   if (response.ok) return response.blob();
-  if (response.status >= 500) throw Error('Не удалось загрузить фрагмент карты.');
+  if (response.status >= 500) throw Error(msg('Не удалось загрузить фрагмент карты.'));
 }
 
 export function useTable(enabled = true, character = '', endpoint = '', attempt = 0) {
@@ -191,7 +192,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       try {
         ws = new WebSocket(origin.replace(/^http/, 'ws') + '/api/table');
       } catch {
-        setError('Браузер заблокировал подключение. Проверьте доступ к локальной сети или используйте защищённый адрес стола.');
+        setError(msg('Браузер заблокировал подключение. Проверьте доступ к локальной сети или используйте защищённый адрес стола.'));
         failure();
         return;
       }
@@ -234,8 +235,8 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
               setStatus('guest');
               images.current.clear();
             }
-            setError(awaitingApproval && message.reason === 'access' ? 'Мастер отклонил заявку. Уточните у него, какое место выбрать.'
-              : awaitingApproval && message.reason === 'stale' ? 'Место больше недоступно. Подайте новую заявку.'
+            setError(awaitingApproval && message.reason === 'access' ? msg('Мастер отклонил заявку. Уточните у него, какое место выбрать.')
+              : awaitingApproval && message.reason === 'stale' ? msg('Место больше недоступно. Подайте новую заявку.')
               : message.reason === 'code' ? ru.wrongCode : message.reason === 'save' ? ru.saveError : ru[message.reason]);
             awaitingApproval = false;
             setBusy(false);

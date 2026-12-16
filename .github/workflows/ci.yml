@@ -16,6 +16,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm lint:i18n
       - run: pnpm test
       - run: pnpm build
       - run: pnpm --filter @vtt/spikes exec playwright install --with-deps chromium

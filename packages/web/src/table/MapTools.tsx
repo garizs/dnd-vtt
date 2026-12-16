@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts';
 import { useState } from 'react';
 import { Grid2X2, ImagePlus, RotateCcw, X } from 'lucide-react';
 import type { Grid, View } from '@vtt/shared/table/protocol.ts';
@@ -22,13 +23,13 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
   const [pending, setPending] = useState<File>();
   const [confirm, setConfirm] = useState<'reset' | Grid>();
   const loss = terrainLoss(view.terrain);
-  const reset = view.blank ? 'Убрать фон' : ru.resetMap;
+  const reset = view.blank ? msg('Убрать фон') : ru.resetMap;
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const locked = disabled || loading || view.paused || view.mapRevision == null;
-  const notice = view.locationId !== view.activeId ? 'Игроки увидят карту, когда вы откроете локацию.'
-    : view.curtain ? 'Карта останется за заставкой.' : 'После подтверждения изменения сразу появятся на ТВ и телефонах.';
+  const notice = view.locationId !== view.activeId ? msg('Игроки увидят карту, когда вы откроете локацию.')
+    : view.curtain ? msg('Карта останется за заставкой.') : msg('После подтверждения изменения сразу появятся на ТВ и телефонах.');
 
   async function open(file?: File) {
     if (locked) return;
@@ -47,7 +48,7 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
         setSource({ ...map, current: true, initial: view.grid ?? map.initial });
       }
     } catch (reason) {
-      setFailure(reason instanceof Error && reason.message ? reason.message : 'Не удалось открыть карту.');
+      setFailure(reason instanceof Error && reason.message ? reason.message : msg('Не удалось открыть карту.'));
     } finally { setLoading(false); }
   }
 
@@ -70,12 +71,12 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
     <div className="map-tools" aria-busy={loading}>
       {(view.map || view.art) && <button type="button" data-testid="map-reset" disabled={locked}
         aria-label={reset} title={reset} onClick={() => request('reset')}>
-        <RotateCcw /><span>{view.blank ? 'Без фона' : ru.original}</span>
+        <RotateCcw /><span>{view.blank ? msg('Без фона') : ru.original}</span>
       </button>}
-      {view.art && <button type="button" data-testid="map-calibrate" title="Настроить сетку карты"
-        disabled={locked} onClick={() => void open()}><Grid2X2 />Сетка</button>}
-      <label className="button upload" title="Загрузить карту · PNG, JPG, WebP или Universal VTT">
-        <ImagePlus /><span>{loading ? 'Готовим карту…' : ru.loadMap}</span>
+      {view.art && <button type="button" data-testid="map-calibrate" title={msg("Настроить сетку карты")}
+        disabled={locked} onClick={() => void open()}><Grid2X2 />{msg('Сетка')}</button>}
+      <label className="button upload" title={msg("Загрузить карту · PNG, JPG, WebP или Universal VTT")}>
+        <ImagePlus /><span>{loading ? msg('Готовим карту…') : ru.loadMap}</span>
         <input type="file" disabled={locked} aria-label={ru.loadMap} data-testid="map-file"
           accept="image/png,image/jpeg,image/webp,.uvtt,.dd2vtt,.df2vtt" onChange={e => {
             const file = e.target.files?.[0];
@@ -83,7 +84,7 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
             if (!file) return;
             setFailure('');
             const step = mapUploadStep(file);
-            if (step === 'reject') setFailure('Размер файла превышает 160 МиБ.');
+            if (step === 'reject') setFailure(msg('Размер файла превышает 160 МиБ.'));
             else if (step === 'confirm') setPending(file);
             else void open(file);
           }} />
@@ -96,7 +97,7 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
     </small>}
     {source && <Calibration source={source} disabled={locked} notice={notice} error={submitted || disabled ? error : ''}
       close={() => setSource(undefined)} save={request} />}
-    {confirm && loss && <MapChange loss={loss} action={confirm === 'reset' ? reset : 'Заменить карту'}
+    {confirm && loss && <MapChange loss={loss} action={confirm === 'reset' ? reset : msg('Заменить карту')}
       disabled={locked} close={() => setConfirm(undefined)} confirm={() => save(confirm)} />}
   </>;
 }
