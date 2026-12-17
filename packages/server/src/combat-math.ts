@@ -16,7 +16,7 @@ export type CombatSource = { kind: 'attack'; attack: Attack } | { kind: 'spell';
 type Target = { token: Token; profile?: HeroProfile; distance: number; mode?: RollMode };
 type Face = (sides: number) => number;
 export type CombatInput = {
-  actor: Token; profile: HeroProfile; source: CombatSource; targets: readonly Target[];
+  actor: Token; profile?: HeroProfile; source: CombatSource; targets: readonly Target[];
   mode?: RollMode; threatened?: boolean; manual?: boolean; face?: Face;
 };
 
@@ -46,8 +46,9 @@ export function manualReason(source: CombatSource): string | undefined {
 
 const signed = (n: number) => n > 0 ? '+' + n : n < 0 ? String(n) : '';
 
-function formulaFor(source: CombatSource, heroLevel: number) {
+function formulaFor(source: CombatSource, profile?: HeroProfile) {
   if (source.kind === 'attack') return source.attack.damage;
+  const heroLevel = profile!.level;
   const { spell, level } = source;
   const rule = spellRule(spell.id)!;
   // Cantrip thresholds in SRD 5.1 pp. 114, 124, 144, 169, 174, 176.
@@ -214,12 +215,13 @@ export function resolveCombat(input: CombatInput): CombatResolution {
   const { source, targets, profile, face = sides => randomInt(1, sides + 1) } = input;
   const pending = input.manual ? 'Примените результат вручную с учётом бросков и особых правил.' : manualReason(source);
   if (pending) return { pending, results: [] };
+  if (source.kind === 'spell' && !profile) return { pending: 'Уточните параметры заклинателя.', results: [] };
   const rule = source.kind === 'spell' ? spellRule(source.spell.id)! : undefined;
   if (!rule?.area && (!targets.length || targets.length > (rule?.maxTargets ?? 1))) {
     return { pending: source.kind === 'spell' && source.spell.id === 'magic-missile'
       ? 'Распределите снаряды между выбранными целями.' : 'Уточните одну цель применения.', results: [] };
   }
-  const formula = formulaFor(source, profile.level);
+  const formula = formulaFor(source, profile);
   // SRD 5.1 p. 96. Roll exactly once for the entire area, even if no
   // creature is visible. No extra result, die or tick encodes a hidden count.
   // Acid Splash damages two nearby creatures simultaneously (pp. 96, 114).

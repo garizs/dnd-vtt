@@ -14,6 +14,7 @@ import { excludedCell } from '@vtt/shared/table/relief.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import { applyHealth, battle, combatFor } from './combat.ts';
+import { activeWeapons, creatureAttack } from './combat-creatures.ts';
 import { CombatUndo } from './combat-undo.ts';
 import { coveredTargets } from '@vtt/shared/table/effect-path.ts';
 import { openGames } from './campaigns.ts';
@@ -320,6 +321,10 @@ export function registerTable(app: FastifyInstance, file: string,
         view.activeId = campaign.activeId;
         view.casts = scene.casts;
         view.undo = undo?.ticket;
+        if (scene.turn && scene.id === campaign.activeId && !campaign.curtain && !campaign.presentation) {
+          const actor = scene.tokens.find(t => t.id === scene.turn);
+          if (actor?.kind === 'mob') view.activeWeapons = activeWeapons(actor);
+        }
         if (combatUndo?.available(campaign)) view.combatUndo = combatUndo.event.id;
         view.opportunities = campaign.opportunities !== false;
         view.terrainSource = !!scene.asset && maps.hasGeometry(scene.asset);
@@ -967,6 +972,15 @@ export function registerTable(app: FastifyInstance, file: string,
             binding.revision++;
             break;
           }
+          case 'creatureAttack': {
+            if (seat.role !== 'gm' || cmd.context !== scene.id || scene.id !== campaign.activeId) return reject('access');
+            if (draft.curtain) return reject('paused');
+            if (next.pendingMove) return reject('pending');
+            const result = creatureAttack(draft, next, token, cmd);
+            if (typeof result === 'string') return reject(result);
+            outcome = result;
+            break;
+          }
           case 'act':
           case 'cast': {
             if (!cmd.context || seat.role !== 'play') return reject('access');
@@ -1200,7 +1214,7 @@ export function registerTable(app: FastifyInstance, file: string,
         for (const binding of Object.values(draft.sheets ?? {})) if (!binding.saved) delete binding.closed;
       }
       if (['join', 'addHero', 'add', 'hide', 'remove', 'group'].includes(cmd.type)) syncRoster(next);
-      const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
+      const changesParty = cmd.type === 'join' || cmd.type === 'addHero' || cmd.type === 'creatureAttack'
         || (cmd.type === 'action' && cmd.change.kind === 'conditions' && next.tokens.some(t => t.id === cmd.id && t.kind === 'hero'))
         || ((cmd.type === 'edit' || cmd.type === 'remove' || cmd.type === 'health' || cmd.type === 'defeat'
             || cmd.type === 'slots' || cmd.type === 'cast' || cmd.type === 'act' || cmd.type === 'updateProfile'

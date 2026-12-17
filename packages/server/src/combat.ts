@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { clearPath, coveredTargets } from '@vtt/shared/table/effect-path.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
+import { hostile } from '@vtt/shared/table/footprint.ts';
+import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { feetPerCell } from '@vtt/shared/table/distance.ts';
 import { changeHealth, type Health, type HealthChange } from '@vtt/shared/table/health.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
-import type { Command, Token, View } from '@vtt/shared/table/protocol.ts';
+import type { Command, Resolution, Token, View } from '@vtt/shared/table/protocol.ts';
 import { distanceToOrigin, distanceToTarget } from '@vtt/shared/table/spell-distance.ts';
 import { resolveCombat, spellRule, type CombatSource } from './combat-math.ts';
 import type { Campaign, Scene } from './locations.ts';
@@ -44,7 +46,6 @@ export function applyHealth(token: Token, binding: Binding | undefined, change: 
 // A failed resolution discards the entire transaction, including resource costs.
 export function battle(campaign: Campaign, scene: Scene, actor: Token,
   cmd: Attack | Cast, source: CombatSource): Resolved {
-  const profile = campaign.sheets![actor.id]!.profile;
   const intent = cmd.type === 'cast' ? cmd.resolve! : cmd.aim!;
   const label = cmd.type === 'cast' ? cmd.label : 'Атака оружием';
   const base = { id: randomUUID(), actor: actor.id, label, private: intent.private };
@@ -94,7 +95,24 @@ export function battle(campaign: Campaign, scene: Scene, actor: Token,
     }
   } else return 'invalid';
 
-  const calculation = resolveCombat({ actor, profile, source, mode: intent.mode,
+  return applyStrike(campaign, scene, actor, source, targets, intent, base);
+}
+
+// SRD 5.1 p. 95. Use the selected opponent's sight, never another hidden
+// figure as a side channel. Additional sources remain a table choice.
+function closeOpponent(campaign: Campaign, scene: Scene, actor: Token, target: Token) {
+  if (!hostile(actor, target) || target.defeated || incapacitated(target.movement?.conditions)
+      || distanceToTarget(actor, target, campaign.alternating) > 5) return false;
+  if (target.kind === 'hero') return canSee(campaign, scene, { role: 'play', id: target.id }, actor);
+  return scene.lighting?.ambient !== 'dark' && clearPath(scene, target, actor);
+}
+
+export function applyStrike(campaign: Campaign, scene: Scene, actor: Token, source: CombatSource, targets: Token[],
+  intent: Resolution, base: Omit<CombatEvent, 'results'>): Resolved {
+  const profile = campaign.sheets?.[actor.id]?.profile;
+  const measure = (t: Token) => distanceToTarget(actor, t, campaign.alternating);
+  const threatened = targets.length === 1 && closeOpponent(campaign, scene, actor, targets[0]!);
+  const calculation = resolveCombat({ actor, profile, source, mode: intent.mode, threatened,
     targets: targets.map(token => ({ token, profile: campaign.sheets?.[token.id]?.profile, distance: measure(token) })),
   });
   const event: CombatEvent = { ...base, ...calculation };

@@ -174,6 +174,11 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('inspiration'), id, revision, active: z.boolean() }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
   z.object({
+    ...resolution.shape,
+    type: z.literal('creatureAttack'), id, revision, initiativeRevision: revision,
+    attack: z.int().min(0).max(23), target: id, healthRevision: revision,
+  }),
+  z.object({
     type: z.literal('act'), id, operation: id, revision, initiativeRevision: revision.nullable(),
     actionRevision: revision, slotRevision: revision, request: actRequest,
     aim: resolution.extend({ target: id }).optional(),
@@ -351,6 +356,8 @@ export interface View {
   undo?: { id: string; label: string; healthTarget?: string };
   /** GM only. An independent edit can coexist with a reversible combat result. */
   combatUndo?: string;
+  /** Current creature's own printed attack data. GM projection only. */
+  activeWeapons?: ({ range?: { normal: number; long?: number }; rider?: string } | null)[];
   rolls?: Roll[];
   area?: Area;
   areaRevision?: number;
