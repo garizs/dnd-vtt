@@ -158,7 +158,7 @@ await rehearseTable('bestiary-e2e', async ({
   const card = gm.getByTestId('creature-card');
   // Both panels have attack controls. A shared flex rule once compressed
   // their GM card labels to a single letter per line at 1366 × 768.
-  assert(await card.getByText('Только ГМ').evaluate(el => el.clientWidth >= 70 && el.clientHeight <= 40),
+  assert(await card.getByText('Вручную · ГМ').evaluate(el => el.clientWidth >= 70 && el.clientHeight <= 40),
     'The private attack heading must fit its column');
   await card.getByTestId('creature-open').click();
   const sourceText = gm.getByTestId('creature-source');
@@ -179,6 +179,7 @@ await rehearseTable('bestiary-e2e', async ({
     assert(latest?.kind === 'digital' && latest.visibility === 'gm');
     assert.equal(latest.formula, formula);
     assert.equal(Number(await result.getByTestId('creature-total').innerText()), latest.total);
+    assert((await result.getAttribute('title'))?.includes(formula.replaceAll('d', 'к')));
     return latest.id;
   }
   const rolls = [await roll('hit', hit), await roll('damage', damage)];
