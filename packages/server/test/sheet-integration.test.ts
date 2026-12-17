@@ -4,6 +4,7 @@ import { statSync } from 'node:fs';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
+import { monsterDetails } from '../src/srd/catalog.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { buildTag, sameBuild } from '@vtt/shared/table/reconcile.ts';
@@ -197,6 +198,99 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   const wire = JSON.stringify(client.traffic);
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
+
+async function skirmish() {
+  const game = await setup();
+  const { gm, player, code } = game;
+  const claim = join(code);
+  const template = claim.profile.spells[0]!;
+  claim.profile.spells = [
+    { ...template, id: 'shatter', concentration: false, save: { ability: 'con', dc: 15 } },
+    { ...template, id: 'magic-missile', level: 1, concentration: false, save: null },
+  ];
+  claim.profile.attacks.push({ id: 'bow', toHit: 6, critFrom: 20, range: { normal: 80, long: 320 },
+    damageType: 'piercing', damage: '1d6+3', offHand: false });
+  const login = ack(await player.send(claim));
+  const add = async (hidden: boolean, x: number) => {
+    const { mob } = monsterDetails('goblin')!;
+    const name = hidden ? 'Гоблин в укрытии' : 'Сторож';
+    ack(await gm.send({ ...mob, type: 'add', hidden, at: { x, y: 3 }, name, hp: 50 }));
+    return gm.view.tokens.find(t => t.name === name)!.id;
+  };
+  const visible = await add(false, 6), hidden = await add(true, 7);
+  ack(await gm.send({ type: 'turn', id: login.id! }));
+  return { ...game, login, visible, hidden };
+}
+
+// SRD 5.1 pp. 96, 178–179. One damage roll, one save per creature,
+// including the hidden token. GM correction reverses costs and HP together.
+it('resolves a sphere privately, deduplicates a retry and undoes the entire strike exactly once', async () => {
+  const { app, player, tv, gm, login, visible, hidden } = await skirmish();
+  const base = cast(player);
+  const area = { ...sphere, origin: { x: 7, y: 3 }, size: 10 };
+  const cmd: Cast = { ...base, area, request: { ...base.request, spellId: 'shatter' }, label: 'Дребезги',
+    resolve: { mode: 'normal' } };
+  const before = structuredClone(token(player));
+  expect(await player.send({ ...cmd, area: { ...area, size: 15 } })).toEqual(rejected('invalid'));
+  expect(token(player)).toEqual(before);
+  ack(await player.send(cmd));
+  const all = gm.view.outcome!;
+  expect(all.shared?.total).toBeGreaterThan(0);
+  expect(all.results.map(r => r.id)).toEqual([visible, hidden]);
+  expect(gm.view.casts ?? []).toHaveLength(0);
+  for (const row of all.results) {
+    expect(row.save).toBeDefined();
+    expect(row.applied).toBe(Math.floor(all.shared!.total / (row.saved ? 2 : 1)));
+    expect(token(gm, row.id).health!.current).toBe(50 - row.applied!);
+  }
+  for (const client of [player, tv]) {
+    expect(client.view.outcome?.results.map(r => r.id)).toEqual([visible]);
+    privateTraffic(client, hidden, 'Гоблин в укрытии', '"participants"');
+  }
+  expect(token(player).slots?.levels).not.toEqual(before.slots?.levels);
+  const after = structuredClone(gm.view);
+  ack(await player.send(cmd));
+  expect(gm.view).toEqual(after);
+  await player.close();
+  const rejoined = await connect(app);
+  ack(await rejoined.send({ type: 'login', key: login.key! }));
+  expect(rejoined.view.outcome).toBeUndefined();
+  ack(await rejoined.send(cmd));
+  expect(token(gm, hidden).health).toEqual(after.tokens.find(t => t.id === hidden)?.health);
+  ack(await gm.send({ type: 'undo', id: all.id }));
+  expect(tv.view.outcome).toMatchObject({ id: all.id, undone: true });
+  expect(rejoined.view.outcome).toBeUndefined();
+  expect(token(rejoined).slots?.levels).toEqual(before.slots?.levels);
+  for (const id of [visible, hidden]) expect(token(gm, id).health!.current).toBe(50);
+  expect(await rejoined.send(cmd)).toEqual(rejected('stale'));
+  expect(await gm.send({ type: 'undo', id: all.id })).toEqual(rejected('stale'));
+  privateTraffic(rejoined, hidden, 'Гоблин в укрытии');
+  privateTraffic(tv, hidden, 'Гоблин в укрытии');
+});
+
+it('checks direct targets on the server and keeps private attack rolls off the TV', async () => {
+  const { player, tv, gm, visible, hidden } = await skirmish();
+  const { request, label: _label, targets: _targets, ...base } = cast(player);
+  const attack = { ...base, type: 'act', request: { kind: 'attack', attackId: 'bow' },
+    aim: { target: visible, mode: 'advantage', private: true } } as const;
+  expect(await player.send({ ...attack, aim: { ...attack.aim, target: hidden } })).toEqual(rejected('access'));
+  const missile = { ...cast(player), request: { ...request, spellId: 'magic-missile' },
+    label: 'Волшебная стрела', resolve: { mode: 'normal' as const } };
+  expect(await player.send({ ...missile, targets: [hidden] })).toEqual(rejected('access'));
+  ack(await player.send(attack));
+  const shot = gm.view.outcome!;
+  expect(shot.results[0]?.attack).toBeDefined();
+  expect(player.view.outcome?.id).toBe(shot.id);
+  privateTraffic(tv, shot.id, '"outcome"', hidden);
+  ack(await gm.send({ type: 'undo', id: shot.id }));
+  privateTraffic(tv, shot.id, '"outcome"');
+  const latest = cast(player);
+  ack(await player.send({ ...latest, label: missile.label, request: missile.request, resolve: missile.resolve, targets: [visible] }));
+  const darts = gm.view.outcome!.results[0]!;
+  expect(darts.applied).toBeGreaterThanOrEqual(8);
+  expect(darts.applied).toBeLessThanOrEqual(20);
+  expect(tv.view.outcome?.results).toEqual([darts]);
+});
 
 function imported(code: string, suffix = 'one') {
   const claim = join(code, 'character-' + suffix);
@@ -758,6 +852,28 @@ it('binds two same-name heroes separately, refuses duplicate imports and authori
   expect(other.view.sheet?.revision).toBe(0);
   for (const viewer of [gm, tv]) privateTraffic(viewer, first.key!, second.key!, a.profile.characterId, b.profile.characterId, personal.notes);
   privateTraffic(tv, '"health"', '"slots"', '"resources"');
+});
+
+it('uses sheet darkvision in combat and rejects invisible cast targets without spending slots', async () => {
+  const { gm, player, code } = await setup();
+  const claim = join(code);
+  claim.profile.darkvision = 40;
+  const id = ack(await player.send(claim)).id!;
+  const target = gm.view.tokens.find(t => t.name === 'Дозорный')!;
+  const distant = gm.view.tokens.find(t => t.name === 'Волк')!;
+  ack(await gm.send({ type: 'lighting', context: gm.view.locationId, revision: 0,
+    lighting: { ambient: 'dark', sources: [], darkvision: {} } }));
+  expect(player.view.tokens.some(t => t.id === distant.id)).toBe(true);
+  ack(await gm.send({ type: 'turn', id }));
+  expect(player.view.tokens.some(t => t.id === target.id)).toBe(true);
+  expect(player.view.tokens.some(t => t.id === distant.id)).toBe(false);
+  const cmd = cast(player);
+  const before = player.view;
+  expect(await player.send({ ...cmd, targets: [distant.id] })).toEqual(rejected('access'));
+  expect(player.view).toEqual(before);
+  expect(gm.view.casts).toBeUndefined();
+  ack(await player.send({ ...cmd, targets: [target.id] }));
+  expect(token(player).slots!.revision).toBe(cmd.slotRevision + 1);
 });
 
 it('rejects invalid templates, hidden or removed targets and stale drafts without charging the hero', async () => {

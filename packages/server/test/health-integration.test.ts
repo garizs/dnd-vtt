@@ -142,10 +142,16 @@ it('skips defeated participants without losing initiative order or scores, and s
   ack(await gm.send({ type: 'initiative', order, scores, revision: gm.view.initiative!.revision }));
   ack(await gm.send({ type: 'defeat', id: second, defeated: true }));
   expect(gm.view.turn).toBe(id);
+  expect(tv.view.initiative?.order).toEqual(order);
   ack(await gm.send({ type: 'defeat', id, defeated: true }));
   expect(gm.view.turn).toBe(first);
   expect(gm.view.initiative).toMatchObject({ order, scores });
-  expect(tv.view.initiative?.order).toEqual(order);
+  // With the only observer down the order still exists, but no enemy
+  // is visible. Neither public projection may reveal the active enemy.
+  for (const client of [player, tv]) {
+    expect(client.view.initiative?.order).toEqual([id]);
+    expect(client.view.turn).toBeNull();
+  }
   const round = gm.view.initiative!.round;
   ack(await gm.send({ type: 'advance', id: first, revision: gm.view.initiative!.revision }));
   expect(gm.view.turn).toBe(first);
@@ -161,6 +167,10 @@ it('skips defeated participants without losing initiative order or scores, and s
 
   ack(await gm.send({ type: 'turn', id: first }));
   ack(await gm.send({ type: 'initiative', order, scores, revision: gm.view.initiative!.revision }));
+  for (const client of [player, tv]) {
+    expect(client.view.initiative?.order).toEqual(order);
+    expect(client.view.turn).toBe(first);
+  }
   ack(await gm.send({ type: 'advance', id: first, revision: gm.view.initiative!.revision }));
   expect(gm.view.turn).toBe(id);
   expect(gm.view.initiative).toMatchObject({ order, scores });

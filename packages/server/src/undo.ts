@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import type { Command, View } from '@vtt/shared/table/protocol.ts';
 import type { Campaign } from './locations.ts';
 
 // Keep an immutable reference to the campaign before the last accepted GM edit.
 // Never restore credentials, undo a roll, or rewind across another participant's write.
-export type Undo = { before: Campaign; ticket: NonNullable<View['undo']> };
+export type Undo = { before: Campaign; ticket: NonNullable<View['undo']>; outcome?: CombatEvent };
 const edits = {
   inspiration: 'изменение Вдохновения',
   figure: 'размер, сторону и поворот миниатюры',
   reveal: 'настройки карточки противника',
   terrain: 'изменение преград или правил движения',
+  lighting: 'освещение и зрение героев',
   camera: 'ракурс ТВ',
   delay: 'задержку хода', finishInitiative: 'завершение сбора инициативы',
   mark: 'изменение метки', group: 'изменение группы',
@@ -54,7 +56,7 @@ export function restoreEdit(current: Campaign, undo: Undo): Campaign {
     if (scene.pendingMove && scene.pendingMove.request !== now?.pendingMove?.request) {
       scene.pendingMove.request = randomUUID();
     }
-    for (const field of ['revision', 'areaRevision', 'mapRevision', 'fogRevision', 'markRevision', 'cameraRevision', 'terrainRevision'] as const) {
+    for (const field of ['revision', 'areaRevision', 'mapRevision', 'fogRevision', 'markRevision', 'cameraRevision', 'terrainRevision', 'lightingRevision'] as const) {
       if (!now || scene[field] !== now[field]) scene[field] = Math.max(scene[field] ?? 0, now?.[field] ?? 0) + 1;
     }
     for (const token of scene.tokens) {

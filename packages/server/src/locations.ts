@@ -17,6 +17,8 @@ import {
 
 type Board = {
   terrain?: View['terrain'];
+  lighting?: View['lighting'];
+  lightingRevision?: number;
   terrainRevision?: number;
   initiativeCall?: Collection;
   camera?: View['camera'];
@@ -372,6 +374,7 @@ export function copyScene(campaign: Campaign, id: string) {
   delete copy.initiativeCall;
   delete copy.postponed;
   delete copy.areaRevision;
+  delete copy.lightingRevision;
   startTurnOrEndCombat(copy);
   const copies = new Map<string, string>();
   for (const token of copy.tokens) {

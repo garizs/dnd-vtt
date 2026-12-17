@@ -12,6 +12,8 @@ import { DisplayEvents, type DisplayEvent } from './display-events.ts';
 import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { excludedCell } from '@vtt/shared/table/relief.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
+import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
+import { applyHealth, battle, combatFor } from './combat.ts';
 import { openGames } from './campaigns.ts';
 import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '@vtt/shared/table/marks.ts';
@@ -24,6 +26,8 @@ import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createLobby, type Join } from './lobby.ts';
 import { createSignals } from './signals.ts';
+import { clearLine } from '@vtt/shared/table/distance.ts';
+import { sight } from './vision.ts';
 import { changeHealth, startingHealth } from '@vtt/shared/table/health.ts';
 import { enemyFor } from '@vtt/shared/table/reveal.ts';
 import { srdDossier } from './srd/dossier.ts';
@@ -95,12 +99,12 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const grid = scene.grid ?? defaultGrid;
   const gm = seat.role === 'gm';
   const open = gm ? undefined : revealedCells(scene.fog, grid);
-  const tokens = gm ? scene.tokens : scene.tokens.filter(t => !t.hidden && fullyVisible(t, grid, open)).map(t => ({
+  const { visible, sightMask, brightMask } = sight(campaign, scene, seat);
+  const tokens = gm ? scene.tokens : scene.tokens.filter(t => visible.has(t.id)).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots,
           inspiration: t.inspiration, inspirationRevision: t.inspirationRevision,
-          fearSource: t.fearSource && scene.tokens.some(other => other.id === t.fearSource && !other.hidden
-            && fullyVisible(other, grid, open)) ? t.fearSource : undefined }
+          fearSource: t.fearSource && visible.has(t.fearSource) ? t.fearSource : undefined }
       : {}),
     defeated: t.defeated,
     id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color, figure: t.figure,
@@ -108,7 +112,6 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     portrait: t.reveal?.portrait === false ? null : t.portrait,
     enemy: enemyFor(t),
   }));
-  const visible = new Set(tokens.map(t => t.id));
   if (seat.role === 'play' && !visible.has(seat.id)) {
     return { fogged: true, paused: true, tokens: [], map: null, turn: null };
   }
@@ -128,6 +131,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     } : undefined,
     ...(seat.role === 'play' && campaign.opportunities !== false ? playerMovement(scene, seat.id, campaign) : {}),
     ...terrainFor(scene, gm),
+    sightMask, brightMask,
+    lighting: gm ? scene.lighting : undefined,
+    lightingRevision: gm ? scene.lightingRevision ?? 0 : undefined,
     terrainRevision: gm ? scene.terrainRevision ?? 0 : undefined,
     alternating: campaign.alternating, strictness: campaign.strictness,
     tokens, map: open ? null : scene.map, grid: open && scene.map ? grid : scene.grid,
@@ -139,8 +145,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
     camera: seat.role === 'play' ? undefined : scene.camera,
     cameraRevision: gm ? scene.cameraRevision ?? 0 : undefined,
-    rolls: seat.role === 'display' ? undefined : visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat)
-      ?.map(r => !gm && r.targetId && !visible.has(r.targetId) ? { ...r, targetId: undefined } : r),
+    rolls: seat.role === 'display' ? undefined : visibleRolls(gm ? campaign.rolls : campaign.rolls?.filter(r =>
+      (!r.authorId || visible.has(r.authorId)) && (!r.targetId || visible.has(r.targetId))), seat)
+      ?.map(r => !gm && r.authorId ? { ...r, author: tokens.find(t => t.id === r.authorId)!.name } : r),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
     areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
@@ -152,7 +159,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     initiativeRevision: gm || (seat.role === 'play' && !queue) ? scene.revision : undefined,
     initiative: queue ? {
       canDelay: gm ? scene.id === campaign.activeId && !campaign.curtain && canDelay(scene) : undefined,
-      order: open ? queue.order.filter(id => visible.has(id)) : queue.order, round: queue.round, revision: scene.revision,
+      order: gm ? queue.order : queue.order.filter(id => visible.has(id)), round: queue.round, revision: scene.revision,
       scores: seat.role === 'gm' ? queue.scores : undefined,
     } : undefined,
     turn: tokens.some(t => t.id === scene.turn) ? scene.turn : null,
@@ -213,7 +220,7 @@ export function registerTable(app: FastifyInstance, file: string,
   // Only the GM drags figures. Phones preview locally, then confirm a move.
   // Keep the reservation on its owning connection, never in SQLite or public views.
   type Drag = { scene: string; hero: string; until: number };
-  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag; events?: DisplayEvents }>();
+  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag; events?: DisplayEvents; lastReport?: CombatEvent }>();
   const attempts = new Map<string, { since: number; count: number }>();
   const lobby = createLobby(send);
   const signals = createSignals(publish);
@@ -254,9 +261,14 @@ export function registerTable(app: FastifyInstance, file: string,
     return undefined;
   }
 
-  function publish(trail?: View['trail'], event?: DisplayEvent) {
+  function publish(trail?: View['trail'], event?: DisplayEvent, outcome?: CombatEvent) {
     lobby.refresh(campaign);
     const signal = signals.current(campaign);
+    function showSignal(view: View) {
+      if (signal && view.locationId === campaign.activeId
+          && (!signal.from || view.tokens.some(t => t.id === signal.from))
+          && clearLine(signal.points, view.grid ?? defaultGrid, view.sightMask ?? view.fog)) view.signal = signal;
+    }
     const seats = [...clients.values()].map(c => c.seat);
     const { base, addresses } = invitation();
     const invite = campaign.open && !campaign.presentation ? base + '/j/' + code : undefined;
@@ -281,13 +293,17 @@ export function registerTable(app: FastifyInstance, file: string,
         if (view.sessionResult || campaign.sheets?.[seat.id]?.closed) view.sessionFinished = true;
       }
       if (seat.role === 'display') publicRoster(view);
-      if (signal && view.locationId === campaign.activeId) view.signal = signal;
+      showSignal(view);
       if (seat.role === 'gm') {
         Object.assign(view, games.view(campaign));
         // Render the exact same public projection the display will get after reopening.
         view.preview = projectFor(campaign, scene, { role: 'display' }, invite, true);
         publicRoster(view.preview);
-        if (view.signal) view.preview.signal = view.signal;
+        showSignal(view.preview);
+        if (scene.initiative) {
+          view.heroSight = Object.fromEntries(scene.tokens.filter(t => t.kind === 'hero').map(({ id }) =>
+            [id, [...sight(campaign, scene, { role: 'play', id }).visible]]));
+        }
         view.locations = campaign.scenes.map(locationForGM);
         view.activeId = campaign.activeId;
         view.casts = scene.casts;
@@ -302,7 +318,7 @@ export function registerTable(app: FastifyInstance, file: string,
         if (active !== scene && !campaign.curtain && !campaign.presentation) {
           view.live = projectFor(campaign, active, { role: 'display' }, invite);
           publicRoster(view.live);
-          if (signal) view.live.signal = signal;
+          showSignal(view.live);
         }
         view.awaitingLocation = active !== scene && active.pendingMove
           ? active.id : campaign.scenes.find(s => s !== scene && s.pendingMove)?.id;
@@ -341,7 +357,20 @@ export function registerTable(app: FastifyInstance, file: string,
       const snapshot = JSON.stringify({ type: 'view', view } satisfies Response);
       const showTrail = trail && display?.locationId === campaign.activeId
         && display.tokens.some(t => t.id === trail.token);
-      if (client.previous === snapshot && !showTrail && !newImpact) continue;
+      // Only receivers of the original event get a correction. Never promote
+      // an invisible target into a public result when the scene is rewound.
+      if (outcome && !outcome.undone) {
+        view.outcome = combatFor(outcome, seat, view);
+        client.lastReport = view.outcome;
+      } else if (outcome && client.lastReport?.id === outcome.id) {
+        view.outcome = combatFor({ ...client.lastReport, undone: true }, seat, view);
+        delete client.lastReport;
+      }
+      if (seat.role === 'gm' && display && display.locationId === campaign.activeId && view.outcome
+          && !campaign.curtain && !campaign.presentation) {
+        display.outcome = combatFor(view.outcome, { role: 'display' }, display);
+      }
+      if (client.previous === snapshot && !showTrail && !newImpact && !view.outcome) continue;
       client.previous = snapshot;
       // Only transfer artwork referenced by this seat's projection, once per connection.
       const extra = view.live ? [view.live.map, ...view.live.tokens.map(t => t.portrait)] : [];
@@ -354,7 +383,8 @@ export function registerTable(app: FastifyInstance, file: string,
         if (showTrail) display.trail = trail;
         if (client.events?.impacts.size) display.impacts = [...client.events.impacts.values()];
         send(socket, { type: 'view', view });
-      } else socket.send(snapshot);
+      } else if (view.outcome) send(socket, { type: 'view', view });
+      else socket.send(snapshot);
     }
   }
 
@@ -436,11 +466,12 @@ export function registerTable(app: FastifyInstance, file: string,
       if (seat?.role !== 'gm') return reject('access');
       if (undo?.ticket.id !== cmd.id) return reject('stale');
       const restored = restoreEdit(campaign, undo);
+      const cancelled = undo.outcome && { ...undo.outcome, undone: true };
       save.run(cmd.type, JSON.stringify(restored));
       campaign = restored;
       undo = undefined;
       send(socket, { type: 'ack' });
-      return publish(undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 });
+      return publish(undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 }, cancelled);
     }
     if (cmd.type === 'decide' && !cmd.accept) {
       if (seat?.role !== 'gm') return reject('access');
@@ -454,6 +485,7 @@ export function registerTable(app: FastifyInstance, file: string,
     const next = currentScene(draft, seat?.role === 'gm');
     let trail: View['trail'];
     let event: DisplayEvent | undefined;
+    let outcome: CombatEvent | undefined;
     const moved = (move: CompletedMove) => { trail = displayTrail(campaign, scene, move); };
     let key: string | undefined;
     let id: string | undefined;
@@ -549,6 +581,16 @@ export function registerTable(app: FastifyInstance, file: string,
       } else if (cmd.type === 'terrain') {
         const reason = changeTerrain(draft, next, maps, cmd);
         if (reason) return reject(reason);
+      } else if (cmd.type === 'lighting') {
+        if (!cmd.context) return reject('sceneChanged');
+        if (cmd.revision !== (next.lightingRevision ?? 0)) return reject('stale');
+        if (next.pendingMove) return reject('pending');
+        if (cmd.lighting.sources.some(source => !inBounds(source.at, board)) ||
+            Object.keys(cmd.lighting.darkvision).some(id => !next.tokens.some(t => t.id === id && t.kind === 'hero'))) {
+          return reject('invalid');
+        }
+        next.lighting = cmd.lighting;
+        next.lightingRevision = cmd.revision + 1;
       } else if (cmd.type === 'mark') {
         if (!cmd.context) return reject('sceneChanged');
         if (next.pendingMove) return reject('pending');
@@ -876,14 +918,26 @@ export function registerTable(app: FastifyInstance, file: string,
             if (cmd.type === 'act') {
               const reason = applyAct(binding.profile, token, next.turn, cmd.request);
               if (reason) return reject(reason);
+              if (cmd.aim) {
+                if (cmd.request.kind !== 'attack') return reject('invalid');
+                const { attackId } = cmd.request;
+                const attack = binding.profile.attacks.find(a => a.id === attackId);
+                if (!attack) return reject('access');
+                const result = battle(draft, next, token, cmd, { kind: 'attack', attack });
+                if (typeof result === 'string') return reject(result);
+                outcome = result;
+              } else if (cmd.request.kind === 'attack') {
+                outcome = { id: randomUUID(), actor: token.id, private: true, label: 'Атака оружием',
+                  pending: 'Сверьте бросок атаки с классом доспеха цели и примените урон вручную.', results: [] };
+              }
               binding.operation = cmd.operation;
               binding.revision++;
               break;
             }
             if ((next.casts?.length ?? 0) >= 32) return reject('pending');
             if ((cmd.area && cmd.targets.length) || new Set(cmd.targets).size !== cmd.targets.length) return reject('invalid');
-            if (cmd.targets.some(id => !next.tokens.some(t =>
-              t.id === id && visibleToken(next.fog, board, t)))) return reject('access');
+            const available = sight(draft, next, seat).visible;
+            if (cmd.targets.some(id => !available.has(id))) return reject('access');
             if (next.casts?.some(c => c.operation === cmd.operation)) return reject('stale');
             const source = cmd.request.source;
             const spell = binding.profile.spells.find(s => s.id === cmd.request.spellId
@@ -895,10 +949,26 @@ export function registerTable(app: FastifyInstance, file: string,
             binding.revision++;
             const level = source === 'pact' ? binding.profile.pact!.level
               : source?.startsWith('spellcasting:') ? Number(source.split(':')[1]) : spell.fixedSlot ?? spell.level;
+            if (cmd.resolve) {
+              const result = battle(draft, next, token, cmd, { kind: 'spell', spell, level });
+              if (typeof result === 'string') return reject(result);
+              outcome = result;
+              if (!result.pending && !result.results.some(r => r.pending)) break;
+            } else {
+              outcome = { id: randomUUID(), actor: token.id, private: true, label: 'Заклинание',
+                pending: 'Определите последствия заклинания по карточке.', results: [] };
+            }
+            const snapshot = cmd.area && castSnapshot(next, token, cmd.area, draft.alternating);
+            if (snapshot && outcome && !outcome.pending) {
+              const pending = new Set(outcome.results.filter(r => r.pending).map(r => r.id));
+              snapshot.targets = snapshot.targets.filter(t => pending.has(t.id));
+            }
             next.casts ??= [];
             next.casts.push({
+              outcomeId: cmd.resolve ? outcome?.id : undefined,
+              partial: outcome && !outcome.pending && outcome.results.some(r => !r.pending) || undefined,
               id: cmd.id, operation: cmd.operation, label: cmd.label, targets: cmd.targets, area: cmd.area, level,
-              snapshot: cmd.area && castSnapshot(next, token, cmd.area, draft.alternating),
+              snapshot,
               range: cmd.range, attack: spell.attack ?? undefined, save: spell.save ?? undefined,
             });
             break;
@@ -944,28 +1014,6 @@ export function registerTable(app: FastifyInstance, file: string,
             const binding = draft.sheets?.[token.id];
             if (cmd.deathSaves && (!binding || health?.current !== 0 || cmd.change.kind !== 'set')) return reject('invalid');
             if (cmd.change.kind === 'damage' && cmd.change.critical && (!binding || token.health?.current !== 0)) return reject('invalid');
-            if (binding && health) {
-              // Damage at zero, unconsciousness and concentration. PHB 2014 pp. 197, 203, 292.
-              const p = binding.profile;
-              if (health.current === 0) {
-                delete token.raging;
-                p.concentration = null;
-                if (cmd.deathSaves) p.deathSaves = cmd.deathSaves;
-                else if (cmd.change.kind === 'damage' && token.health) {
-                  // PHB 2014 pp. 197–198, SRD 5.1 pp. 97–98. At zero the
-                  // trigger is damage taken, even if temp HP absorbs it. When
-                  // dropping to zero instead, compare only the overflow.
-                  const atZero = token.health.current === 0;
-                  const overflow = cmd.change.amount - token.health.temp - token.health.current;
-                  const instant = (atZero ? cmd.change.amount : overflow) >= health.max;
-                  const old = p.deathSaves;
-                  const prev = atZero && old && !old.stable && old.ok < 3 ? old : { ok: 0, fail: 0 };
-                  const failures = !atZero ? 0 : cmd.change.critical ? 2 : 1;
-                  p.deathSaves = { ok: prev.ok, fail: instant ? 3 : Math.min(3, prev.fail + failures) };
-                } else p.deathSaves ??= { ok: 0, fail: 0 };
-              } else delete p.deathSaves;
-              if (!health.current || !token.health?.current) binding.revision++;
-            }
             // PHB 2014 pp. 196–198. Share actual losses only: temporary HP
             // absorb damage first, overkill cannot take ordinary HP below 0.
             if (cmd.showDamage && health && token.health && scene.id === campaign.activeId) {
@@ -974,8 +1022,7 @@ export function registerTable(app: FastifyInstance, file: string,
                 lost: token.health.current - health.current, absorbed: token.health.temp - health.temp,
               } };
             }
-            token.health = health;
-            token.healthRevision = cmd.revision + 1;
+            applyHealth(token, binding, cmd.change, health, cmd.deathSaves);
             break;
           }
           case 'defeat':
@@ -1046,6 +1093,10 @@ export function registerTable(app: FastifyInstance, file: string,
             break;
           case 'remove':
             if (draft.sheets) delete draft.sheets[token.id];
+            for (const location of draft.scenes) if (location.lighting?.darkvision[token.id] != null) {
+              delete location.lighting.darkvision[token.id];
+              location.lightingRevision = (location.lightingRevision ?? 0) + 1;
+            }
             next.tokens = next.tokens.filter(t => t !== token);
             for (const k of Object.keys(draft.owners)) if (draft.owners[k] === token.id) delete draft.owners[k];
             break;
@@ -1093,7 +1144,12 @@ export function registerTable(app: FastifyInstance, file: string,
         const owner = clients.get(socket);
         if (owner?.drag?.hero === cmd.id) delete owner.drag;
       }
-      undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
+      if (outcome) {
+        const ids = new Set([outcome.actor, ...outcome.results.map(r => r.id)]);
+        outcome.participants = next.tokens.filter(t => ids.has(t.id))
+          .map(({ id, name, hidden }) => ({ id, name, hidden }));
+        undo = { before: campaign, ticket: { id: outcome.id, label: 'результат боя' }, outcome };
+      } else undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
       campaign = draft;
     }
     // Change live sessions only after SQLite has accepted the new ownership.
@@ -1139,7 +1195,7 @@ export function registerTable(app: FastifyInstance, file: string,
     recoveries.delete(socket);
     if (!clients.has(socket)) clients.set(socket, { seat, sent: new Set() });
     send(socket, { type: 'ack', key, id });
-    publish(trail, event);
+    publish(trail, event, outcome);
   }
 
   for (const path of ['/gm', '/play', '/display', '/j/:code']) {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { actionChange, type Actions } from './actions.ts';
 import type { MovementState } from './movement-speed.ts';
-import { rollCommand, type Roll } from './dice.ts';
+import { mode, rollCommand, type Roll } from './dice.ts';
 import { creature } from './bestiary.ts';
 import { figure, type Figure } from './footprint.ts';
 import { reveal, dossier, type Reveal, type Dossier, type Enemy } from './reveal.ts';
@@ -9,6 +9,7 @@ import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
 import { balance, deathSaves, heroProfile, inventory, money, profileId, type HeroProfile, type SessionResult } from './profile.ts';
 export type { SessionResult };
+import type { CombatEvent } from './combat-result.ts';
 import { actRequest, type TurnActs } from './abilities.ts';
 import { castRequest, spellRange, type SpellRange } from './casting.ts';
 import { markChange, type MapMark, type PublicMark } from './marks.ts';
@@ -18,6 +19,7 @@ import { maxZoom } from './camera.ts';
 import { feetPerCell, maxSignalPoints } from './distance.ts';
 import { maxWaypoints, terrainChange, type Terrain, type Ground, type Strictness, type WallInk } from './terrain.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
+import { lighting, type Lighting } from './lighting.ts';
 
 export const cols = 16;
 export const rows = 9;
@@ -92,6 +94,9 @@ const stats = z.object({
   note: z.string().trim().max(400),
 });
 const id = z.uuid();
+const resolution = z.strictObject({ mode, private: z.boolean().optional() });
+export type Resolution = z.infer<typeof resolution>;
+export type WeaponAim = Resolution & { target: string };
 const revision = z.int().nonnegative();
 const fraction = z.number().min(0).max(1);
 export const camera = z.strictObject({
@@ -110,6 +115,7 @@ export const command = z.discriminatedUnion('type', [
     preview: z.object({ path: z.array(cell).max(maxAxis ** 2), cost: z.int().nonnegative() }),
   }),
   z.object({ type: z.literal('terrain'), change: terrainChange, revision, mapRevision: revision }),
+  z.object({ type: z.literal('lighting'), revision, lighting }),
   z.object({ type: z.literal('camera'), camera: camera.nullable(), revision }),
   z.object({ type: z.literal('drag'), id: id.nullable() }),
   z.object({ type: z.literal('signal'), points: z.array(cell).min(1).max(maxSignalPoints) }),
@@ -154,6 +160,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('act'), id, operation: id, revision, initiativeRevision: revision.nullable(),
     actionRevision: revision, slotRevision: revision, request: actRequest,
+    aim: resolution.extend({ target: id }).optional(),
   }),
   z.object({
     type: z.literal('adjust'), id, revision,
@@ -168,6 +175,7 @@ export const command = z.discriminatedUnion('type', [
     type: z.literal('cast'), id, operation: id, revision, initiativeRevision: revision.nullable(),
     actionRevision: revision, slotRevision: revision, request: castRequest, range: spellRange.optional(),
     targets: z.array(id).max(128), area: area.optional(), label: z.string().trim().min(1).max(120),
+    resolve: resolution.optional(),
   }),
   z.object({ type: z.literal('resolveCast'), operation: id, show: z.boolean(), revision }),
   z.object({ type: z.literal('defeat'), id, defeated: z.boolean() }),
@@ -258,6 +266,7 @@ export type CastSnapshot = {
   targets: CastPosition[];
 };
 export type CastNotice = {
+  partial?: boolean; outcomeId?: string;
   id: string; operation: string; label: string; targets: string[]; area?: Area; level: number;
   range?: SpellRange; attack?: number; save?: NonNullable<HeroProfile['spells'][number]['save']>;
   /** Absent for targeted spells and area notices from older journals. */
@@ -280,12 +289,22 @@ export interface View {
   /** One display frame after a committed move. The path includes both endpoints. */
   trail?: { id: string; token: string; path: Cell[]; expiresAt: number };
   impacts?: DisplayImpact[];
+  /** One live event, filtered by the server for this recipient. Never replay on reconnect. */
+  outcome?: CombatEvent;
   alternating?: boolean;
   strictness?: Strictness;
   terrain?: Terrain;
   ink?: WallInk;
   ground?: Ground;
   terrainRevision?: number;
+  /** Explored terrain is still governed by fog. These masks describe the
+   * current line of sight and illumination, without identifying a creature. */
+  sightMask?: string;
+  brightMask?: string;
+  /** Lighting configuration and per-hero route preview are GM-only. */
+  lighting?: Lighting;
+  lightingRevision?: number;
+  heroSight?: Record<string, string[]>;
   terrainSource?: boolean;
   fogRevision?: number;
   /** GM only. Never include in the TV preview or public projection. */

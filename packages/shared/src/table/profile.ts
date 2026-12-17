@@ -59,8 +59,14 @@ const pact = z.strictObject({ level: slot, max: slotCount.min(1), used: slotCoun
 
 // PHB 2014 pp. 7, 194. The sheet also formats flat damage (including zero
 // and negative modifiers), which is not a roll and needs no dice.
+const reach = z.int().positive().max(9999);
 const attack = z.strictObject({
   id, toHit: bonus, critFrom: z.int().min(1).max(20), offHand: z.boolean(),
+  reach: reach.optional(),
+  range: z.strictObject({ normal: reach, long: reach.optional() })
+    .refine(r => r.long == null || r.long >= r.normal).optional(),
+  damageType: id.optional(),
+  magical: z.boolean().optional(),
   damage: z.string().max(formulaLimit).regex(/^[0-9кКdD +−-]+$/)
     .refine(value => /^[-−]?\d{1,4}$/.test(value) || !!parseFormula(value)),
 });
@@ -74,6 +80,8 @@ const ability = z.strictObject({
 // modifier) and save DC (8 + those bonuses), including applicable effects.
 const spell = z.strictObject({
   id, classId: id, level: spellLevel, economy, concentration: z.boolean(), attack: bonus.nullable(),
+  mod: bonus.optional(),
+  manual: z.boolean().optional(),
   save: z.strictObject({ ability: stat, dc: z.int().min(0).max(999) }).nullable(),
   resourceId: id.nullable(), fixedSlot: slot.nullable(), ritual: z.boolean(), ritualOnly: z.boolean(),
   feature: z.enum(['mastery', 'signature']).nullable(),
@@ -113,6 +121,7 @@ const profile = z.strictObject({
   name: z.string().min(1).max(32).regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/).refine(name => name === name.trim()),
   level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
   speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
+  resistances: list(id, 64).optional(),
   // Optional reference fields on v1 profiles. The sheet catalogue currently
   // offers only these two sizes, both occupying a single map cell.
   size: z.enum(['small', 'medium']).optional(),

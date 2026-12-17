@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { movementState } from '@vtt/shared/table/movement-speed.ts';
+import { lighting } from '@vtt/shared/table/lighting.ts';
 import { formulaLimit, parseFormula, rollCommand, rollDice, type Roll } from '@vtt/shared/table/dice.ts';
 import { validateFog } from '@vtt/shared/table/fog.ts';
 import { groupCollision, groupCommand, mobGroups } from '@vtt/shared/table/groups.ts';
@@ -79,6 +80,7 @@ const token = z.strictObject({
   }), 3 + extraLimit).optional(),
 });
 const scene = z.strictObject({
+  lighting: lighting.optional(), lightingRevision: revision.optional(),
   id, name: name(48), blank: z.boolean(), music, revision,
   asset: hash.optional(), map: hash.nullable(), grid: grid.strict().optional(), mapRevision: revision.optional(),
   camera: camera.optional(), cameraRevision: revision.optional(),
@@ -184,6 +186,10 @@ function sharedHero(t: Token) {
 
 function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mobs: Set<string>) {
   const board = s.grid ?? defaultGrid;
+  if (s.lighting) {
+    check(s.lighting.sources.every(source => inBounds(source.at, board)), 'Источник света вне поля.');
+    check(Object.keys(s.lighting.darkvision).every(id => heroes.has(id)), 'Указано зрение неизвестного героя.');
+  }
   const marks = s.marks ?? [];
   check(!!s.asset === !!s.grid && !(s.asset && s.map), 'Проверьте карту и её сетку.');
   check(s.fog === undefined || validateFog(s.fog, board), 'Туман не соответствует сетке.');

@@ -10,6 +10,7 @@ import { UvttInputError } from '@vtt/shared/table/uvtt.ts';
 import { MapInputError, MapTiles, maxMapBytes, tileSize } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
+import { initialLighting } from './vision.ts';
 import { isSheetOrigin } from './player-origin.ts';
 import type { ReliefLibrary } from './relief-library.ts';
 
@@ -63,6 +64,7 @@ export function replaceMap(
   const previous = scene.grid ?? defaultGrid;
   const newSource = scene.map !== map || scene.asset !== asset;
   if (newSource) {
+    scene.lighting = initialLighting(asset && maps ? maps.info(asset)?.uvtt : undefined, board);
     scene.terrain = asset && maps ? sourceTerrain({ ...scene, asset, grid }, maps) : undefined;
     const preset = asset && grid && maps && library?.load(maps.libraryKey(asset), grid);
     if (preset) {
@@ -86,6 +88,8 @@ export function replaceMap(
     scene.fogRevision = (scene.fogRevision ?? 0) + 1;
   }
   if (replaced) {
+    if (scene.lighting) scene.lighting.sources = scene.lighting.sources.filter(s => inBounds(s.at, board));
+    scene.lightingRevision = (scene.lightingRevision ?? 0) + 1;
     scene.terrainRevision = (scene.terrainRevision ?? 0) + 1;
     delete scene.camera;
     scene.cameraRevision = (scene.cameraRevision ?? 0) + 1;

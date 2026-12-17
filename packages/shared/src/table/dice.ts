@@ -6,7 +6,7 @@ export const physicalLimit = 9999;
 const maxDice = 50;
 const maxSides = 1000;
 const maxModifier = 9999;
-const mode = z.enum(['normal', 'advantage', 'disadvantage']);
+export const mode = z.enum(['normal', 'advantage', 'disadvantage']);
 export type RollMode = z.infer<typeof mode>;
 type Term = { sign: number; count: number; sides?: number };
 

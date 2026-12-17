@@ -10,8 +10,13 @@ import {
 } from '@vtt/shared/table/protocol.ts';
 import type { Campaign, Scene } from './locations.ts';
 import { terrainFor } from './terrain.ts';
+import { sight } from './vision.ts';
 
-type Rules = Pick<Campaign, 'alternating' | 'strictness'>;
+type Rules = Pick<Campaign, 'alternating' | 'strictness' | 'sheets'>;
+function knownRoster(scene: Scene, id: string, rules: Rules) {
+  const { visible } = sight(rules, scene, { role: 'play', id });
+  return scene.tokens.filter(t => visible.has(t.id));
+}
 function options(scene: Scene, gm: boolean, rules: Rules, waypoints?: Cell[]) {
   return { alternating: rules.alternating, strictness: rules.strictness, ground: terrainFor(scene, gm).ground, waypoints };
 }
@@ -35,12 +40,14 @@ export function displayTrail(campaign: Campaign, before: Scene, move: CompletedM
   const start = before.tokens.find(t => t.id === token.id);
   if (!start || start.hidden || !sameCell(start, path[0]!)) return;
   const grid = before.grid ?? defaultGrid;
-  const open = revealedCells(before.fog, grid);
+  const { sightMask, visible } = sight(campaign, before, { role: 'display' });
+  if (!visible.has(token.id)) return;
+  const open = revealedCells(sightMask ?? before.fog, grid);
   if (!path.every(({ x, y }) => fullyVisible({ ...token, x, y }, grid, open))) return;
   // A GM's detour could reveal a partially obscured creature or a hidden
   // obstacle even when all steps are open. A player's plan already used fog.
   if (gm && open) {
-    const plan = planMove(before.tokens, start, before.turn, token, false, grid, before.fog,
+    const plan = planMove(before.tokens.filter(t => visible.has(t.id)), start, before.turn, token, false, grid, before.fog,
       options(before, false, campaign, waypoints));
     const cells = plan.path?.cells;
     if (!cells || cells.length !== path.length || !cells.every((at, i) => sameCell(at, path[i]!))) return;
@@ -52,16 +59,18 @@ export function displayTrail(campaign: Campaign, before: Scene, move: CompletedM
 // the wait for the GM or any other field sent to the moving player.
 export function playerMovement(scene: Scene, id: string, rules: Rules = {}): Pick<View, 'pendingMove' | 'riskyCells'> {
   if (scene.turn !== id) return {};
+  const roster = knownRoster(scene, id, rules);
   // A GM's route may cross fog or trigger a reaction from an unseen creature.
-  if (scene.pendingMove && (scene.fog === undefined || scene.pendingMove.wasPlayer)) {
+  if (scene.pendingMove && (scene.pendingMove.wasPlayer || (scene.fog === undefined
+      && scene.pendingMove.exits.every(exit => roster.some(t => t.id === exit.id))))) {
     const { request, at, cost, waypoints } = scene.pendingMove;
     return { pendingMove: { request, id, at, cost, waypoints } };
   }
   const actor = scene.tokens.find(t => t.id === id)!;
   if (actor.actions?.action === 'disengage' || rules.strictness === 'off') return {};
-  const plan = planMove(scene.tokens, actor, scene.turn, undefined, false, scene.grid, scene.fog, options(scene, false, rules));
+  const plan = planMove(roster, actor, scene.turn, undefined, false, scene.grid, scene.fog, options(scene, false, rules));
   if (!plan.isRevealed(actor)) return {};
-  return { riskyCells: riskyDestinations(scene.tokens, actor, plan) };
+  return { riskyCells: riskyDestinations(roster, actor, plan) };
 }
 
 function commitMove(token: Token, at: Cell, cost: number, path?: Cell[]) {
@@ -93,10 +102,13 @@ export function checkRoute(scene: Scene, campaign: Campaign, cmd: Extract<Comman
   const actor = scene.tokens.find(t => t.id === cmd.id);
   if (!actor || actor.defeated || scene.turn !== cmd.id || !scene.initiative) return 'access';
   if (cmd.revision !== actionsOf(actor).revision || cmd.initiativeRevision !== scene.revision) return 'stale';
-  const plan = planMove(scene.tokens, actor, scene.turn, cmd.at, false, scene.grid, scene.fog,
+  const roster = knownRoster(scene, actor.id, campaign);
+  const plan = planMove(roster, actor, scene.turn, cmd.at, false, scene.grid, scene.fog,
     options(scene, false, campaign, cmd.waypoints));
   if (plan.reason && !(plan.reason === 'range' && campaign.strictness === 'warn')) return plan.reason;
   if (!matchesPath(plan, cmd.preview)) return 'stale';
+  // As with moveToken, only test for a final overlap after replaying the
+  // player's visible path. A blocked destination reveals no occupant ID.
   if (!canPlace(scene.tokens, actor, cmd.at)) return 'blocked';
   return campaign.opportunities !== false && plan.exits.length ? 'risk' : 'clear';
 }
@@ -113,7 +125,8 @@ export function moveToken(
   if (sameCell(cmd.at, token) && !cmd.waypoints?.some(p => !sameCell(token, p))) return 'invalid';
   const route = options(scene, gm, rules, cmd.waypoints);
   const grid = scene.grid ?? defaultGrid;
-  const plan = planMove(scene.tokens, token, scene.turn, cmd.at, cmd.override, grid, gm ? undefined : scene.fog, route);
+  const roster = gm ? scene.tokens : knownRoster(scene, token.id, rules);
+  const plan = planMove(roster, token, scene.turn, cmd.at, cmd.override, grid, gm ? undefined : scene.fog, route);
   if (plan.reason === 'occupied') return 'occupied';
   // Even explicit GM overrides must land on the board and fit between walls.
   if (gm && (!fits(token, grid, cmd.at) || !canPlace(scene.tokens, token, cmd.at)
@@ -166,7 +179,8 @@ export function checkPendingMove(scene: Scene, rules: Rules = {}) {
     return;
   }
   const fog = pending.wasPlayer === false ? undefined : scene.fog;
-  const plan = planMove(scene.tokens, actor, scene.turn, pending.at, pending.overrun, scene.grid, fog,
+  const roster = pending.wasPlayer === false ? scene.tokens : knownRoster(scene, actor.id, rules);
+  const plan = planMove(roster, actor, scene.turn, pending.at, pending.overrun, scene.grid, fog,
     options(scene, pending.wasPlayer === false, rules, pending.waypoints));
   if (!matchesPath(plan, pending)
       || plan.exits.length !== pending.exits.length

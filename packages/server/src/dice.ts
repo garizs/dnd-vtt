@@ -3,6 +3,7 @@ import { rollDice, type Roll, type RollCommand } from '@vtt/shared/table/dice.ts
 import { currentScene, type Campaign } from './locations.ts';
 import { defaultGrid } from '@vtt/shared/table/protocol.ts';
 import { visibleToken } from '@vtt/shared/table/fog.ts';
+import { canSee } from './vision.ts';
 
 type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
 // Feed limits per table and per private author. The display shows only the latest public roll.
@@ -24,7 +25,7 @@ export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targ
   if (seat.role === 'gm' && visibility === 'public' && campaign.activeId !== campaign.selectedId) return 'sceneChanged';
   const scene = currentScene(campaign);
   if (targetId && !scene.tokens.some(t => t.id === targetId && !t.hidden &&
-      visibleToken(scene.fog, scene.grid ?? defaultGrid, t))) return 'access';
+      visibleToken(scene.fog, scene.grid ?? defaultGrid, t) && canSee(campaign, scene, seat, t))) return 'access';
   const hero = seat.role === 'play' ? scene.tokens.find(t => t.kind === 'hero' && t.id === seat.id) : undefined;
   if (seat.role === 'play' && !hero) return 'access';
   // PHB 2014 pp. 6–7. Faces run from 1 through the die size, inclusive.

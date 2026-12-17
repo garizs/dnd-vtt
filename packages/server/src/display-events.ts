@@ -20,7 +20,10 @@ export class DisplayEvents {
   // Return true for a new impact even when the coarse HP gauge hasn't moved.
   project(view: View, event?: DisplayEvent, ticket?: string) {
     const visible = (id: string) => view.tokens.some(t => t.id === id);
-    if (event?.kind === 'roll' && event.roll.visibility === 'public') this.roll = event.roll;
+    if (event?.kind === 'roll' && event.roll.visibility === 'public'
+        && (!event.roll.authorId || visible(event.roll.authorId)) && (!event.roll.targetId || visible(event.roll.targetId))) {
+      this.roll = event.roll;
+    }
     const roll = this.roll;
     if (roll) {
       const actor = roll.authorId && view.tokens.find(t => t.id === roll.authorId);
