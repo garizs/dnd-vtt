@@ -35,10 +35,15 @@ function observe(page: Page, errors: Error[]) {
   return { sent, received, views, latest: () => views.at(-1)! };
 }
 
-type Options = { burningHands?: boolean; secondSheet?: boolean };
+type Options = { burningHands?: boolean; secondSheet?: boolean; dragonBard?: boolean };
 
 async function joinSheet(sheet: Page, origin: string, code: string, options: Options, guest = false) {
-  const hero = guest ? { ...mage, name: 'Ивар', id: 'ivar' } : options.burningHands
+  // PHB 2014 pp. 32–34, 53–54. Red dragonborn bard, DEX 14 and CHA 16.
+  const hero = guest ? { ...mage, name: 'Ивар', id: 'ivar' } : options.dragonBard ? {
+    ...mage, id: 'bard', raceId: 'dragonborn', base: { ...mage.base, dex: 14, cha: 15 },
+    choices: { 'draconic-ancestry': ['draconic-ancestry-red'] },
+    classes: [{ classId: 'bard', level: 1, subclassId: null }], hp: { current: 10 },
+  } : options.burningHands
     ? { ...mage, spells: [{ id: 'burning-hands', classId: 'wizard', prepared: true }] } : mage;
   await sheet.goto(origin + '/sheet/?code=' + code);
   const picker = sheet.waitForEvent('filechooser');

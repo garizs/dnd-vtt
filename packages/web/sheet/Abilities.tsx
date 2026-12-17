@@ -2,14 +2,18 @@ import { msg } from '../src/table/i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { installTableActs, type TableActRequest, type TableActResult } from '@sheet/table/bridge';
 import { derive, type AttackInfo } from '@sheet/rules/derive';
-import type { WeaponAim } from '@vtt/shared/table/protocol.ts';
+import { actCards } from '@sheet/rules/acts';
+import { actsFor } from '@sheet/data/personal';
+import { abilityAim } from '@sheet/table/abilityAim';
+import type { AbilityAim, WeaponAim } from '@vtt/shared/table/protocol.ts';
 import { useStore } from '@sheet/state/store';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { ru } from '../src/table/ru.ts';
 import { operationId } from './operation.ts';
 import { useSession } from './Session.tsx';
-import { AttackDialog } from './AimDialog.tsx';
+import { AbilityDialog, AttackDialog } from './AimDialog.tsx';
+import { wireRequest, type AbilityChoice } from './ability-target.ts';
 import { Outcome } from './Outcome.tsx';
 
 type Pending = {
@@ -18,8 +22,7 @@ type Pending = {
   pool: number;
   resolve: (result: TableActResult) => void;
 };
-type Draft = {
-  attack: AttackInfo;
+type Draft = ({ attack: AttackInfo } | { ability: AbilityChoice }) & {
   request: TableActRequest;
   resolve: Pending['resolve'];
   location?: string;
@@ -35,27 +38,43 @@ export function Abilities() {
   const pending = useRef<Pending | undefined>(undefined);
   const [draft, setDraft] = useState<Draft>();
   useLayoutEffect(() => { latest.current = session; });
-  function act(request: TableActRequest, resolve: Pending['resolve'], confirmed = false, aim?: WeaponAim) {
+  function act(request: TableActRequest, resolve: Pending['resolve'], confirmed?: {
+    aim?: WeaponAim; abilityAim?: AbilityAim;
+  }) {
     const { view, error, disabled, send } = latest.current;
     const me = view?.tokens.find(t => t.id === view.self);
     if (disabled || pending.current || !view?.sheet || !me?.slots) throw Error(error || msg('Дождитесь ответа стола.'));
     if (view.pendingMove?.id === me.id) throw Error(msg('Сначала завершите перемещение.'));
     if (incapacitated(me.movement?.conditions)) throw Error(ru.incapacitated);
-    if (request.kind === 'attack' && !confirmed) {
+    if (!confirmed && (request.kind === 'attack' || request.pick)) {
       const c = useStore.getState().chars[view.sheet.characterId];
-      const attack = c && derive(c).attacks.find(a => a.uid === request.attackId);
-      if (!attack) throw Error(msg('Проверьте оружие и обновите героя за столом.'));
-      setDraft({ attack, request, resolve, location: view.locationId, revision: view.sheet.revision, turn: view.initiative?.revision });
+      if (!c) throw Error(msg('Выберите героя за столом.'));
+      const sheet = derive(c);
+      const base = { request, resolve, location: view.locationId, revision: view.sheet.revision, turn: view.initiative?.revision };
+      if (request.kind === 'attack') {
+        const attack = sheet.attacks.find(a => a.uid === request.attackId);
+        if (!attack) throw Error(msg('Проверьте оружие и обновите героя за столом.'));
+        setDraft({ ...base, attack });
+      } else {
+        const card = request.cards.length === 1 && actCards(c, sheet, actsFor(c)).find(k => k.id === request.cards[0]?.id);
+        const spec = card && abilityAim(card, sheet);
+        if (!card || !spec) throw Error(msg('Проверьте доступность умения и его дальность.'));
+        setDraft({ ...base, ability: { card, spec } });
+      }
       return;
     }
     const operation = operationId();
     // The automatic branch rolls on the server. Never reopen the local dice.
     pending.current = {
-      operation, resolve: aim ? () => window.dispatchEvent(new Event('dnd:close-combat-panel')) : resolve,
+      operation, resolve: result => {
+        if (confirmed?.aim || confirmed?.abilityAim) window.dispatchEvent(new Event('dnd:close-combat-panel'));
+        // Ability effects are manual. Keep the card's own roll after acknowledgement.
+        if (!confirmed?.aim) resolve(result);
+      },
       location: view.locationId, pool: view.sheet.turnActs?.pool?.left ?? 0,
     };
     send({
-      type: 'act', id: me.id, operation, request, aim, revision: view.sheet.revision,
+      type: 'act', id: me.id, operation, request: wireRequest(request), ...confirmed, revision: view.sheet.revision,
       initiativeRevision: view.initiative?.revision ?? null, slotRevision: me.slots.revision,
       actionRevision: actionsOf(me).revision,
     });
@@ -68,7 +87,7 @@ export function Abilities() {
   useEffect(() => {
     if (draft && !current) {
       setDraft(undefined);
-      useStore.getState().notify({ text: msg('Стол изменился. Выберите атаку заново.') });
+      useStore.getState().notify({ text: msg('Стол изменился. Выберите действие заново.') });
     }
   }, [draft, current]);
   useEffect(() => {
@@ -84,14 +103,19 @@ export function Abilities() {
         ? { from: 'pool' } : { from: 'action', n: state?.attacks });
     }
   }, [view, ready, error, busy]);
+  function confirm(fields: { aim?: WeaponAim; abilityAim?: AbilityAim }) {
+    if (!current || !draft) return;
+    setDraft(undefined);
+    try { act(draft.request, draft.resolve, fields); }
+    catch (e) { useStore.getState().notify({ text: e instanceof Error ? e.message : msg('Действие недоступно.') }); }
+  }
+  const dialog = current && view && actor && {
+    actor, view, disabled: session.disabled, images: session.images, close: () => setDraft(undefined),
+  };
   return <>
     {ready && view && <Outcome view={view} />}
-    {current && view && actor && draft && <AttackDialog attack={draft.attack} actor={actor} view={view}
-      disabled={session.disabled} images={session.images} close={() => setDraft(undefined)}
-      submit={aim => {
-        setDraft(undefined);
-        try { act(draft.request, draft.resolve, true, aim); }
-        catch (e) { useStore.getState().notify({ text: e instanceof Error ? e.message : msg('Атака недоступна.') }); }
-      }} />}
+    {dialog && draft && ('attack' in draft
+      ? <AttackDialog {...dialog} attack={draft.attack} submit={aim => confirm({ aim })} />
+      : <AbilityDialog {...dialog} ability={draft.ability} submit={abilityAim => confirm({ abilityAim })} />)}
   </>;
 }

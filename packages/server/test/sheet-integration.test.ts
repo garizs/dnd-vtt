@@ -694,6 +694,114 @@ it('spends cards and bonus strikes once, against a confirmed profile, without ex
   for (const client of [tv, other]) privateTraffic(client, res, use.operation, 'flurry-of-blows', '"turnActs"');
 });
 
+// Synthetic ability. Costs and action economy come from the admitted profile,
+// never from the label or the area the owner supplies.
+async function abilityScene() {
+  const { app, player, gm, tv, code } = await setup();
+  const other = await connect(app);
+  const claim = join(code);
+  const res = claim.profile.resources[0]!.id;
+  const card = 'test-wave#0';
+  claim.profile.abilities.push({ id: card, key: 'test-wave', economy: 'action',
+    cost: { res, n: 1 }, perTurn: null, addsAction: false });
+  const actor = ack(await player.send(claim)).id!;
+  ack(await other.send(join(code, 'observer')));
+  const { x, y } = token(player);
+  const add = async (name: string, hidden: boolean) => {
+    ack(await gm.send({ type: 'add', at: { x: x - 1, y: hidden ? y - 1 : y },
+      name, color: colors[1], speed: 30, hidden, hp: 12, ac: 11, note: '' }));
+    return gm.view.tokens.find(t => t.name === name)!;
+  };
+  const visible = await add('Сторож', false);
+  const hidden = await add('Тайный страж', true);
+  ack(await gm.send({ type: 'turn', id: actor }));
+  const { label: _label, request: _spell, targets: _targets, ...base } = cast(player);
+  const label = 'Волна забвения';
+  const act: Extract<Command, { type: 'act' }> = {
+    ...base, type: 'act', request: { kind: 'abilities', cards: [{ id: card }] },
+  };
+  function privateToOwner(eventId: string) {
+    for (const client of [tv, other]) {
+      privateTraffic(client, eventId, base.operation, label, card, res, '"outcome"', '"casts"', hidden.id, hidden.name);
+    }
+    privateTraffic(player, hidden.id, hidden.name, '"participants"', '"casts"', '"snapshot"', 'Сверьте действие умения');
+    expect(gm.view.preview?.outcome).toBeUndefined();
+  }
+  return { gm, player, other, visible, hidden, act, label, privateToOwner, origin: { x, y } };
+}
+
+it('checks ability targets before committing, charges once and undoes both the action and the private notice', async () => {
+  const { gm, player, other, visible, hidden, act, label, privateToOwner } = await abilityScene();
+  const abilityAim = { label, targets: [visible.id], range: 15 };
+  const cmd = { ...act, abilityAim };
+  const before = structuredClone(player.view);
+  expect(await other.send(cmd)).toEqual(rejected('access'));
+  for (const targets of [[hidden.id], [visible.id, hidden.id]]) {
+    expect(await player.send({ ...cmd, abilityAim: { ...abilityAim, targets } })).toEqual(rejected('access'));
+  }
+  for (const targets of [[], [visible.id, visible.id]]) {
+    expect(await player.send({ ...cmd, abilityAim: { ...abilityAim, targets } })).toEqual(rejected('invalid'));
+  }
+  expect(player.view).toEqual(before);
+  expect(gm.view.casts).toBeUndefined();
+  ack(await player.send(cmd));
+  const result = gm.view.outcome!;
+  expect(result).toMatchObject({ actor: act.id, label, private: true, pending: expect.any(String),
+    results: [{ id: visible.id, pending: expect.any(String) }] });
+  expect(gm.view.casts).toEqual([{ id: act.id, label, ability: true, operation: act.operation, outcomeId: result.id,
+    targets: [visible.id], range: 15, level: 0 }]);
+  expect(player.view.outcome).toMatchObject({ id: result.id, label, results: [{ id: visible.id }] });
+  expect(player.view.sheet).toMatchObject({ revision: act.revision + 1, resources: [{ used: 1 }], operation: act.operation });
+  expect(token(player).actions?.action).toBe('used');
+  expect(token(gm, visible.id).health).toEqual(visible.health);
+  const gmFrames = gm.traffic.length, playerFrames = player.traffic.length;
+  ack(await player.send(cmd));
+  expect(gm.traffic).toHaveLength(gmFrames);
+  expect(player.traffic).toHaveLength(playerFrames + 1);
+  expect(gm.view.undo?.id).toBe(result.id);
+  ack(await gm.send({ type: 'undo', id: result.id }));
+  for (const client of [gm, player]) expect(client.view.outcome).toMatchObject({ id: result.id, undone: true });
+  expect(gm.view.casts ?? []).toHaveLength(0);
+  expect(player.view.sheet?.resources).toEqual(before.sheet?.resources);
+  expect(token(player).actions?.action ?? null).toBeNull();
+  expect(await player.send(cmd)).toEqual(rejected('stale'));
+  expect(await gm.send({ type: 'undo', id: result.id })).toEqual(rejected('stale'));
+  privateToOwner(result.id);
+});
+
+// DMG 2014 p. 250. A one-cell-radius circle at the hero's corner covers
+// all four adjacent cells, including the caster's and the hidden target's.
+it('keeps hidden ability hits in the GM snapshot and excludes the actor for a self-origin area', async () => {
+  const { gm, player, visible, hidden, act, label, origin, privateToOwner } = await abilityScene();
+  const area: Area = { ...sphere, origin, size: 5 };
+  const abilityAim = { label, targets: [], area, range: 'self' as const };
+  expect(await player.send({ ...act, abilityAim: { ...abilityAim, targets: [visible.id] } })).toEqual(rejected('invalid'));
+  expect(player.view.sheet?.resources[0]?.used).toBe(0);
+  ack(await player.send({ ...act, abilityAim }));
+  const result = gm.view.outcome!;
+  const notice = gm.view.casts![0]!;
+  expect(notice).toMatchObject({ ability: true, level: 0, operation: act.operation, label, range: 'self',
+    area, targets: [], outcomeId: result.id, snapshot: { caster: { id: act.id } } });
+  expect(notice.snapshot!.targets.map(t => t.id)).toEqual([visible.id, hidden.id]);
+  expect(notice.snapshot!.targets[1]).toMatchObject({ name: hidden.name, hidden: true });
+  expect(result.results.map(r => r.id)).toEqual([visible.id, hidden.id]);
+  expect(result.results.every(r => r.pending && r.applied == null)).toBe(true);
+  expect(result.participants).toContainEqual({ id: hidden.id, name: hidden.name, hidden: true });
+  expect(player.view.outcome?.results.map(r => r.id)).toEqual([visible.id]);
+  expect(player.view.sheet?.resources[0]?.used).toBe(1);
+  for (const target of [visible, hidden]) expect(token(gm, target.id).health).toEqual(target.health);
+  ack(await gm.send({ type: 'undo', id: result.id }));
+  expect(player.view.outcome?.results.map(r => r.id)).toEqual([visible.id]);
+  expect(player.view.sheet?.resources[0]?.used).toBe(0);
+  privateToOwner(result.id);
+  // The same footprint at a freely chosen point should include the actor.
+  const { label: _label, request: _spell, targets: _targets, ...base } = cast(player);
+  ack(await player.send({ ...base, type: 'act', request: act.request, abilityAim: { ...abilityAim, range: 15 } }));
+  expect(gm.view.outcome!.results.map(r => r.id)).toEqual([act.id, visible.id, hidden.id]);
+  expect(player.view.outcome!.results.map(r => r.id)).toEqual([act.id, visible.id]);
+  privateToOwner(gm.view.outcome!.id);
+});
+
 // PHB 2014 pp. 197–198 / SRD 5.1 pp. 97–98. Starting at zero and
 // falling to zero use different massive damage thresholds.
 it.each([

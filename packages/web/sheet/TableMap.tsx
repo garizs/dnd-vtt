@@ -35,6 +35,7 @@ type SpellProps = MapProps & {
   harmful?: boolean;
   immersive?: boolean;
   spellId?: string;
+  ability?: boolean;
 };
 
 // The two apps use global rules for buttons, avatars, etc. Keep React context
@@ -271,7 +272,7 @@ export function TableMap(props: TableProps) {
 const shapeNames = { sphere: msg('Сфера'), cylinder: msg('Цилиндр'), cube: msg('Куб'), line: msg('Линия'), cone: msg('Конус') };
 
 /** The spell card owns this draft. No network commands, even while dragging. */
-export function SpellMap({ view, images, disabled, aoe, range, value, onChange, harmful, single, immersive, spellId }: SpellProps) {
+export function SpellMap({ view, images, disabled, aoe, range, value, onChange, harmful, single, immersive, spellId, ability }: SpellProps) {
   const { area: template, targets } = value;
   const grid = view.grid ?? defaultGrid;
   const tokens = useMemo(() => visibleSpellTokens(view), [view]);
@@ -282,10 +283,10 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
   const rule = spellId ? spellRule(spellId) : undefined;
   const cells = useMemo(() => {
     if (!preview || !me) return [];
-    if (!rule?.area) return areaCells(preview, grid);
+    if (!rule?.area && !ability) return areaCells(preview, grid);
     if (!canPlace(view, me, preview)) return [];
     return effectCells(view, preview, spellId === 'fireball');
-  }, [preview, me, view, grid, rule, spellId]);
+  }, [preview, me, view, grid, rule, spellId, ability]);
   if (view.paused || !me) return <p role="status">{ru.paused}</p>;
 
   // Template metadata comes from the chosen spell. The sheet has no width
@@ -306,7 +307,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
       });
     },
   };
-  const exclude = rule?.range === 'self' ? me.id : undefined;
+  const exclude = (ability ? range : rule?.range) === 'self' ? me.id : undefined;
   const hits = areaTargets(tokens, cells).filter(t => t.id !== exclude);
   const selected = tokens.filter(t => visible.includes(t.id));
   const risk = harmful ? friendlyFire(me, preview ? hits : selected) : [];

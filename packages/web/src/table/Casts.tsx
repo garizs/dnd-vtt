@@ -20,11 +20,12 @@ export function CastDetails({ cast, view }: { cast: CastNotice; view: View }) {
   const actor = snapshot ? { ...snapshot.caster, portrait: null } : view.tokens.find(t => t.id === cast.id);
   const selected = cast.area ? [] : view.tokens.filter(t => cast.targets.includes(t.id));
   const targets = snapshot?.targets ?? selected;
+  const kind = cast.ability ? msg('Умение') : cast.level ? msg('Уровень ') + cast.level : msg('Заговор');
   // A missing snapshot in an older journal cannot be reconstructed from today's board.
   const legacy = cast.area && !snapshot;
   return <>
-    <p>{snapshot ? describe(snapshot.caster) : actor?.name ?? msg('Герой')} · {cast.level ? msg('Уровень ') + cast.level : msg('Заговор')}</p>
-    {cast.attack != null && <p>{msg('Атака заклинанием · ')}{cast.attack >= 0 && '+'}{cast.attack}</p>}
+    <p>{snapshot ? describe(snapshot.caster) : actor?.name ?? msg('Герой')} · {kind}</p>
+    {cast.attack != null && <p>{cast.ability ? msg('Атака · ') : msg('Атака заклинанием · ')}{cast.attack >= 0 && '+'}{cast.attack}</p>}
     {cast.save && <p>{msg('Спасбросок · ')}{ability[cast.save.ability]}{msg(' · Сл ')}{cast.save.dc}</p>}
     {!cast.area && <p>{cast.partial ? msg('Осталось решить вручную') : msg('Выбранные цели')}</p>}
     {actor && !legacy && <SpellDistance actor={actor} origin={cast.area?.origin} targets={selected}
@@ -35,6 +36,7 @@ export function CastDetails({ cast, view }: { cast: CastNotice; view: View }) {
       {!targets.length && <p>{cast.area ? msg('В области не было фигур.') : msg('Нет отмеченных участников.')}</p>}
     </>}
     <p>{cast.partial ? msg('Расход записан. Остальные цели уже обработаны. Примените последствия только к перечисленным целям.')
+      : cast.ability ? msg('Умение применено. Определите последствия для каждой цели и при необходимости измените хиты вручную.')
       : cast.area ? msg('Расход записан. Преграды, спасброски и урон определяет мастер.')
       : msg('Расход записан. Урон, спасброски и прочие последствия определяет мастер.')}</p>
   </>;
@@ -57,9 +59,11 @@ export function Casts({ view, send, disabled, error }: Props) {
   const entries = view.casts;
   if (!entries?.length) return null;
   const cast = entries.find(entry => entry.operation === active);
+  const heading = entries.every(entry => entry.ability) ? msg('Умения игроков · ')
+    : entries.some(entry => entry.ability) ? msg('Решения мастера · ') : msg('Заклинания игроков · ');
   return <>
     <button className="wide" data-testid="gm-casts" onClick={() => select(entries[0]!.operation)}>
-      <Sparkles />{msg('Заклинания игроков · ')}{entries.length}
+      <Sparkles />{heading}{entries.length}
     </button>
     {cast && <Modal title={cast.label} close={() => select(undefined)}>
       <CastDetails cast={cast} view={view} />

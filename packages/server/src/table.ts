@@ -14,6 +14,7 @@ import { excludedCell } from '@vtt/shared/table/relief.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import { applyHealth, battle, combatFor } from './combat.ts';
+import { coveredTargets } from '@vtt/shared/table/effect-path.ts';
 import { openGames } from './campaigns.ts';
 import { registerReadiness } from './readiness.ts';
 import { applyMark, publicMarks } from '@vtt/shared/table/marks.ts';
@@ -547,8 +548,9 @@ export function registerTable(app: FastifyInstance, file: string,
       if (campaign.presentation && !['present', 'curtain', 'transfer', 'finishSession'].includes(cmd.type)) return reject('paused');
       if ('at' in cmd && !inBounds(cmd.at, board)) return reject('invalid');
       if (cmd.type === 'move' && !inBounds(cmd.from, board)) return reject('invalid');
-      if ((cmd.type === 'area' || cmd.type === 'cast') && cmd.area
-          && (cmd.area.origin.x > cols || cmd.area.origin.y > rows)) return reject('invalid');
+      const template = cmd.type === 'area' || cmd.type === 'cast' ? cmd.area
+        : cmd.type === 'act' ? cmd.abilityAim?.area : undefined;
+      if (template && (template.origin.x > cols || template.origin.y > rows)) return reject('invalid');
       if (next.pendingMove && (cmd.type === 'turn'
           || (cmd.type === 'action' && cmd.id === next.pendingMove.id))) return reject('pending');
       if (next.initiativeCall && (cmd.type === 'turn' || (cmd.type === 'add' && cmd.start))) return reject('pending');
@@ -918,7 +920,31 @@ export function registerTable(app: FastifyInstance, file: string,
             if (cmd.type === 'act') {
               const reason = applyAct(binding.profile, token, next.turn, cmd.request);
               if (reason) return reject(reason);
-              if (cmd.aim) {
+              if (cmd.abilityAim) {
+                if (cmd.aim || cmd.request.kind !== 'abilities' || cmd.request.cards.length !== 1) return reject('invalid');
+                if ((next.casts?.length ?? 0) >= 32) return reject('pending');
+                if (next.casts?.some(c => c.operation === cmd.operation)) return reject('stale');
+                const { targets, area, label, range } = cmd.abilityAim;
+                if (!!area === !!targets.length || new Set(targets).size !== targets.length) return reject('invalid');
+                const available = sight(draft, next, seat).visible;
+                if (targets.some(id => !available.has(id))) return reject('access');
+                // The owner can point at known targets but never enumerate an area.
+                // Resolve coverage privately, leaving special effects to the GM.
+                const snapshot = area && castSnapshot(next, token, area, draft.alternating);
+                if (snapshot && area) {
+                  const affected = coveredTargets(next, token, area, range === 'self');
+                  if (!affected) return reject('range');
+                  const inside = new Set(affected.map(t => t.id));
+                  snapshot.targets = snapshot.targets.filter(t => inside.has(t.id));
+                }
+                const ids = snapshot ? snapshot.targets.map(t => t.id) : targets;
+                const pending = 'Сверьте действие умения с его карточкой и примените последствия вручную.';
+                outcome = { id: randomUUID(), actor: token.id, label, private: true, pending,
+                  results: ids.map(id => ({ id, pending })) };
+                next.casts ??= [];
+                next.casts.push({ id: token.id, operation: cmd.operation, ability: true, outcomeId: outcome.id,
+                  label, targets, area, range, level: 0, snapshot });
+              } else if (cmd.aim) {
                 if (cmd.request.kind !== 'attack') return reject('invalid');
                 const { attackId } = cmd.request;
                 const attack = binding.profile.attacks.find(a => a.id === attackId);

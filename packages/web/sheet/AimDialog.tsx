@@ -2,9 +2,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AttackInfo } from '@sheet/rules/derive';
 import { formatDice } from '@sheet/rules/dice';
-import type { Resolution, Token, View, WeaponAim } from '@vtt/shared/table/protocol.ts';
+import { ECONOMY_RU } from '@sheet/rules/acts';
+import type { AbilityAim, Resolution, Token, View, WeaponAim } from '@vtt/shared/table/protocol.ts';
 import { clearPath } from '@vtt/shared/table/effect-path.ts';
 import { msg } from '../src/table/i18n.ts';
+import { SpellDistance } from '../src/table/SpellDistance.tsx';
+import { abilityTarget, type AbilityChoice } from './ability-target.ts';
 import { SpellMap, type SpellSelection } from './TableMap.tsx';
 import { targetDistance, visibleSpellTokens } from './spellTargets.ts';
 import './AimDialog.css';
@@ -49,10 +52,42 @@ export function RollOptions({ value, change, attack, disabled }: {
   </div>;
 }
 
-type AttackProps = {
-  attack: AttackInfo; actor: Token; view: View; images: Map<string, string>; disabled: boolean;
-  submit: (aim?: WeaponAim) => void; close: () => void;
+type MapDialogProps = {
+  actor: Token; view: View; images: Map<string, string>; disabled: boolean;
+  close: () => void;
 };
+type AttackProps = MapDialogProps & { attack: AttackInfo; submit: (aim?: WeaponAim) => void };
+type AbilityProps = MapDialogProps & { ability: AbilityChoice; submit: (aim: AbilityAim) => void };
+
+export function AbilityDialog({ ability, actor, view, images, disabled, close, submit }: AbilityProps) {
+  const [value, change] = useState<SpellSelection>({ targets: [] });
+  const { card, spec } = ability;
+  const { selected, aim, blocked, distant } = abilityTarget(view, actor, ability, value);
+  const hint = blocked && value.area ? msg('На пути преграда. Переместите начало области.')
+    : blocked ? msg('На пути преграда. Согласуйте действие с мастером.')
+    : distant ? msg('Вне дальности. Согласуйте действие с мастером.')
+    : spec.range === 'special' ? msg('Особую дальность проверяет мастер.')
+    : value.targets.length > 128 ? msg('Выберите не больше 128 целей.')
+    : undefined;
+  return <AimDialog title={card.name} back={close}>
+    <SpellMap view={view} images={images} disabled={disabled} value={value} onChange={change}
+      range={spec.range} aoe={spec.aoe} harmful={spec.harmful} ability immersive />
+    <aside className="aim-aside">
+      <div className="aim-details">
+        <strong>{[ECONOMY_RU[card.economy], card.cost?.label].filter(Boolean).join(' · ')}</strong>
+        <span>{[card.range, card.area].filter(Boolean).join(' · ')}</span>
+        <span data-testid="ability-ruling">{msg('Выбор увидит мастер. Он определит последствия умения.')}</span>
+        {hint && <span className="aim-warning" role="status">{hint}</span>}
+        <SpellDistance actor={actor} targets={selected} origin={value.area?.origin} range={spec.range} alternating={view.alternating} />
+        {card.summary && <small>{card.summary}</small>}
+      </div>
+      <button type="button" className="primary" data-testid="ability-submit" disabled={disabled || !aim}
+        onClick={() => { if (aim && !disabled) submit(aim); }}>
+        {msg('Применить умение')}
+      </button>
+    </aside>
+  </AimDialog>;
+}
 
 /** A local draft. The manual branch opens the existing dice/rider flow
  * only after the server confirms the attack cost. */

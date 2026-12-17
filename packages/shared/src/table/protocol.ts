@@ -97,6 +97,13 @@ const id = z.uuid();
 const resolution = z.strictObject({ mode, private: z.boolean().optional() });
 export type Resolution = z.infer<typeof resolution>;
 export type WeaponAim = Resolution & { target: string };
+// A class or racial feature can have a target even when its effect
+// requires a ruling. The label and displayed range never define the cost.
+const abilityAim = z.strictObject({
+  label: z.string().trim().min(1).max(120), range: spellRange.optional(),
+  targets: z.array(id).max(128), area: area.optional(),
+});
+export type AbilityAim = z.infer<typeof abilityAim>;
 const revision = z.int().nonnegative();
 const fraction = z.number().min(0).max(1);
 export const camera = z.strictObject({
@@ -161,6 +168,7 @@ export const command = z.discriminatedUnion('type', [
     type: z.literal('act'), id, operation: id, revision, initiativeRevision: revision.nullable(),
     actionRevision: revision, slotRevision: revision, request: actRequest,
     aim: resolution.extend({ target: id }).optional(),
+    abilityAim: abilityAim.optional(),
   }),
   z.object({
     type: z.literal('adjust'), id, revision,
@@ -266,6 +274,7 @@ export type CastSnapshot = {
   targets: CastPosition[];
 };
 export type CastNotice = {
+  ability?: true;
   partial?: boolean; outcomeId?: string;
   id: string; operation: string; label: string; targets: string[]; area?: Area; level: number;
   range?: SpellRange; attack?: number; save?: NonNullable<HeroProfile['spells'][number]['save']>;
