@@ -133,6 +133,10 @@ try {
   await other.getByLabel('Имя').fill('Гром');
   await other.getByText('Сохранить').tap();
   await tv.getByText('Гром').waitFor();
+  // The TV can receive the new name before the editing phone gets its ACK.
+  // Wait for that phone to dismiss the modal before tapping its map.
+  await other.locator('dialog[open]').waitFor({ state: 'detached' });
+  await other.locator('.piece[title^="Гром ·"]').waitFor();
   await tapCell(other, 4, 5);
   await other.getByText('Переместить · E6').tap();
   await tv.getByTitle('Гром · E6').waitFor();
