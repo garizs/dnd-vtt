@@ -1,30 +1,38 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { coord, inBounds, sameCell, type Cell, type Grid, type Token } from '@vtt/shared/table/protocol.ts';
+import { coord, inBounds, sameCell, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import type { MovePlan } from '@vtt/shared/table/movement.ts';
 import { edgeKey, excludedCell, heightKey, type Relief } from '@vtt/shared/table/relief.ts';
 import { visibleCell } from '@vtt/shared/table/fog.ts';
 import { atHeight, edgeCells, neighbours, stamp, strokeEdges, type EdgeBrush } from './relief-draft.ts';
 import { edgeNames, ReliefInk, signedFeet } from './ReliefInk.tsx';
 import { resizeBox } from './relief-bounds.ts';
 import { msg } from './i18n.ts';
+import { RouteInk } from './RouteInk.tsx';
 
-export type Tool = 'brush' | 'rect' | 'polygon' | 'erase' | 'fill' | 'edge' | 'check'
+export type Tool = 'brush' | 'rect' | 'polygon' | 'erase' | 'fill' | 'edge' | 'check' | 'sample'
   | 'bounds' | 'exclude' | 'exclude-polygon' | 'restore';
-export type Trial = { from?: Cell; to?: Cell; side: number; cells?: Cell[]; hit?: string };
+export type Trial = {
+  from?: Cell; to?: Cell; side: number; cells?: Cell[]; hit?: string;
+  player?: { plan: MovePlan; view: View; actor: Token };
+};
 export type Gesture = { tool: Tool; edge: EdgeBrush; perimeter: boolean; points: Cell[]; radius: number };
 type Props = Gesture & {
-  height?: string; tokens?: Token[];
+  height?: string; tokens?: Token[]; removed?: string[];
   relief: Relief; grid: Grid; locked: boolean; trial?: Trial; difficult?: string; fog?: string;
   select: (tool: Tool, points: Cell[], stroke: boolean) => void;
   sample: (height: number) => void; resize: (radius: number) => void;
 };
 type Drag = { id: number; tool: Tool; start: Cell; path: Cell[] };
 
-function TrialPath({ from, to, cells, side }: Trial) {
+function TrialPath({ from, to, cells, side, player }: Trial) {
   if (!from) return null;
   const center = (at: Cell) => (at.x + side / 2) + ',' + (at.y + side / 2);
   const line = cells?.map(center).join(' ');
+  const route = player && cells?.map(at => ({ x: at.x + side / 2, y: at.y + side / 2 }));
   return <g className="trial-path" data-testid="relief-trial">
-    {line && <>
+    {player && route ? <g transform="scale(.01)" stroke="none">
+      <RouteInk {...player} route={route} points={route.map(p => p.x * 100 + ',' + p.y * 100).join(' ')} />
+    </g> : line && <>
       <polyline stroke="#162827" strokeWidth=".19" points={line} />
       <polyline stroke="#91ffdc" strokeWidth=".09" strokeDasharray=".14 .16" points={line} />
     </>}
@@ -54,8 +62,8 @@ function Tip({ cursor, grid, relief, difficult, fog }: Pick<Props, 'grid' | 'rel
   </div>;
 }
 
-function edgePreview(a: Cell, b: Cell, grid: Grid) {
-  return strokeEdges(a, b, grid).map(key => {
+function edgePreview(keys: string[]) {
+  return keys.map(key => {
     const [p, q] = edgeCells(key);
     return 'M' + q.x + ' ' + q.y + (p.x === q.x ? 'h1' : 'v1');
   }).join('');
@@ -165,9 +173,11 @@ export function ReliefAim(props: Props) {
       trail={trail} side={trial?.side} cellPixels={cellPixels} baseline={!props.fog && !trial} />
     <svg className="relief-cursor" viewBox={'0 0 ' + cols + ' ' + rows} preserveAspectRatio="none" aria-hidden="true">
       {trial && <TrialPath {...trial} />}
+      {!!props.removed?.length && <path data-testid="relief-removed" d={edgePreview(props.removed)}
+        stroke="#ff514e" strokeWidth=".14" strokeDasharray=".17 .08" fill="none" />}
       {cursor && !locked && <>
         {line && <>
-          {start && <path className="relief-edge-preview" d={edgePreview(start, cursor, grid)} fill="none" />}
+          {start && <path className="relief-edge-preview" d={edgePreview(strokeEdges(start, cursor, grid))} fill="none" />}
           {start && <circle cx={start.x} cy={start.y} r=".1" />}
           <circle cx={cursor.x} cy={cursor.y} r=".12" />
         </>}
@@ -178,11 +188,11 @@ export function ReliefAim(props: Props) {
           <circle cx={cursor.x} cy={cursor.y} r=".12" />
         </>}
         {preview.length > 0 && <Footprint cells={preview} erase={kind === 'erase' || kind === 'exclude-polygon'} low={Number(props.height) < 0} />}
-        {stamping && <g ref={hotspot} className="relief-brush" data-testid="relief-brush">
+        {stamping && <g ref={hotspot} className="relief-brush" data-testid="relief-brush-cursor">
           <circle r={ring} />
           <path d={'M-' + arm + ' 0H' + arm + 'M0 -' + arm + 'V' + arm} />
         </g>}
-        {(kind === 'check' || kind === 'fill' || (kind === 'edge' && perimeter) || (rect && !start)) &&
+        {(kind === 'check' || kind === 'sample' || kind === 'fill' || (kind === 'edge' && perimeter) || (rect && !start)) &&
           <rect x={cursor.x} y={cursor.y} width={square} height={square} />}
       </>}
       {polygon && points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={i === 0 ? .15 : .08} />)}

@@ -76,6 +76,9 @@ it('detects flat margins, lets a GM adjust edges, remove a legend and restore it
   const box = detectFrame(image, cols, rows);
   expect(box).toEqual({ x: 3, y: 2, width: 15, height: 11 });
   expect(resizeBox(p(3, 4), p(5, 4), box)).toEqual({ x: 5, y: 2, width: 13, height: 11 });
+  expect(resizeBox(p(17, 4), p(16, 4), box)).toEqual({ x: 3, y: 2, width: 14, height: 11 });
+  expect(resizeBox(p(8, 2), p(8, 0), box)).toEqual({ x: 3, y: 0, width: 15, height: 13 });
+  expect(resizeBox(p(8, 12), p(8, 9), box)).toEqual({ x: 3, y: 2, width: 15, height: 8 });
   const layer = excludeCells({ ...plateau, bounds: box }, rectangle, false);
   expect(excludedCell(layer, p(6, 4))).toBe(true);
   expect(excludedCell(layer, p(1, 5))).toBe(true);

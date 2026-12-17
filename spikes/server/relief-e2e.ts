@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from 'playwright';
 import sharp from 'sharp';
 import { cols, coord, rows, type Cell } from '@vtt/shared/table/protocol.ts';
@@ -97,8 +98,9 @@ await rehearseTable(folder, async ({
   const movement = (id: string) => master.latest().tokens.find(t => t.id === id)!.movement!;
   const position = (title: string) => Promise.all(pages.map(page => page.getByTitle(title).waitFor()));
   const summary: { name: string; path: string[]; cost: number | null }[] = [];
+  const libraryErrors: string[] = [];
   const overlays: { role: string; width: number; height: number }[] = [];
-  async function draw(from: Cell, to?: Cell) {
+  async function draw(from: Cell, ...path: Cell[]) {
     const board = gm.locator('.board');
     await board.scrollIntoViewIfNeeded();
     const box = await board.boundingBox();
@@ -106,11 +108,13 @@ await rehearseTable(folder, async ({
     const grid = master.latest().grid ?? { cols, rows };
     const at = (p: Cell) => point(box.x + box.width * p.x / grid.cols, box.y + box.height * p.y / grid.rows);
     const start = at(from);
-    if (!to) return gm.mouse.click(start.x, start.y);
-    const end = at(to);
+    if (!path.length) return gm.mouse.click(start.x, start.y);
     await gm.mouse.move(start.x, start.y);
     await gm.mouse.down();
-    await gm.mouse.move(end.x, end.y, { steps: 10 });
+    for (const to of path) {
+      const end = at(to);
+      await gm.mouse.move(end.x, end.y, { steps: 10 });
+    }
     await gm.mouse.up();
   }
   async function edge(kind: string, from: Cell, to: Cell) {
@@ -131,6 +135,9 @@ await rehearseTable(folder, async ({
     const before = master.latest().terrainRevision;
     await field('apply').click();
     await field('apply').waitFor({ state: 'detached' });
+    // The editor closes on ACK, before the separate WebSocket view can arrive.
+    const until = performance.now() + 8000;
+    while (master.latest().terrainRevision === before && performance.now() < until) await delay(20);
     assert.equal(changes().length, n + 1, 'Все правки должны применяться одной командой');
     assert.notEqual(master.latest().terrainRevision, before);
     assert(master.latest().terrain?.relief);
@@ -212,6 +219,63 @@ await rehearseTable(folder, async ({
   }
   assert.equal(master.latest().terrain?.relief, undefined);
 
+  // Editing is a private transaction, including a whole perimeter, changing
+  // only one section, erasing the zone and cancelling accidental flooding.
+  const pristine = frames();
+  await field('open').click();
+  await field('height').fill('-10');
+  await field('polygon').click();
+  await draw(point(4, 2), point(8, 2), point(8, 6), point(4, 6), point(4, 2));
+  await field('accept').click();
+  const freehand = await gm.locator('.relief-ink .zone-rim.low').getAttribute('d');
+  assert(freehand);
+  await gm.keyboard.press('Control+z');
+  await gm.locator('.relief-ink .zone-rim.low').waitFor({ state: 'detached' });
+  for (const p of [point(4, 2), point(8, 2), point(8, 6), point(4, 6), point(4, 2)]) await draw(p);
+  await field('accept').click();
+  assert.equal(await gm.locator('.relief-ink .zone-rim.low').getAttribute('d'), freehand);
+  await gm.locator('.relief-ink [data-height="-10"]').waitFor();
+  await field('fill').click();
+  await field('height').fill('15');
+  await draw(center(point(4, 3)));
+  await field('editor').getByText(/Заливка затронет клеток — 16/).waitFor();
+  await field('accept').click();
+  await gm.locator('.relief-ink [data-height="15"]').waitFor();
+  await gm.keyboard.press('Control+z');
+  await gm.locator('.relief-ink [data-height="-10"]').waitFor();
+  await draw(center(point(1, 1)));
+  await field('editor').getByText(/Область выходит к краю карты/).waitFor();
+  await capture(gm, 'gm-flood-warning');
+  await field('decline').click();
+  await field('tab-edge').click();
+  await field('cliff').click();
+  await field('perimeter').check();
+  await draw(center(point(5, 3)));
+  await field('perimeter').uncheck();
+  await field('passage').click();
+  await field('direction').selectOption('ask');
+  await draw(point(4, 3), point(4, 4));
+  await trial('До разрешения мастера проход закрыт', point(3, 3), point(4, 3), null);
+  await field('back').click();
+  await field('passage').click();
+  await draw(point(4, 3), point(4, 4));
+  await trial('Мастер открыл проход', point(3, 3), point(4, 3), 5);
+  await field('back').click();
+  await field('tab-height').click();
+  await field('erase').click();
+  await draw(center(point(4, 3)));
+  await field('editor').getByText(/Проход D4–E4/).waitFor();
+  await field('removed').waitFor({ state: 'attached' });
+  await capture(gm, 'gm-remove-warning');
+  await field('accept').click();
+  await gm.locator('.relief-ink [data-edge="pass"]').waitFor({ state: 'detached' });
+  await gm.keyboard.press('Control+z');
+  await gm.locator('.relief-ink [data-edge="pass"]').waitFor({ state: 'attached' });
+  await gm.keyboard.press('Escape');
+  await field('editor').waitFor({ state: 'detached' });
+  assert.deepEqual(frames(), pristine);
+  assert.equal(changes().length, 0);
+
   // PHB 2014 p. 192. All expectations here use the default 5 ft square
   // diagonal. Each extra detour is an explicit map constraint (docs/terrain.md).
   await choose(sheet, D5);
@@ -271,6 +335,21 @@ await rehearseTable(folder, async ({
   if (!await sheet.locator('.route-preview').count()) await choose(sheet, D5);
   await preview(sheet, detour);
   const initialSpent = movement(mira).spent;
+  const quickStart = performance.now();
+  await field('open').click();
+  await field('ledge').click();
+  await draw(point(3, .06), point(3, 3));
+  const firstLineMs = Math.round(performance.now() - quickStart);
+  await draw(point(3, 7), point(3, rows - .06));
+  await trial('Закрыты оба обхода во время хода', C5, D5, null);
+  const quickMs = Math.round(performance.now() - quickStart);
+  await capture(gm, 'gm-combat-ledges');
+  const sealed = await apply();
+  assert.equal(Object.keys(sealed.edges).length, rows);
+  assert.deepEqual(sealed.heights, {});
+  await sheet.locator('.route-preview.refused').waitFor();
+  assert.equal(movement(mira).spent, initialSpent);
+  assert.equal(master.latest().turn, mira);
   await field('open').click();
   await height(10, point(3, 2), point(6, 6));
   await height(10, point(3, 2), point(6, 6));
@@ -345,6 +424,22 @@ await rehearseTable(folder, async ({
   await preview(sheet, stairs);
   await sheet.getByText('Останется 15 фт').waitFor();
   await capture(sheet, 'sheet-stairs');
+  // Last crossing closed while the player is looking at the preview.
+  // The server also receives a stale command in relief-integration.test.ts.
+  await field('open').click();
+  await edge('cliff', point(3, 3), point(3, 4));
+  await trial('Удалён последний проход', C5, D5, null);
+  await apply();
+  await sheet.locator('.route-preview.refused').waitFor();
+  assert.equal(await sheet.getByTestId('move-confirm').count(), 0);
+  await position('Мира · C5');
+  assert(!owner.sent.some(c => c.type === 'move'));
+  assert.equal(movement(mira).spent, initialSpent);
+  await capture(sheet, 'sheet-closed-stairs');
+  await field('open').click();
+  await edge('stairs', point(3, 3), point(3, 4));
+  assert.deepEqual(await trial('Проход открыт заново', C5, D5, 15), stairs);
+  await apply();
   await commit(sheet, stairs);
   await sheet.getByText('15 / 30 фт', { exact: true }).waitFor();
   await checkOverlay(tv, 'ТВ');
@@ -389,6 +484,29 @@ await rehearseTable(folder, async ({
   }
   await sheet.getByText('0 / 30 фт', { exact: true }).waitFor();
 
+  // The GM inspector must render the same personal shadow as each phone,
+  // even where the other observer contributes new cells to the TV.
+  const light = gm.getByTestId('lighting-panel');
+  await light.locator('summary').click();
+  await gm.getByTestId('lighting-dark').click();
+  for (const page of [sheet, phone, tv]) await page.getByTestId('sight-layer').waitFor();
+  const shadow = (page: Page) => page.getByTestId('sight-layer').locator('path').last().getAttribute('d');
+  const darkTV = await shadow(tv);
+  await field('open').click();
+  await field('player').click();
+  for (const [id, page] of [[mira, sheet], [ivar, phone]] as const) {
+    await field('view').selectOption(id);
+    const own = await shadow(page);
+    assert(own && own !== darkTV);
+    assert.equal(await shadow(gm), own);
+    assert.equal(await gm.locator('.workspace .board .piece').count(), 1);
+  }
+  await capture(gm, 'gm-personal-light');
+  await field('close').click();
+  if (!await gm.getByTestId('lighting-bright').isVisible()) await light.locator('summary').click();
+  await gm.getByTestId('lighting-bright').click();
+  for (const page of [sheet, phone, tv]) await page.getByTestId('sight-layer').waitFor({ state: 'detached' });
+
   // Fog hides both sides of the new passage. Inspect every frame, including
   // those produced while a player and the TV are reconnecting.
   await gm.getByTestId('fog-open').click();
@@ -428,7 +546,7 @@ await rehearseTable(folder, async ({
     assert.equal(publicMap?.heights['12,1'], -35);
     assert.equal(publicMap?.edges['12,1,E'], 'stairs');
     const wire = JSON.stringify(client.received);
-    assert.doesNotMatch(wire, /"terrain"|"terrainRevision"|"quick"|"terrainSource"|"line_of_sight"|"gmKey"/);
+    assert.doesNotMatch(wire, /"terrain"|"terrainRevision"|"quick"|"terrainSource"|"line_of_sight"|"gmKey"|"heroMasks"|"heroSight"/);
     assert(!wire.includes(name));
     assert(!client.sent.some(c => c.type === 'terrain'));
   }
@@ -436,6 +554,20 @@ await rehearseTable(folder, async ({
   await field('open').click();
   await field('field').click();
   await gm.locator('details.relief-library > summary').click();
+  for (const fault of ['network', 'body', 'conflict'] as const) {
+    await gm.route('**/api/table/library/relief/*', async route => {
+      if (fault === 'network') await route.abort('failed');
+      else if (fault === 'body') await route.fulfill({ status: 200, body: '{' });
+      else await route.fulfill({ status: 409 });
+    }, { times: 1 });
+    await field('load').click();
+    const result = gm.locator('details.relief-library [role="status"]');
+    await result.filter({ hasText: fault === 'conflict' ? /Карта изменилась/ : /Проверьте связь со столом/ }).waitFor();
+    libraryErrors.push(await result.innerText());
+    assert.doesNotMatch(libraryErrors.at(-1)!, /[a-z]/i);
+    assert(await field('apply').isDisabled());
+    if (fault === 'network') await capture(gm, 'gm-library-offline');
+  }
   await field('save').click();
   await field('save').click();
   await gm.getByText('Разметка сохранена в библиотеке.').waitFor();
@@ -546,7 +678,7 @@ await rehearseTable(folder, async ({
   assert.equal(Object.keys((await apply()).excluded ?? {}).length, 0);
   const report = {
     routes: summary, frames: { sheet: counts[0], player: counts[1], display: counts[2] },
-    hiddenEditFrames, zipBytes: data.length, isolatedCopy: true,
+    hiddenEditFrames, zipBytes: data.length, isolatedCopy: true, firstLineMs, quickMs, libraryErrors, personalMasksMatched: 2,
     overlays, detectedPitch: pitch, printedFeet: master.latest().grid?.printedFeet, detectedFrame,
     playableArea: board.bounds, legendCells: Object.keys(board.excluded!).length,
   };

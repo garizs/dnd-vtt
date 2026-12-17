@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Brush, Check, ChevronLeft, Eraser, Eye, FolderOpen, Footprints, Minus, Scan,
-  Monitor, Mountain, PaintBucket, Pentagon, Plus, RectangleHorizontal, Redo2, Save, Undo2, X,
+  Monitor, Mountain, PaintBucket, Pentagon, Pipette, Plus, RectangleHorizontal, Redo2, Save, Undo2, X,
 } from 'lucide-react';
 import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { fits, span } from '@vtt/shared/table/footprint.ts';
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
 import { visibleCell } from '@vtt/shared/table/fog.ts';
-import { spansExcluded, visibleRelief, type Relief } from '@vtt/shared/table/relief.ts';
+import { spansExcluded, spansRelief, visibleRelief, type Relief } from '@vtt/shared/table/relief.ts';
 import { msg } from './i18n.ts';
 import { currentMap, type Send } from './connection.ts';
-import { loadRelief, saveRelief } from './relief-library.ts';
-import { assignEdges, fillHeight, obstacle, paintHeight, stamp, strokeEdges, zoneAt, type Edit } from './relief-draft.ts';
+import { loadRelief, ReliefLibraryError, saveRelief } from './relief-library.ts';
+import { routePortion } from './route-portion.ts';
+import { assignEdges, atHeight, edgeCells, fillHeight, obstacle, paintHeight, stamp, strokeEdges, zoneAt, type Edit } from './relief-draft.ts';
 import { edgeNames, routeNote, signedFeet } from './ReliefInk.tsx';
 import { ReliefAim, type Gesture, type Tool, type Trial } from './ReliefAim.tsx';
 import { excludeCells, resizeBox, suggestedBounds } from './relief-bounds.ts';
@@ -68,12 +69,16 @@ function probe(view: View, draft: Draft, actor: Token | undefined, value: Relief
   const tokens = actor ? view.tokens : view.tokens.filter(t => !sameCell(t, start));
   const fog = actor ? view.fog : undefined;
   const plan = fits(sample, grid) && !spansWall(sample, start, grid, ground)
-    ? planMove(tokens, sample, actor ? view.turn : null, to, true, grid, fog,
+    ? planMove(tokens, sample, actor ? view.turn : null, to, false, grid, fog,
       { ground, alternating: view.alternating, strictness: view.strictness }) : undefined;
   const path = plan?.path;
   trial.cells = path?.cells;
+  // Replay the same legal stopping points as the phone, including edited
+  // (not yet applied) transitions and the selected hero's personal roster.
+  if (actor && plan) trial.player = { actor, plan, view: { ...view, ground, self: actor.id } };
+  const portion = trial.player && routePortion(trial.player.plan, trial.player.view, trial.player.actor);
   trial.hit = obstacle(value, start, to, trial.side, grid, fog)?.key;
-  return { trial, plan, path, note: routeNote(value, start, to, trial.side, grid, fog, trial.cells) };
+  return { trial, plan, path, portion, note: routeNote(value, start, to, trial.side, grid, fog, trial.cells) };
 }
 
 function EdgeGlyph({ kind }: { kind: typeof edgeTools[number] }) {
@@ -105,7 +110,7 @@ function Templates({ view, value, locked, restore }: { view: View; value: Relief
         else setResult(msg('Для этой карты и сетки ещё нет сохранённого рельефа.'));
       }
     } catch (error) {
-      setResult(error instanceof Error ? error.message : msg('Библиотека недоступна.'));
+      setResult(error instanceof ReliefLibraryError ? error.message : msg('Не удалось прочитать разметку. Проверьте связь со столом и попробуйте ещё раз.'));
     } finally {
       setBusy(false);
       setOverwrite(false);
@@ -157,14 +162,17 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
   const roster = view.preview?.tokens.filter(t => t.kind === 'hero') ?? [];
   const actor = checking && hero && roster.some(t => t.id === hero) ? view.tokens.find(t => t.id === hero) : undefined;
   const seen = actor && view.heroSight?.[actor.id];
+  const masks = actor && view.heroMasks?.[actor.id];
   const preview = actor && view.preview && seen
-    ? { ...view.preview, tokens: view.preview.tokens.filter(t => seen.includes(t.id)) }
+    ? { ...view.preview, tokens: view.preview.tokens.filter(t => seen.includes(t.id)),
+      turn: view.preview.turn && seen.includes(view.preview.turn) ? view.preview.turn : null,
+      sightMask: masks?.sightMask, brightMask: masks?.brightMask }
     : actor ? view.preview : undefined;
   const source = preview ?? view;
   const relief = preview ? visibleRelief(current, grid, preview.fog) ?? empty : current;
-  const { trial, path, plan, note } = checking ? probe(source, draft, actor, relief) : {};
+  const { trial, path, plan, portion, note } = checking ? probe(source, draft, actor, relief) : {};
   const polygon = tool === 'polygon' || tool === 'exclude-polygon';
-  const outside = view.tokens.find(t => spansExcluded(value, t, span(t)));
+  const blockedToken = view.tokens.find(t => spansRelief(value, t, span(t)));
   const byPass = directions.some(dir => dir === edge);
   const valid = !!height && Number.isInteger(Number(height)) && Math.abs(Number(height)) <= 100000;
 
@@ -201,9 +209,11 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     if (candidate.value === value) return record(value);
     const { exposed, removed, flood } = candidate;
     if (contour || flood || removed?.length) {
+      const loss = removed?.slice(0, 3).map(key =>
+        edgeNames[value.edges[key]!] + ' ' + edgeCells(key).map(coord).join('–')).join(', ');
       const text = [contour && msg('Заполнить выделенный контур?'), flood && msg`Заливка затронет клеток — ${flood}.`,
         exposed && msg('Область выходит к краю карты. Проверьте границу.'),
-        removed?.length && msg`Исчезнут переходы на прежнем краю — ${removed.length}.`].filter(Boolean).join(' ');
+        removed?.length && msg`Исчезнут переходы на прежнем краю — ${removed.length}. Проверьте красные отметки (${loss}${removed.length > 3 ? '…' : ''}).`].filter(Boolean).join(' ');
       update({ pending: { candidate, message: text, confirm: msg('Принять') }, points: [] });
     } else record(candidate.value);
   }
@@ -217,12 +227,13 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     if (!locked && future.length) update({ value: future.at(-1), future: future.slice(0, -1), past: [...past, value], points: [] });
   }
   function apply() {
-    if (outside || locked || !past.length || points.length || revision == null || mapRevision == null) return;
+    if (blockedToken || locked || !past.length || points.length || revision == null || mapRevision == null) return;
     send({ type: 'terrain', revision, mapRevision, change: { kind: 'relief', relief: value } }, close);
   }
   function plot(active: Tool, track: Cell[], stroke = false) {
     if (locked) return;
     const last = track.at(-1)!;
+    if (active === 'sample') return setHeight(String(atHeight(value, last)));
     if (active === 'check') {
       if (actor && !visibleCell(preview?.fog, grid, last)) return update({ notice: msg('Эта клетка закрыта туманом.') });
       if (actor) return update({ to: last });
@@ -264,10 +275,11 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     stage(paintHeight(value, cells, active === 'erase' ? 0 : Number(height)), active === 'polygon');
   }
   const layer = <ReliefAim {...draft} {...{ relief, grid, locked, trial }} tokens={source.tokens} select={plot}
-      difficult={source.ground?.difficult} fog={preview?.fog} resize={n => update({ radius: n })}
+      difficult={source.ground?.difficult} fog={preview?.fog} removed={pending?.candidate.removed} resize={n => update({ radius: n })}
       sample={n => choose('brush', { height: String(n), tab: 'height' })} />;
   const hint = tool === 'check'
     ? (actor || (trial?.from && !trial.to) ? msg('Укажите цель на карте.') : msg('Укажите начало и цель. Пробная фигура не расходует движение.'))
+    : tool === 'sample' ? msg('Выберите клетку, чтобы взять её высоту для кисти.')
     : tool === 'edge' ? hints[edge] + ' ' + (perimeter ? msg('Нажмите внутри зоны.')
       : points.length ? msg('Укажите конец линии.') : msg('Протяните линию по краю клеток.'))
     : tool === 'bounds' ? msg('Укажите два угла поля. Для коррекции перетащите клетку на краю рамки.')
@@ -332,7 +344,12 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
           {shape('rect')}{shape('fill')}
         </div>
         <div className="relief-height">
-          <label htmlFor="relief-height">{msg('Высота зоны')}</label>
+          <div className="relief-tools-header">
+            <label htmlFor="relief-height">{msg('Высота зоны')}</label>
+            <button type="button" data-testid="relief-sample" aria-pressed={tool === 'sample'}
+              onClick={() => choose(tool === 'sample' ? 'brush' : 'sample')}
+              title={msg('Взять высоту с карты · Alt и щелчок')}><Pipette />{msg('Взять с карты')}</button>
+          </div>
           <div className="relief-stepper">
             <button aria-label={msg('Понизить на 5 фт')} onClick={() => setHeight(String(Math.max(-100000, (Number(height) || 0) - 5)))}><Minus /></button>
             <div className="relief-number">
@@ -389,6 +406,7 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
           {actor && plan?.mine && <small>{msg`Доступно ${plan.remaining} фт`}
             {path && (path.cost <= plan.remaining ? msg` · останется ${plan.remaining - path.cost} фт`
               : msg` · не хватает ${path.cost - plan.remaining} фт`)}</small>}
+          {portion && plan && <small data-testid="relief-stop">{msg`В этот ход до ${coord(portion.at)} · ${portion.cost} фт · останется ${plan.remaining - portion.cost} фт`}</small>}
           {note && <small>{note}</small>}
           {plan?.reason === 'occupied' && <small>{msg('Конечная клетка занята.')}</small>}
         </div>}
@@ -425,11 +443,13 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
           <button className="primary" data-testid="relief-accept" onClick={() => record(pending.candidate.value)}>{pending.confirm}</button>
         </div>
       </> : <>
-        {outside && <p role="alert">{msg`Вне поля осталась фигура «${outside.name}». Верните клетки или переместите фигуру перед разметкой.`}</p>}
+        {blockedToken && <p role="alert">{spansExcluded(value, blockedToken, span(blockedToken))
+          ? msg`Вне поля осталась фигура «${blockedToken.name}». Верните клетки или переместите фигуру перед разметкой.`
+          : msg`Преграда пересекает фигуру «${blockedToken.name}». Сдвиньте преграду или переместите фигуру перед разметкой.`}</p>}
         {draft.notice && <p role="status">{draft.notice}</p>}
         <button className="primary wide" data-testid="relief-apply"
           title={msg('Сохранить всю разметку и вернуться за стол')}
-          disabled={disabled || !!outside || !past.length || !!points.length} onClick={apply}>{msg('Применить')}</button>
+          disabled={disabled || !!blockedToken || !past.length || !!points.length} onClick={apply}>{msg('Применить')}</button>
         <button className="relief-cancel" data-testid="relief-cancel" onClick={close}>{msg('Отмена')}</button>
         {points.length > 0 && <small>{msg('Завершите линию или нажмите Ctrl+Z.')}</small>}
       </>}

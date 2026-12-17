@@ -47,10 +47,8 @@ async function sparse() {
 async function drag(gm: Page, x: number, y: number, dx: number, dy: number) {
   const preview = gm.getByTestId('calibration-preview');
   const box = await preview.boundingBox();
-  const { width, height } = await preview.evaluate(el => {
-    const { width, height } = (el as SVGSVGElement).viewBox.baseVal;
-    return { width, height };
-  });
+  const [, , width, height] = (await preview.getAttribute('viewBox'))!.split(' ').map(Number);
+  assert(width && height);
   assert(box);
   const at = (px: number, py: number) => gm.mouse.move(box.x + box.width * px / width, box.y + box.height * py / height);
   await at(x, y);

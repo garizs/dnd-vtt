@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { planMove } from '@vtt/shared/table/movement.ts';
-import { colors, defaultGrid, type Cell } from '@vtt/shared/table/protocol.ts';
+import { colors, defaultGrid, maxHeroes, type Cell } from '@vtt/shared/table/protocol.ts';
 import { type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
 import { resizeTerrain } from '../src/terrain.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
@@ -124,6 +124,53 @@ it('blocks exclusions for every role, direct relocations, new figures and bulk p
     .toMatchObject({ reason: 'blocked' });
   ack(await gm.send({ ...mob, at: at(1, 1), count: 8 }));
   expect(gm.view.tokens.every(t => t.x > 0 && t.y > 0 && !(t.x === 3 && t.y === 4))).toBe(true);
+});
+
+it('refuses a new closed edge through any occupied square of a large figure', async () => {
+  const { gm } = await game();
+  ack(await gm.send({ type: 'add', name: 'Медведь', color: colors[1], speed: 30, at: at(5, 6),
+    hp: 10, ac: 14, hidden: false, note: '', figure: { side: 'enemy', size: 'large', facing: 0 } }));
+  const version = gm.view.terrainRevision;
+  for (const edge of ['5,6,E', '5,7,E', '5,6,S', '6,6,S']) {
+    expect(await gm.send(apply(gm, { ...blank, edges: { [edge]: 'cliff' } }))).toMatchObject({ reason: 'fit' });
+    expect(gm.view.terrainRevision).toBe(version);
+  }
+  ack(await gm.send(apply(gm, { ...blank, edges: { '5,6,E': 'stairs', '6,6,E': 'cliff' } })));
+});
+
+it('keeps personal sight and light masks private and bounded on a 200 × 200 board', async () => {
+  const { app, key, gm, tv, player, code } = await setup();
+  const payload = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#557766' } }).png().toBuffer();
+  const upload = await app.inject({ method: 'POST', url: '/api/table/maps', payload,
+    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/octet-stream' } });
+  const grid = { ...defaultGrid, cols: 200, rows: 200, cellPx: 2 };
+  ack(await gm.send({ type: 'calibrate', context: gm.view.locationId, revision: 0, asset: upload.json().id, grid }));
+  const ids: string[] = [], clients = [player];
+  for (let i = 0; i < maxHeroes; i++) {
+    if (i) clients.push(await connect(app));
+    const seat = ack(await clients[i]!.send({ type: 'join', name: 'Герой ' + i, code, color: colors[i]!, speed: 30 }));
+    ids.push(seat.id!);
+  }
+  const last = gm.view.tokens.find(t => t.id === ids.at(-1))!;
+  ack(await gm.send({ type: 'move', id: last.id, turn: null, from: at(last.x, last.y), at: at(185, 185), relocate: true }));
+  ack(await gm.send({ type: 'turn', id: ids[0]! }));
+  expect(gm.view.heroMasks).toBeUndefined();
+  ack(await gm.send({ type: 'lighting', context: gm.view.locationId, revision: gm.view.lightingRevision!,
+    lighting: { ambient: 'dark', sources: [], darkvision: Object.fromEntries(ids.map((id, i) => [id, 5 + i * 5])) } }));
+  for (const [i, client] of clients.entries()) {
+    const { sightMask, brightMask } = client.view;
+    expect(sightMask).toHaveLength(10_000);
+    expect(brightMask).toHaveLength(10_000);
+    expect(gm.view.heroMasks?.[ids[i]!]).toEqual({ sightMask, brightMask });
+    expect(sightMask).not.toBe(tv.view.sightMask);
+  }
+  for (const client of [...clients, tv]) expect(JSON.stringify(client.traffic)).not.toMatch(/"heroMasks"|"heroSight"/);
+  expect(JSON.stringify(gm.view.preview)).not.toMatch(/"heroMasks"|"heroSight"/);
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const masks = bytes(gm.view.heroMasks), frame = bytes(gm.traffic.at(-1));
+  console.info('200 × 200, героев', ids.length, 'маски, байт', masks, 'кадр мастера, байт', frame);
+  expect(masks).toBeLessThanOrEqual(maxHeroes * 20_100);
+  expect(frame).toBeLessThan(256 * 1024);
 });
 
 it('persists active movement, copies independent geometry, and restores routing after restart and ZIP import', async () => {

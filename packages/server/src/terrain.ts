@@ -1,6 +1,6 @@
 import { clipWall, compileWalls, visibleWalls } from '@vtt/shared/table/barriers.ts';
 import { fillFog, paintFog, revealedCells } from '@vtt/shared/table/fog.ts';
-import { hasRelief, reliefFits, spansExcluded, visibleRelief } from '@vtt/shared/table/relief.ts';
+import { hasRelief, reliefFits, spansRelief, visibleRelief } from '@vtt/shared/table/relief.ts';
 import { span } from '@vtt/shared/table/footprint.ts';
 import { defaultGrid, inBounds, type Cell, type Command, type Grid, type View } from '@vtt/shared/table/protocol.ts';
 import { drawWalls, onGrid, setMaterial, wallPaths, type Ground, type Terrain, type Wall } from '@vtt/shared/table/terrain.ts';
@@ -124,7 +124,7 @@ export function changeTerrain(campaign: Campaign, scene: Scene, maps: MapTiles, 
     case 'relief': {
       const { relief } = change;
       if (!reliefFits(relief, board)) return 'invalid';
-      if (scene.tokens.some(t => spansExcluded(relief, t, span(t)))) return 'fit';
+      if (scene.tokens.some(t => spansRelief(relief, t, span(t)))) return 'fit';
       terrain = { ...old, relief: hasRelief(relief) ? relief : undefined };
       break;
     }

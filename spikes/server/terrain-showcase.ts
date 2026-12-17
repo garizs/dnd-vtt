@@ -27,6 +27,7 @@ const point = (x: number, y: number): Cell => ({ x, y });
 const centre = ({ x, y }: Cell) => point(x + .5, y + .5);
 type Route = { path: Cell[]; cost: number };
 const summary: { name: string; path: string[]; cost: number }[] = [];
+const stops: { target: string; from: string; to: string; cost: number; left: number; confirmed: boolean }[] = [];
 const screenshots: string[] = [];
 const errors: string[] = [];
 
@@ -138,6 +139,12 @@ async function shortcuts() {
   await draw(centre(goal));
   assert.equal(await field('height').inputValue(), '10');
   await gm.keyboard.up('Alt');
+  for (const [at, height] of [[road, '0'], [goal, '10']] as const) {
+    await field('sample').click();
+    await draw(centre(at));
+    assert.equal(await field('height').inputValue(), height);
+    assert.equal(await field('brush').getAttribute('aria-pressed'), 'true');
+  }
   const ink = board.locator('.relief-ink.editing path').first();
   const keep = await ink.getAttribute('d');
   await gm.mouse.down({ button: 'right' });
@@ -154,7 +161,7 @@ async function editorCapture(viewport: { width: number; height: number }, label:
   await gm.setViewportSize(viewport);
   await mouse(centre(point(left, meadow[0][0])));
   await capture(gm, label);
-  for (const control of ['passage', 'apply', 'cancel']) {
+  for (const control of ['check', 'sample', 'ledge', 'passage', 'apply', 'cancel']) {
     assert(await field(control).evaluate(el => {
       const box = el.getBoundingClientRect();
       const doc = el.ownerDocument;
@@ -162,6 +169,7 @@ async function editorCapture(viewport: { width: number; height: number }, label:
         [box.top + 2, box.bottom - 2].every(y => el.contains(doc.elementFromPoint(box.x + box.width / 2, y)));
     }), label + ' / ' + control);
   }
+  await field('check').locator('span').waitFor();
 }
 async function mark() {
   await field('open').click();
@@ -190,6 +198,7 @@ async function mark() {
   console.log('Редактор:', resolve(output, 'gm-editor.png'));
   await editorCapture({ width: 1366, height: 768 }, 'gm-editor-1366');
   await editorCapture({ width: 1280, height: 720 }, 'gm-editor-1280');
+  await editorCapture({ width: 1024, height: 576 }, 'gm-editor-1024');
   await gm.setViewportSize(desktop);
 }
 async function apply() {
@@ -204,21 +213,47 @@ async function apply() {
   assert.equal(Object.keys(relief.heights).length, meadow.reduce((n, [a, b]) => n + b - a, 0));
   return relief;
 }
-async function probe(id: string, from: Cell, hero = false): Promise<Route> {
+async function probe(id: string, from: Cell, hero = false, destination = goal): Promise<Route> {
   await field(hero ? 'player' : 'check').click();
   if (!hero) await draw(centre(from));
-  await draw(centre(goal));
+  await draw(centre(destination));
   const el = field('result');
-  await el.filter({ hasText: coord(from) + ' → ' + coord(goal) }).waitFor();
+  await el.filter({ hasText: coord(from) + ' → ' + coord(destination) }).waitFor();
   const cost = Number(await el.getAttribute('data-cost'));
   const path: Cell[] = JSON.parse(await el.getAttribute('data-path') || '[]');
   assert.deepEqual(path[0], from);
-  assert.deepEqual(path.at(-1), goal);
+  assert.deepEqual(path.at(-1), destination);
   assert(cost > 0);
   await gm.mouse.move(2, 2);
   await capture(gm, id);
   summary.push({ name: id, path: path.map(coord), cost });
   return { path, cost };
+}
+async function stoppingPoint(route: Route, index: number, budget: number) {
+  const stop = route.path[index]!;
+  const label = coord(stop);
+  const at = 'translate(' + (stop.x + .5) * 100 + ',' + (stop.y + .5) * 100 + ')';
+  const read = async (page: Page) => {
+    const available = await page.getByTestId('route-available').getAttribute('d');
+    const beyond = await page.getByTestId('route-beyond').getAttribute('d');
+    assert.equal(await page.getByTestId('route-stop').getAttribute('transform'), at);
+    return { available, beyond };
+  };
+  await field('stop').filter({ hasText: 'до ' + label + ' · ' + budget + ' фт · останется 0 фт' }).waitFor();
+  const expected = await read(gm);
+  const entry = {
+    from: coord(route.path[0]!), target: coord(route.path.at(-1)!), to: label,
+    cost: budget, left: 0, confirmed: false,
+  };
+  stops.push(entry);
+  return {
+    entry,
+    async checkPlayer() {
+      assert.deepEqual(await read(sheet), expected);
+      await map.locator('label:has([data-testid="move-partial"])')
+        .filter({ hasText: 'Пройти первые ' + budget + ' фт · ' + label }).waitFor();
+    },
+  };
 }
 async function seat() {
   await gm.getByTestId('location-show').click();
@@ -251,6 +286,14 @@ async function seat() {
   await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
   await sheet.getByTestId('sheet-join').tap();
+  const waiting = sheet.getByTestId('lobby-waiting');
+  await waiting.or(sheet.getByTestId('sheet-connected')).waitFor();
+  if (await waiting.isVisible()) {
+    await gm.getByTestId('invite-open').click();
+    await gm.getByTestId('lobby-accept').click();
+    await gm.getByTestId('lobby-request').waitFor({ state: 'detached' });
+    await gm.keyboard.press('Escape');
+  }
   await sheet.getByTestId('sheet-connected').waitFor();
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   const id = owner.latest().self;
@@ -327,9 +370,11 @@ async function rehearse(detour: Route) {
   const before = actor();
   await field('open').click();
   assert.deepEqual(await probe('gm-player', road, true), detour);
+  const first = await stoppingPoint(detour, 6, 30);
   await field('close').click();
   await capture(sheet, 'player-road');
   await preview(detour, 'player-route');
+  await first.checkPlayer();
   await map.locator('.route-preview button.icon').last().tap();
   await landscape();
   await preview(detour, 'player-overview');
@@ -362,20 +407,65 @@ async function rehearse(detour: Route) {
   assert.equal(actor().movement?.spent, shortcut.cost);
   assert.equal(coord(actor()), coord(goal));
   await map.locator('.route-preview').waitFor({ state: 'detached' });
+  await field('open').click();
+  const back = await probe('gm-return', goal, true, road);
+  assert.deepEqual(back, { path: [...shortcut.path].reverse(), cost: shortcut.cost });
+  const last = await stoppingPoint(back, 2, 10);
+  await field('close').click();
   await map.getByTestId('hud-focus').tap();
   await tapDestination(road);
+  await last.checkPlayer();
+  // Block the last pass on the real meadow after the mobile preview.
+  // Keep a nonzero budget so an accidental debit would be observable.
+  const spentBefore = actor().movement!.spent;
+  await field('open').click();
+  await field('tab-edge').click();
+  await field('cliff').click();
+  await draw(point(.05, south), point(cols - .05, south));
+  await field('player').click();
+  await draw(centre(road));
+  await field('result').filter({ hasText: 'Нет пути' }).waitFor();
+  assert.equal(await field('result').getAttribute('data-path'), '[]');
+  await gm.mouse.move(2, 2);
+  await capture(gm, 'gm-closed');
+  const closed = await apply();
+  assert.equal(reliefStep(closed, stairs, point(road.x, south)), 'blocked');
+  await map.locator('.route-preview.refused').getByTestId('relief-note').filter({ hasText: 'Отвесная скала' }).waitFor();
+  assert.equal(await map.getByTestId('move-partial').count(), 0);
+  assert.equal(await map.getByTestId('move-confirm').count(), 0);
+  assert.equal(owner.sent.filter(c => c.type === 'move').length, 1);
+  assert.equal(actor().movement!.spent, shortcut.cost);
+  assert.equal(coord(actor()), coord(goal));
+  const lastPassClosed = { from: coord(actor()), to: coord(road), spentBefore, spentAfter: actor().movement!.spent };
+  await capture(sheet, 'player-closed');
+  await field('open').click();
+  await field('tab-edge').click();
+  await field('stairs').click();
+  await draw(point(road.x, south), point(road.x + 1, south));
+  assert.deepEqual(await probe('gm-reopened', goal, true, road), back);
+  await apply();
+  await last.checkPlayer();
   await map.getByTestId('move-partial').check();
   await map.getByTestId('move-partial-confirm').filter({ hasText: 'M9' }).waitFor();
   await capture(sheet, 'player-return');
   await map.getByTestId('move-partial-confirm').tap();
   await board.getByTitle('Мира · M9').waitFor();
+  await map.getByTitle('Мира · M9').waitFor();
   assert.equal(actor().movement?.spent, 30);
   assert.equal(coord(actor()), 'M9');
   const moves = owner.sent.filter(c => c.type === 'move');
   assert.equal(moves.length, 2);
   assert.equal(moves[1]!.preview?.cost, 10);
+  assert.deepEqual(moves[1]!.preview?.path, back.path.slice(0, 3));
+  assert.equal(coord(actor()), last.entry.to);
+  assert.equal(actor().movement!.speed - actor().movement!.spent, last.entry.left);
+  assert.equal(owner.latest().tokens.find(t => t.id === id)?.movement?.spent, 30);
+  last.entry.confirmed = true;
+  await map.locator('.route-preview').waitFor({ state: 'detached' });
+  await capture(sheet, 'player-stopped');
   summary.push({ name: 'player-return', path: moves[1]!.preview!.path.map(coord), cost: 10 });
   assert.deepEqual(errors, []);
+  return lastPassClosed;
 }
 
 try {
@@ -387,7 +477,7 @@ try {
   assert.equal(reliefStep(value, point(road.x, south), stairs), 'blocked');
   assert(detour.cost > 30);
   assert.equal(slope.cost, 5 * (goal.y - forest.y));
-  await rehearse(detour);
+  const lastPassClosed = await rehearse(detour);
   // Switching campaigns invalidates the old seat. Finish the player's
   // session first, then check the pre-join demo in the new campaign.
   await sheet.close();
@@ -399,12 +489,13 @@ try {
   assert.equal(master.latest().tokens.length, 0);
   await field('open').click();
   assert.deepEqual(await probe('restored', road), detour);
+  assert.deepEqual(await probe('restored-forest', forest), slope);
   await field('close').click();
   assert.deepEqual(errors, []);
   await writeFile(resolve(output, 'terrain-showcase.json'), JSON.stringify({
     name, sha256: createHash('sha256').update(bytes).digest('hex'), width, height, cols, rows, pitch,
     raised: Object.keys(value.heights).length, ledges: Object.values(value.edges).filter(k => k === 'ledge').length,
-    summary, screenshots, errors,
+    summary, stops, lastPassClosed, screenshots, errors,
   }, null, 2));
   console.log(summary);
 } catch (error) {
