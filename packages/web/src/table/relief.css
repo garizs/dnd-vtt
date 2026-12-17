@@ -1,3 +1,12 @@
+.relief-shortcut { display:flex; position:relative; }
+.relief-saved {
+  position:absolute; z-index:12; top:calc(100% + 6px); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:6px; pointer-events:none; white-space:nowrap;
+  background:#15372f; border:1px solid #619888; color:#c4ffe5; box-shadow:0 3px 12px #0008;
+  font-size:14px; padding:7px 11px; border-radius:7px;
+}
+.relief-saved svg { width:18px; height:18px; }
+
 /* The desk stays mounted while the owner edits a private layer. */
 .gm.gm-relief {
   --gold:#f6d170; --ink:#0c1a19; --rule:#566361; --paper:#faf0d7; --muted:#b6bfba;

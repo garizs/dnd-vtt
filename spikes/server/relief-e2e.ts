@@ -275,6 +275,7 @@ await rehearseTable(folder, async ({
   await field('editor').waitFor({ state: 'detached' });
   assert.deepEqual(frames(), pristine);
   assert.equal(changes().length, 0);
+  assert.equal(await field('saved').count(), 0);
 
   // PHB 2014 p. 192. All expectations here use the default 5 ft square
   // diagonal. Each extra detour is an explicit map constraint (docs/terrain.md).
@@ -335,6 +336,7 @@ await rehearseTable(folder, async ({
   if (!await sheet.locator('.route-preview').count()) await choose(sheet, D5);
   await preview(sheet, detour);
   const initialSpent = movement(mira).spent;
+  const button = await field('open').boundingBox();
   const quickStart = performance.now();
   await field('open').click();
   await field('ledge').click();
@@ -345,12 +347,16 @@ await rehearseTable(folder, async ({
   const quickMs = Math.round(performance.now() - quickStart);
   await capture(gm, 'gm-combat-ledges');
   const sealed = await apply();
+  await field('saved').filter({ hasText: 'Рельеф сохранён' }).waitFor();
+  assert.deepEqual(await field('open').boundingBox(), button);
+  await capture(gm, 'gm-saved');
   assert.equal(Object.keys(sealed.edges).length, rows);
   assert.deepEqual(sealed.heights, {});
   await sheet.locator('.route-preview.refused').waitFor();
   assert.equal(movement(mira).spent, initialSpent);
   assert.equal(master.latest().turn, mira);
   await field('open').click();
+  assert.equal(await field('saved').count(), 0);
   await height(10, point(3, 2), point(6, 6));
   await height(10, point(3, 2), point(6, 6));
   await field('erase').click();

@@ -134,24 +134,34 @@ function Templates({ view, value, locked, restore }: { view: View; value: Relief
 
 export function useReliefTool(view: View, send: Send, disabled: boolean) {
   const [draft, edit] = useState<Draft>();
+  const [saved, setSaved] = useState(false);
   const sidebar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (sidebar.current) sidebar.current.scrollTop = 0;
   }, [draft?.tab, draft?.tool === 'check']);
   const { terrainRevision: revision, mapRevision } = view;
   const blocked = revision == null || mapRevision == null || !!view.paused || !!view.pendingMove;
-  const close = () => edit(undefined);
+  const close = () => { edit(undefined); setSaved(false); };
   useEffect(close, [view.locationId, view.activeId, view.curtain, mapRevision, blocked]);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 3500);
+    return () => clearTimeout(timer);
+  }, [saved]);
   function open() {
     if (disabled || blocked) return;
+    setSaved(false);
     edit({ revision, value: view.terrain?.relief ?? empty, past: [], future: [], height: '10',
       tab: 'height', tool: 'brush', edge: 'ledge', radius: 0, points: [], perimeter: false, side: 1 });
   }
-  const controls = revision != null && <button type="button" className="terrain-open relief-open" data-testid="relief-open"
-    aria-pressed={!!draft} aria-label={msg('Рельеф')} disabled={disabled || blocked}
-    title={draft ? msg('Отменить изменения · Esc') : msg('Рельеф · Высоты, уступы и проходы')} onClick={draft ? close : open}>
-    <Mountain /><span>{msg('Рельеф')}</span>
-  </button>;
+  const controls = revision != null && <div className="relief-shortcut">
+    <button type="button" className="terrain-open relief-open" data-testid="relief-open"
+      aria-pressed={!!draft} aria-label={msg('Рельеф')} disabled={disabled || blocked}
+      title={draft ? msg('Отменить изменения · Esc') : msg('Рельеф · Высоты, уступы и проходы')} onClick={draft ? close : open}>
+      <Mountain /><span>{msg('Рельеф')}</span>
+    </button>
+    {saved && <small className="relief-saved" role="status" data-testid="relief-saved"><Check />{msg('Рельеф сохранён')}</small>}
+  </div>;
   if (!draft || blocked) return { controls, active: undefined };
   const { tool, tab, height, radius, edge, perimeter, points, pending, value, past, future, side, hero } = draft;
   const conflict = revision !== draft.revision;
@@ -228,7 +238,10 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
   }
   function apply() {
     if (blockedToken || locked || !past.length || points.length || revision == null || mapRevision == null) return;
-    send({ type: 'terrain', revision, mapRevision, change: { kind: 'relief', relief: value } }, close);
+    send({ type: 'terrain', revision, mapRevision, change: { kind: 'relief', relief: value } }, () => {
+      edit(undefined);
+      setSaved(true);
+    });
   }
   function plot(active: Tool, track: Cell[], stroke = false) {
     if (locked) return;
