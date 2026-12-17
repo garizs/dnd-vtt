@@ -122,7 +122,7 @@ await rehearseTable('bestiary-e2e', async ({
   await capture(gm, 'gm-search-1366');
   const original = await source(true);
   assert.match(original, /Маленький гуманоид \(гоблиноид\)/);
-  assert.match(original, /Класс Доспеха 15\b[\s\S]*Хиты 7 \(2d6\)/);
+  assert.match(original, /Класс Доспеха 15\b[\s\S]*Хиты 7 \(2к6\)/);
   assert.match(original, /Ловкий побег[\s\S]*«Отход» или «Засада»[\s\S]*Скимитар[\s\S]*Короткий лук/);
   await capture(gm, 'gm-srd-1366');
   await catalog('back').click();
