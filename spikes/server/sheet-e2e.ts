@@ -9,6 +9,7 @@ import { chromium, devices, type Page } from 'playwright';
 import { cols, rows, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
 import { hud } from './hud.ts';
+import { admitSheet } from './sheet-admission.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
 import { registerTable } from '@vtt/server/table.ts';
 
@@ -170,6 +171,7 @@ try {
   assert(!owner.sent.some(f => f.type === 'join'));
   await capture(wizard, 'profile-360');
   await wizard.getByTestId('sheet-join').tap();
+  await admitSheet(gm, wizard);
   await wizard.getByTestId('sheet-connected').waitFor();
   await wizard.getByTestId('sheet-session').waitFor({ state: 'hidden' });
   await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
@@ -187,6 +189,7 @@ try {
   await other.getByRole('button', { name: 'Цвет 2', exact: true }).tap();
   await other.getByTestId('sheet-code').fill(code);
   await other.getByTestId('sheet-join').tap();
+  await admitSheet(gm, other);
   await other.getByTestId('sheet-connected').waitFor();
   const allyId = observer.sent.find(f => f.type === 'join')?.profile?.characterId;
   assert(allyId && allyId !== profile.characterId);
@@ -586,26 +589,26 @@ try {
   await wizard.getByRole('button', { name: 'К списку' }).tap();
   assert.equal(await wizard.locator('button.card').filter({ hasText: mage.name }).count(), 2);
 
-  // The file predates a reaction and another spell. Only the new local identity is adopted.
+  // A new device recovers the original ID and every counter without the older file.
   const replacement = await phone(360, 800);
   const transfer = observe(replacement);
-  await replacement.goto(origin + '/sheet/?code=' + code);
-  await loadHero(replacement, saved, mage.name);
-  await openSession(replacement);
-  await replacement.getByTestId('sheet-recover').tap();
-  const pin = await replacement.getByTestId('sheet-pin').innerText();
-  assert.match(pin, /^\d{6}$/);
-  const imported = transfer.sent.find(c => c.type === 'recover')?.profile;
-  assert(imported && imported.characterId !== profile.characterId);
+  await gm.getByTestId('invite-open').click();
+  await gm.getByTestId('lobby-start').click();
+  const fresh = await tv.locator('.invitation strong').filter({ hasNotText: code }).innerText();
+  await gm.keyboard.press('Escape');
+  await replacement.goto(origin + '/sheet/?code=' + fresh);
+  await replacement.getByTestId('game-return').tap();
+  await replacement.getByTestId('sheet-nickname').fill(mage.name);
+  await replacement.getByTestId('return-confirm').tap();
   const prior = views(owner.received).at(-1)!;
-  if (!(await row.evaluate(el => el.classList.contains('chosen')))) await row.locator('.person').click();
-  await gm.getByTitle('Передать героя на другой телефон').click();
-  await gm.getByLabel('Код с нового телефона').fill(pin);
-  await gm.getByRole('button', { name: 'Передать героя', exact: true }).click();
+  await admitSheet(gm, replacement);
   await replacement.getByTestId('sheet-connected').waitFor();
   await hud(replacement, 'turn');
   await replacement.locator('.session-turn').getByText('Действие ✓').waitFor();
   const received = views(transfer.received).at(-1)!;
+  assert.deepEqual(received.sheet, prior.sheet);
+  const imported = received.sheet!;
+  assert.equal(imported.characterId, profile.characterId);
   assert.equal(received.self, prior.self);
   assert.equal(received.turn, prior.turn);
   assert.deepEqual(received.tokens.find(t => t.id === received.self), prior.tokens.find(t => t.id === prior.self));
@@ -624,8 +627,12 @@ try {
   for (const traffic of [owner, display, transfer]) {
     const wire = JSON.stringify(traffic.received);
     assert(!wire.includes(secret.id) && !wire.includes(secret.formula) && !wire.includes(hiddenSum.id));
-    assert.deepEqual(views(traffic.received).at(-1)?.rolls, traffic === display ? [physical] : [physical, initiative]);
+    // Creature-related public rolls belong only to the connection which
+    // witnessed them. Neither reload nor a new phone replays this history.
+    assert.deepEqual(views(traffic.received).at(-1)?.rolls, traffic === display ? [physical] : undefined);
   }
+  assert.deepEqual(views(owner.received).find(v => v.rolls?.[0]?.id === physical.id)?.rolls, [physical, initiative]);
+  assert(!views(transfer.received).some(v => v.rolls?.length));
   for (const traffic of [master, observer]) {
     assert.deepEqual(views(traffic.received).at(-1)?.rolls, [physical, initiative, hiddenSum, secret]);
   }
@@ -653,7 +660,7 @@ try {
   const owned = recovered.chars[imported.characterId];
   assert.equal(recovered.currentId, imported.characterId);
   assert.equal(owned.hp.current, 11);
-  assert.equal(owned.notes, mage.notes);
+  assert(!owned.notes, 'A different phone must not receive personal notes.');
   assert.equal(owned.slotsUsed.reduce((sum: number, n: number) => sum + n, 0), 4);
   assert(!Object.hasOwn(owned, 'turn'));
   await replacement.locator('.bottomnav').getByText('Бой', { exact: true }).tap();

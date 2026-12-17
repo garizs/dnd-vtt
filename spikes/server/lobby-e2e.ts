@@ -51,7 +51,8 @@ function unseated(frames: Response[], free: Token[] = []) {
     }
     assert(frame.type === 'ack' && Object.keys(frame).every(k => k === 'type' || k === 'waiting'));
     if (frame.waiting) {
-      assert(Object.keys(frame.waiting).every(k => ['choices', 'hero', 'recovery'].includes(k)));
+      assert(Object.keys(frame.waiting).every(k => ['choices', 'hero', 'recovery', 'verification'].includes(k)));
+      if (frame.waiting.verification) assert.match(frame.waiting.verification, /^\d{6}$/);
       assert.deepEqual(frame.waiting.choices, free.map(({ id, name, color }) => ({ id, name, color })));
       assert(!frame.waiting.hero || free.some(t => t.id === frame.waiting!.hero));
     }
@@ -254,7 +255,7 @@ try {
   assert(guest.received.slice(off).some(f => f.type === 'reject' && f.reason === 'code'));
   await session.getByTestId('sheet-code').fill(replacement);
   await session.getByTestId('sheet-join').tap();
-  await waiting(sheet).getByText(/передаст/).waitFor();
+  await waiting(sheet).getByTestId('return-verification').waitFor();
   await request(mage.name).getByTestId('lobby-accept').click();
   const confirm = request(mage.name).getByTestId('lobby-confirm');
   await confirm.waitFor();

@@ -1,5 +1,6 @@
 /** Run after building the table and /sheet/. No saved party or device data. */
 import { hud } from './hud.ts';
+import { admitSheet } from './sheet-admission.ts';
 import { strict as assert } from 'node:assert';
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -65,6 +66,7 @@ try {
   await phone.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await phone.getByRole('button', { name: 'Открыть стол' }).tap();
   await phone.getByTestId('sheet-join').tap();
+  await admitSheet(gm, phone);
   await phone.getByTestId('sheet-connected').waitFor();
   const profile = owner.sent.find(c => c.type === 'join')?.profile;
   const seat = owner.received.find(f => f.type === 'ack' && f.key);

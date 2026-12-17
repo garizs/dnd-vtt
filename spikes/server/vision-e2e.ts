@@ -10,11 +10,12 @@ import { resolve } from 'node:path';
 import { chromium, devices, type Locator, type Page } from 'playwright';
 import sharp from 'sharp';
 import { createApp } from '@vtt/server';
+import { admitProbe } from './sheet-admission.ts';
 import { paintFog } from '@vtt/shared/table/fog.ts';
 import { colors, defaultGrid, exampleSpeed, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { DATA, ensureDir } from './paths.ts';
 
-const root = resolve(import.meta.dirname, '../../packages/web/dist');
+const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
 const output = ensureDir(resolve(process.env.VTT_VISION_DIR ?? resolve(DATA, 'vision-e2e')));
 const profiles = ['none', 'protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'] as const;
 const names = ['Мира', 'Марк', 'Миша', 'Мила', 'Марта', 'Майя', 'Мартин', 'Мерлин'];
@@ -61,6 +62,7 @@ async function joinSheet(page: Page, origin: string, code: string) {
   await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await page.getByRole('button', { name: 'Открыть стол' }).tap();
   await page.getByTestId('sheet-join').tap();
+  await admitProbe(host, page);
   await page.getByTestId('sheet-connected').waitFor();
 }
 

@@ -18,11 +18,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, type Browser, type CDPSession, type Locator, type Page } from 'playwright';
 import sharp from 'sharp';
 import { createApp } from '@vtt/server';
+import { admitProbe } from './sheet-admission.ts';
 import type { Response } from '@vtt/shared/table/protocol.ts';
 import { frameStats, round } from '../src/stats.ts';
 import { DATA, ensureDir } from './paths.ts';
 
-const root = resolve(import.meta.dirname, '../../packages/web/dist');
+const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
 const started = new Date().toISOString();
 const output = resolve(ensureDir(resolve(DATA, 'frames-e2e')), started.replaceAll(':', '-') + '.json');
 const config = {
@@ -57,7 +58,7 @@ async function map(gm: Page) {
   await gm.getByTestId('camera-pan').click();
 }
 
-async function join(sheet: Page) {
+async function join(sheet: Page, host: Host) {
   const hero = { v: 1, id: 'frames', name: 'Мира', created: true, raceId: 'human',
     classes: [{ classId: 'fighter', level: 1 }], hp: { current: 9 } };
   const picker = sheet.waitForEvent('filechooser');
@@ -67,6 +68,7 @@ async function join(sheet: Page) {
   await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
   await sheet.getByTestId('sheet-join').tap();
+  await admitProbe(host, sheet);
   await sheet.getByTestId('sheet-connected').waitFor();
 }
 
@@ -249,7 +251,7 @@ async function profile(browser: Browser, host: Host, role: Role) {
   try {
     if (mobile) check(code, 'Нет приглашения');
     await page.goto(mobile ? host.origin + '/sheet/?code=' + code : host.launch());
-    if (mobile) await join(page);
+    if (mobile) await join(page, host);
     else await map(page);
     const result = await measure(page, role);
     console.log(role, round(result.moving.stats.avgFps, 3), 'FPS, прокруток в секунду при записи и без неё',

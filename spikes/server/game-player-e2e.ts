@@ -84,6 +84,7 @@ try {
   await local.getByRole('button', { name: 'Начать играть' }).tap();
   await local.getByTestId('sheet-open-session').tap();
   await local.getByTestId('sheet-code').fill(view!.invite!.slice(-4));
+  await local.getByTestId('sheet-nickname').fill('Играю здесь');
   await local.getByTestId('sheet-join').tap();
   await accept(local);
   const id = view!.lobby!.sheetHeroes[0]!;
@@ -126,6 +127,45 @@ try {
   await capture(local, '03-new-result');
   await local.getByRole('button', { name: 'Выйти из-за стола' }).tap();
   await local.getByTestId('game-import').waitFor();
+
+  // A table-created sheet has no personal transfer ID. Its saved build
+  // must still survive a handoff, including equipment and rewards.
+  await send({ type: 'startSession' });
+  const secondPhone = await phone();
+  await secondPhone.goto(origin + '/sheet/?code=' + view!.invite!.slice(-4));
+  await secondPhone.getByTestId('game-return').tap();
+  await secondPhone.getByTestId('sheet-nickname').fill('Играю здесь');
+  await secondPhone.getByTestId('return-confirm').tap();
+  await secondPhone.getByTestId('return-verification').waitFor();
+  await until(() => view.lobby?.requests.length);
+  const ticket = view!.lobby!.requests[0]!;
+  assert.equal(ticket.candidates?.[0]?.id, id);
+  await send({ type: 'decide', request: ticket.request, accept: true, hero: id });
+  await secondPhone.getByTestId('sheet-connected').waitFor();
+  const recovered = await secondPhone.evaluate<typeof created.character>(selected);
+  assert.equal(recovered.id, created.character.id);
+  assert.equal(recovered.money.gp, 35);
+  assert.equal(recovered.xp, 150);
+  assert.deepEqual(recovered.inventory, created.character.inventory);
+  await send({ type: 'revoke', id });
+  await secondPhone.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+  const guest = await phone();
+  await guest.goto(origin + '/sheet/?code=' + view!.invite!.slice(-4));
+  await guest.getByTestId('game-borrow').tap();
+  await guest.getByTestId('sheet-nickname').fill('Другой игрок');
+  await guest.getByTestId('return-confirm').tap();
+  await guest.getByTestId('return-verification').waitFor();
+  await until(() => view.lobby?.requests.length);
+  const loan = view!.lobby!.requests[0]!;
+  assert(loan.borrow && loan.candidates?.[0]?.id === id);
+  await send({ type: 'decide', request: loan.request, accept: true, hero: id });
+  await guest.getByTestId('sheet-connected').waitFor();
+  assert.equal(await guest.evaluate(selected + '.id'), created.character.id);
+  assert.equal(view!.lobby?.nicknames?.[id], 'Другой игрок');
+  await send({ type: 'finishSession' });
+  await guest.getByTestId('game-result').waitFor();
+  await guest.close();
+  await secondPhone.close();
 
   // Reuse the validated, synthetic character returned by the table. Only the
   // transfer ID and timestamp vary between these two personal exports.

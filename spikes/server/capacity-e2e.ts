@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { chromium, devices, type Browser, type Locator, type Page } from 'playwright';
 import sharp from 'sharp';
 import { createApp } from '@vtt/server';
+import { admitProbe } from './sheet-admission.ts';
 import {
   colors, coord, defaultGrid, exampleSpeed, maxAxis, maxGroup, maxHeroes,
   type Cell, type Command, type Response, type Token, type View,
@@ -32,7 +33,7 @@ const config = {
   mobile: { width: 393, height: 852 }, desktop: { width: 1920, height: 1080 }, deviceScaleFactor: 1,
 };
 const { cols, rows, cellPx } = config.grid;
-const root = resolve(import.meta.dirname, '../../packages/web/dist');
+const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
 const output = ensureDir(resolve(DATA, 'capacity-e2e'));
 const started = new Date().toISOString();
 const name = mode.slice(2) + '-' + started.replaceAll(':', '-');
@@ -117,7 +118,8 @@ async function prepare({ app, gm, origin }: Host, join: (code: string) => Promis
   }
 }
 
-async function joinPlayer(page: Page, origin: string, code: string, n: number) {
+async function joinPlayer(page: Page, host: Host, code: string, n: number) {
+  const { origin } = host;
   // Same synthetic legacy sheet as party-fixture.ts, distinct IDs for each seat.
   const hero = {
     v: 1, id: 'wizard-' + n, name: 'Игрок ' + n, created: true, raceId: 'human',
@@ -132,6 +134,7 @@ async function joinPlayer(page: Page, origin: string, code: string, n: number) {
   await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await page.getByRole('button', { name: 'Открыть стол' }).tap();
   await page.getByTestId('sheet-join').tap();
+  await admitProbe(host, page);
   await page.getByTestId('sheet-connected').waitFor();
   await page.getByTestId('table-map').getByRole('button', { name: 'Вся карта' }).tap();
 }
@@ -247,7 +250,7 @@ async function run(browser: Browser, host: Host) {
     return page;
   }
   const scene = await prepare(host, async code => {
-    for (let i = 1; i <= config.players; i++) await joinPlayer(await open('sheet-' + i, true), origin, code, i);
+    for (let i = 1; i <= config.players; i++) await joinPlayer(await open('sheet-' + i, true), host, code, i);
   });
   if (config.gm) await (await open('gm')).goto(host.launch());
   for (let i = 1; i <= config.displays; i++) await (await open('tv-' + i)).goto(origin + '/display#' + scene.display);
