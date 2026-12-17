@@ -127,6 +127,16 @@
     scroll-padding-bottom: calc(var(--pad-bottom) + 102px);
   }
   :host([data-hud]) .phone .initiative-person .avatar, :host([data-hud]) .phone .initiative-pair button svg { display: none; }
+  /* Keep the hero's shape legible beside short names, even when there is
+     no space for portraits or two players share the same name and colour. */
+  :host([data-hud]) .phone .initiative-person { gap: 4px; }
+  :host([data-hud]) .phone .initiative-person .avatar:has(.hero-symbol) {
+    display: grid; width: 22px; font-size: 0; box-shadow: none;
+  }
+  :host([data-hud]) .phone .initiative-person .avatar img { display: none; }
+  :host([data-hud]) .phone .initiative-person .avatar .hero-symbol {
+    inset: 0; width: 100%; height: 100%; padding: 2px;
+  }
   :host([data-hud]) .phone .initiative-pair button, :host([data-hud]) .phone .initiative-phone header { font-size: 12px; }
   :host([data-hud]) .phone > footer { display: grid; grid-template-columns: 48px 48px; }
   :host([data-hud]) .phone .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
