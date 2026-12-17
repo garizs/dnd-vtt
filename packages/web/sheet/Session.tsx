@@ -195,8 +195,8 @@ function Join({ c, sheet, game, replacing }: {
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
     {(derived.problem || importError || error) && <p ref={notice} role="alert">{derived.problem || importError ||
-      (game && error === ru.stale
-        ? msg('Этот файл уже использован. Закройте окно и выберите «Продолжить по нику».')
+      (!installedSheet && error === ru.stale
+        ? msg('Эта копия героя устарела. Откройте новый QR-код стола и выберите «Продолжить по нику».')
         : error)}</p>}
     <button className="primary" data-testid="sheet-join" disabled={!canJoin}
       onClick={() => join()}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение')

@@ -40,7 +40,7 @@ async function shot(page, name) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(out, name + '.png'), animations: 'disabled', maskColor: '#867e87',
     mask: [page.locator('.invitation img'), page.locator('.invitation strong'), page.locator('.game-header strong'),
-      id(page, 'return-code'), id(page, 'sheet-code')] });
+      id(page, 'return-code'), id(page, 'sheet-code'), page.locator('input[name="code"]')] });
 }
 
 async function download(button) {
@@ -54,7 +54,7 @@ async function open(role) {
   const context = await browser.newContext({
     ...(role === 'gm' ? { viewport: { width: 1366, height: 768 } }
       : { ...devices['Pixel 7'], viewport: { width: 390, height: 820 } }),
-    deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: true,
+    deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: true, locale: 'ru-RU',
   });
   context.setDefaultTimeout(6000);
   const origin = table.origin;
@@ -177,6 +177,25 @@ async function run({ warm, cold }) {
   await id(phone, 'sheet-connected').waitFor();
   const quick = await open('player');
   await quick.page.goto(table.origin + '/play');
+  const enter = quick.page.getByRole('button', { name: 'Войти в игру' });
+  await quick.page.getByLabel('Имя').fill('Ива');
+  await enter.tap();
+  await quick.page.getByRole('alert').filter({ hasText: 'четыре цифры' }).waitFor();
+  await quick.page.getByLabel('Код комнаты').fill(new URL(first).searchParams.get('code'));
+  const speed = quick.page.getByLabel('Скорость');
+  for (const bad of ['', '-1', '0.5', '1000']) {
+    await speed.fill(bad);
+    await enter.tap();
+    await quick.page.getByRole('alert').filter({ hasText: 'Укажите скорость' }).waitFor();
+    assert(await speed.evaluate(node => node === document.activeElement));
+  }
+  await speed.fill('');
+  await enter.tap();
+  await shot(quick.page, '01a-speed');
+  await speed.fill('30');
+  assert.equal(await quick.page.getByRole('alert').count(), 0);
+  assert.equal(quick.sent.length, 0);
+  events.push('Форма быстрого входа показывает русские ошибки кода и скорости, без отправки неполной заявки');
   await quick.page.getByRole('button', { name: 'Вернуть героя' }).tap();
   const pin = await quick.page.locator('.recovery-code output').innerText();
   await gm.keyboard.press('Escape');

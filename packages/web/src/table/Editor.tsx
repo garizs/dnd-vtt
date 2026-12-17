@@ -70,6 +70,8 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
   const checked = traits && creature.safeParse(traits);
   const invalid = checked?.success === false;
   const [error, setError] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const hint = useId();
   const [loading, setLoading] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -131,6 +133,14 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (invalid) return;
+    if (mode === 'play') {
+      const field = event.currentTarget.querySelector<HTMLInputElement>('input:invalid');
+      if (field) {
+        setProblem(field.name);
+        field.focus();
+        return;
+      }
+    }
     const data = new FormData(event.currentTarget);
     const look = {
       name: name.trim(), color, speed: lockSpeed ? token!.movement!.speed : Number(data.get('speed')),
@@ -150,8 +160,11 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     else if (heroAt) send({ type: 'addHero', ...look, at: heroAt }, done);
     else send({ type: 'join', ...look, code: String(data.get('code')) }, done);
   }
-  return <form className="editor" onSubmit={submit}>
-    {code !== undefined && <label>{ru.code}<input defaultValue={code} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required name="code" placeholder="0000" /></label>}
+  return <form className="editor" onSubmit={submit} noValidate={mode === 'play'}>
+    {code !== undefined && <label>{ru.code}<input defaultValue={code} inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+      required name="code" placeholder="0000" onInput={() => setProblem(undefined)}
+      aria-invalid={problem === 'code'} aria-describedby={problem === 'code' ? hint : undefined} /></label>}
+    {problem === 'code' && <small id={hint} role="alert">{msg('Введите четыре цифры кода с экрана стола.')}</small>}
     {mode === 'gm' && <Library kind={mob ? 'mob' : 'portrait'} editing={!!token && !at}
       disabled={disabled || loading} choose={apply} origin={origin} updated={setOrigin}
       drafts={!invalid && (canSaveMob || img || current) ? drafts : undefined} />}
@@ -191,9 +204,12 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     <label className="editor-name">{ru.name}<input required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
     <div className={mode === 'gm' ? 'pair' : ''}>
       <label>{ru.speed}<input name="speed" inputMode="numeric" type="number" min="0" max="999" required
-        readOnly={lockSpeed} placeholder={String(exampleSpeed)} {...(mode === 'gm'
+        readOnly={lockSpeed} placeholder={mode === 'play' ? msg`Например, ${exampleSpeed}` : String(exampleSpeed)}
+        aria-invalid={problem === 'speed'} aria-describedby={problem === 'speed' ? hint : undefined}
+        onInput={() => setProblem(undefined)} {...(mode === 'gm'
           ? { value: speed, onChange: event => setSpeed(event.target.value) }
           : { defaultValue: token?.movement?.speed ?? '' })} /></label>
+      {problem === 'speed' && <small id={hint} role="alert">{msg('Укажите скорость героя в футах за ход. Введите целое число от 0 до 999.')}</small>}
       {at && <label>{ru.count}<input type="number" min="1" max={maxGroup} required value={count}
         onChange={e => setCount(e.target.value)} /></label>}
       {mode === 'gm' && !at && <ReachField value={reach} change={setReach} />}
