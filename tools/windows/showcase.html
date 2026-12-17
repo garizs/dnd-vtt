@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
 <title>Бой у перевала · Стол D&D</title>
 <style>
 *{box-sizing:border-box}
@@ -119,6 +119,11 @@ dialog button{font-size:14px;padding:9px 14px;border-radius:8px;border:1px solid
  #light .dialogbar{padding-left:10px}
 }
 @media(prefers-reduced-motion:no-preference){.step{animation:come .24s ease-out}@keyframes come{from{opacity:.35}to{opacity:1}}}
+#watch{margin:14px 0 0;padding:9px 14px;min-height:40px;font-weight:600;border:1px solid #8addc56b;border-radius:8px;color:var(--green)}
+#watch:hover{background:#234440}
+#movie{width:min(95vw,1440px);padding:0;overflow:hidden}
+#movie .dialogbar{padding:10px 16px}
+#movie video{width:100%;max-height:calc(94dvh - 78px);display:block;background:#061013}
 </style>
 <main>
 <header>
@@ -131,6 +136,7 @@ dialog button{font-size:14px;padding:9px 14px;border-radius:8px;border:1px solid
 <p id="topic" class="eyebrow"></p>
 <h1 id="title"></h1>
 <p id="story"></p><p id="hint"></p>
+<button id="watch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg> Смотреть бой на ТВ</button>
 <div id="door" class="door" role="group" aria-label="Состояние двери" hidden></div>
 <div class="controls">
 <button id="prev" aria-label="Назад" title="Назад (←)"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
@@ -150,16 +156,18 @@ dialog button{font-size:14px;padding:9px 14px;border-radius:8px;border:1px solid
 <div class="foot"><span>Снимки локальной партии и проверок в браузере · D&amp;D 5e, правила 2014 года</span><span>← → &nbsp; главы &nbsp; · &nbsp; ↑ ↓ &nbsp; ракурсы &nbsp; · &nbsp; Esc &nbsp; закрыть</span></div>
 </div>
 </main>
+<dialog id="movie" aria-label="Броски на ТВ"><div class="dialogbar"><span>Броски и урон · запись общего экрана</span><button id="stop">Закрыть</button></div>
+<video controls playsinline preload="none" id="rolls" aria-label="Запись игрового экрана с бросками и изменением хитов"></video></dialog>
 <dialog id="help" aria-label="Как начать"><div class="dialogbar"><h2>Первая встреча</h2><button onclick="this.closest('dialog').close()">Закрыть</button></div>
-<p><b>Мастер.</b> Распакуйте ZIP на Windows x64 и дважды щёлкните DndVtt-win-x64.exe. Оставьте окно сервера открытым. Если вкладка закрылась, в окне сервера введите M и нажмите Enter.</p>
+<p><b>Мастер.</b> Распакуйте ZIP на Windows x64 и дважды щёлкните DndVtt-win-x64.exe. Оставьте окно сервера открытым. Если вкладка закрылась, в окне сервера введите M и нажмите Enter. Для сохранения и остановки сервера нажмите Ctrl+C.</p>
 <p><b>Стол.</b> На ПК и телефонах выберите одну доверенную сеть. Откройте «Локации», добавьте карту, проверьте масштаб и выберите «Показать игрокам». В окне «Пригласить» начните сессию.</p>
 <p><b>Игроки.</b> Заранее подготовьте игровой файл в обновлённом личном листе или создайте героя на месте. Сканируйте QR с телевизора обычной камерой. Подтвердите персонажа и дождитесь допуска.</p>
-<p><b>После игры.</b> Мастер завершает сессию. Игроки скачивают итоги и возвращают их в свои личные листы. Для повторной выдачи обратитесь к мастеру.</p>
+<p><b>После игры.</b> Мастер завершает сессию. Игроки могут продолжить по нику или скачать итоги и вернуть их в личные листы. Для повторной выдачи обратитесь к мастеру.</p>
 <p>Здесь можно сравнивать снимки реальной сборки и стенда. Все герои, коды и карты тестовые. Физические устройства группы предстоит проверить отдельно.</p>
 </dialog>
 <dialog id="light" aria-label="Просмотр снимка"><div class="dialogbar"><span id="largeCaption"></span><button id="native">Увеличить</button><button id="close">Закрыть</button></div><div id="big"><img alt="" id="original"></div></dialog>
 <script>
-const {screens,images}=/* assembled */;
+const {screens,images,recording}=/* assembled */;
 const el=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
 const buttons=(id,labels,select)=>{
  const wrap=el(id);
@@ -183,8 +191,9 @@ function go(n,first=0,position=0){
  index=(n+screens.length)%screens.length;
  const [name,topic,title,story,hint,views]=screens[index];
  Object.entries({topic,title,story,hint,num:pad(index+1),label:index===screens.length-1?'В начало':'Дальше'}).forEach(([key,value])=>el(key).textContent=value);
+ el('watch').hidden=![0,8,9].includes(index);
  el('prev').disabled=index===0;
- el('door').hidden=index!==6;gate=index===6&&position>=0&&position<3?position:0;
+ el('door').hidden=index!==6;gate=index===6&&position>=0&&position<4?position:0;
  buttons('tabs',views.slice(0,index===6?4:views.length).map(v=>v.label),show);
  const rail=el('timeline'), active=rail.children[index];
  Array.from(rail.children).forEach(b=>b.removeAttribute('aria-current'));active.setAttribute('aria-current','step');
@@ -208,17 +217,24 @@ Array.from(el('timeline').children).forEach((b,i)=>{
  const img=document.createElement('img');img.src=images[screens[i][5][0].path];img.alt='';
  const id=document.createElement('i');id.textContent=pad(i+1);b.prepend(img,id);
 });
-buttons('door',['Закрыта','Открыта','Снова закрыта'],i=>{gate=i;show(choice)});
+buttons('door',['Закрыта','Видит Мира','Видят оба','Снова закрыта'],i=>{gate=i;show(choice)});
 el('total').textContent=pad(screens.length);
 el('start').onclick=e=>{e.preventDefault();go(0)};
 el('prev').onclick=()=>go(index-1);el('next').onclick=()=>go(index+1);
 el('screen').onclick=el('expand').onclick=enlarge;
 el('big').onclick=el('native').onclick=()=>zoom(!el('big').classList.contains('native'));
 el('close').onclick=()=>el('light').close();
+el('watch').onclick=()=>{
+ const video=el('rolls');
+ if(!video.src)video.src=recording;
+ el('movie').showModal();video.play().catch(()=>{});
+};
+el('stop').onclick=()=>el('movie').close();
+el('movie').onclose=()=>el('rolls').pause();
 el('how').onclick=()=>el('help').showModal();
 el('help').onclick=e=>{if(e.target===el('help') && e.clientX<el('help').getBoundingClientRect().left)el('help').close()};
 document.addEventListener('keydown',e=>{
- if(el('help').open||e.ctrlKey||e.altKey||e.metaKey||!e.key.startsWith('Arrow'))return;
+ if(el('movie').open||el('help').open||e.ctrlKey||e.altKey||e.metaKey||!e.key.startsWith('Arrow'))return;
  if(el('light').open&&el('big').classList.contains('native'))return;
  e.preventDefault();
  const k=el('tabs').children.length;
