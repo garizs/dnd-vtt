@@ -47,7 +47,8 @@ export function applyHealth(token: Token, binding: Binding | undefined, change: 
 export function battle(campaign: Campaign, scene: Scene, actor: Token,
   cmd: Attack | Cast, source: CombatSource): Resolved {
   const intent = cmd.type === 'cast' ? cmd.resolve! : cmd.aim!;
-  const label = cmd.type === 'cast' ? cmd.label : 'Атака оружием';
+  const label = cmd.type === 'cast' ? cmd.label
+    : source.kind === 'attack' && source.attack.id === 'unarmed' ? 'Безоружный удар' : 'Атака оружием';
   const base = { id: randomUUID(), actor: actor.id, label, private: intent.private };
   const ruling = (pending: string): CombatEvent => ({ ...base, pending, results: [] });
   const seat = { role: 'play', id: actor.id } as const;

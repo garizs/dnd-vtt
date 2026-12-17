@@ -85,6 +85,14 @@ button.player-now {
   cursor: pointer;
 }
 .player-signals summary { color: var(--accent-text, var(--gold)); font-weight: 600; }
+.legend-keys { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0 14px; font-size: 14px; }
+.legend-keys > span { display: inline-flex; align-items: center; gap: 5px; }
+.legend-keys > span svg { width: 18px; height: 18px; }
+/* The sheet's map lives in a shadow root, outside this panel. */
+.legend-keys i { width: 15px; height: 15px; flex: none; background: #f5eedc; }
+.legend-keys [data-side=party] i { background: #6be7ed; clip-path: polygon(0 0, 100% 0, 96% 66%, 50% 100%, 4% 66%); }
+.legend-keys [data-side=enemy] i { background: #ff8265; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.legend-keys [data-side=neutral] i { border-radius: 50%; }
 .player-signals summary::-webkit-details-marker { display: none; }
 .player-signals summary span { margin-left: auto; font-size: 13px; }
 .player-signals summary svg { width: 18px; height: 18px; }

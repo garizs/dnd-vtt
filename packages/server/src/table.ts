@@ -111,7 +111,9 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
           fearSource: t.fearSource && visible.has(t.fearSource) ? t.fearSource : undefined }
       : {}),
     defeated: t.defeated,
-    id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color, figure: t.figure,
+    id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color,
+    figure: t.figure?.emblem && (t.reveal?.name === false || t.reveal?.portrait === false)
+      ? { ...t.figure, emblem: undefined } : t.figure,
     name: t.reveal?.name === false ? '???' : t.name,
     portrait: t.reveal?.portrait === false ? null : t.portrait,
     enemy: enemyFor(t),
@@ -212,7 +214,9 @@ export function registerTable(app: FastifyInstance, file: string,
     next.tokens.push({
       id, kind: 'hero', ...(profile ? bindSheet(draft, id, profile) : { movement: { speed: cmd.speed, spent: 0 } }),
       ...at, name: cmd.name, color: cmd.color,
-      ...(profile?.size === 'small' && { figure: { size: 'small', side: 'party', facing: 0 } }),
+      ...((profile?.size === 'small' || cmd.emblem) && {
+        figure: { size: profile?.size ?? 'medium', side: 'party', facing: 0, emblem: cmd.emblem },
+      }),
       portrait: image(cmd.portrait),
     });
   }
@@ -903,7 +907,7 @@ export function registerTable(app: FastifyInstance, file: string,
         if (cmd.start && (hidden || next.turn)) return reject('access');
         if (next.tokens.length + count > maxAxis ** 2) return reject('full');
         const figure = cmd.creature ? {
-          side: cmd.figure?.side ?? 'enemy' as const, facing: cmd.figure?.facing ?? 0, size: cmd.creature.size,
+          emblem: cmd.figure?.emblem, side: cmd.figure?.side ?? 'enemy' as const, facing: cmd.figure?.facing ?? 0, size: cmd.creature.size,
           space: cmd.creature.size === 'gargantuan' ? cmd.figure?.space : undefined,
         } : cmd.figure;
         const seed: Token = {
@@ -1043,7 +1047,8 @@ export function registerTable(app: FastifyInstance, file: string,
                 if (typeof result === 'string') return reject(result);
                 outcome = result;
               } else if (cmd.request.kind === 'attack') {
-                outcome = { id: randomUUID(), actor: token.id, private: true, label: 'Атака оружием',
+                outcome = { id: randomUUID(), actor: token.id, private: true,
+                  label: cmd.request.attackId === 'unarmed' ? 'Безоружный удар' : 'Атака оружием',
                   pending: 'Сверьте бросок атаки с классом доспеха цели и примените урон вручную.', results: [] };
               }
               binding.operation = cmd.operation;

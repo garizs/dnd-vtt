@@ -27,6 +27,7 @@
 }
 .figure-controls input { text-align: center; }
 .figure-controls input[aria-invalid=true] { border-color: #ff957a; }
+.figure-emblem { grid-column: 1 / -1; }
 .figure-angle { display: grid; grid-template-columns: 33px minmax(0,1fr) 33px; align-items: end; gap: 4px; }
 .figure-angle label { text-align: center; white-space: nowrap; }
 .figure-width { align-self: center; text-align: center; font-size: 16px; }

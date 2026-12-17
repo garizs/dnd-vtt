@@ -4,6 +4,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swo
 import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { advanceInitiative, sortInitiative } from '@vtt/shared/table/initiative.ts';
 import { Avatar } from './Board.tsx';
+import { classNameOf } from './HeroSymbol.tsx';
 import { DisplayPortrait } from './DisplayLobby.tsx';
 import { EnemyStrip } from './EnemyCard.tsx';
 import { Modal } from './Modal.tsx';
@@ -47,7 +48,7 @@ function Person({ token, images, view, label, role, display }: PublicProps & {
   return <div className={'initiative-person initiative-' + role} data-initiative-role={role}
     aria-current={role === 'current' ? 'step' : undefined}>
     {display ? <DisplayPortrait {...{ token, view, images }} /> : <Avatar {...{ token, view, images }} />}
-    <div><small>{label}</small><strong title={token.name} data-long={token.name.length > 12}>{token.name}</strong></div>
+    <div><small>{label}{display && classNameOf(token) && <span className="initiative-class">{' · ' + classNameOf(token)}</span>}</small><strong title={[token.name, classNameOf(token)].filter(Boolean).join(' · ')} data-long={token.name.length > 12}>{token.name}</strong></div>
   </div>;
 }
 

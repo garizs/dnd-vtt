@@ -1,7 +1,8 @@
 import { msg } from './i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, ChevronDown, Hourglass, Swords, Wifi, WifiOff } from 'lucide-react';
+import { Bell, ChevronDown, Hourglass, Shapes, Swords, Wifi, WifiOff } from 'lucide-react';
 import type { View } from '@vtt/shared/table/protocol.ts';
+import { emblems } from './HeroSymbol.tsx';
 import { participants } from './Initiative.tsx';
 import './player-signals.css';
 
@@ -164,6 +165,26 @@ export function PlayerSignals({ view, status, children }: { view?: View; status:
         </button>
       : <div className="player-next" role="status" data-testid="player-next"><Hourglass />{msg('Ты следующий')}</div>)}
   </Settings.Provider>;
+}
+
+export function FigureLegend({ view }: { view: View }) {
+  const visible = new Set(view.tokens.flatMap(t => !t.hidden && t.figure?.emblem ? [t.figure.emblem] : []));
+  return <details className="player-signals" data-testid="figure-legend">
+    <summary><Shapes />{msg('Значки на карте')}<span /><ChevronDown /></summary>
+    <small>{msg('Знак слева внизу обозначает сторону. Белая стрелка показывает, куда смотрит фигура.')}</small>
+    <div className="legend-keys">
+      <span className="piece-key" data-side="party"><i aria-hidden="true" />{msg('Союзник')}</span>
+      <span className="piece-key" data-side="enemy"><i aria-hidden="true" />{msg('Противник')}</span>
+      <span className="piece-key" data-side="neutral"><i aria-hidden="true" />{msg('Нейтральный')}</span>
+    </div>
+    {!!visible.size && <>
+      <small>{msg('Класс показан справа сверху на карте и рядом с портретом в очереди.')}</small>
+      <div className="legend-keys">{[...visible].map(id => {
+        const [Icon, name] = emblems[id];
+        return <span key={id}><Icon aria-hidden="true" />{name}</span>;
+      })}</div>
+    </>}
+  </details>;
 }
 
 export function SignalSettings() {

@@ -3,7 +3,7 @@ import { actionChange, type Actions } from './actions.ts';
 import type { MovementState } from './movement-speed.ts';
 import { mode, rollCommand, type Roll } from './dice.ts';
 import { creature } from './bestiary.ts';
-import { figure, type Figure } from './footprint.ts';
+import { classEmblem, figure, type Figure } from './footprint.ts';
 import { reveal, dossier, type Reveal, type Dossier, type Enemy } from './reveal.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
@@ -159,7 +159,7 @@ export const command = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
   look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional(),
-    source: sheetSource.optional() }),
+    source: sheetSource.optional(), emblem: classEmblem.optional() }),
   z.object({ type: z.literal('returnHero'), code: z.string().regex(/^\d{4}$/), nickname,
     borrow: z.boolean().optional(), proof: proof.optional() }),
   look.extend({ type: z.literal('addHero'), at: cell, reach }),

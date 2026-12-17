@@ -77,7 +77,7 @@ describe('board conditions and health', () => {
     expect(status).not.toMatch(/token-health|31\/40|Окутан/);
     const coarse = view({ ...basic, enemy: enemyFor({ ...raw, reveal: { health: 'bar', conditions: true } }) });
     for (const html of [render(coarse), render(coarse, true)]) {
-      expect(html).toContain('title="??? · A1"');
+      expect(html).toContain('title="??? · A1 · Противники"');
       expect(html).toContain('data-mode="bar"');
       expect(html).toContain('width:80%');
       expect(html).not.toMatch(/31\/40|77\.5|token-locked/);

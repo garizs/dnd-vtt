@@ -9,6 +9,7 @@ import { campaignCharacter, installGameFile, type GameFile } from '@sheet/table/
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
+import { classEmblem } from '@vtt/shared/table/footprint.ts';
 import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
 import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
@@ -21,7 +22,7 @@ import { TableAddress } from './TableAddress.tsx';
 import { GameDialog, GameOffer, GameResult } from './GameTransfer.tsx';
 import { Nickname, ReturnHero } from './ReturnHero.tsx';
 import { PlayerScore, playerCall } from '../src/table/PlayerScore.tsx';
-import { PlayerSignals, SignalSettings } from '../src/table/PlayerSignals.tsx';
+import { FigureLegend, PlayerSignals, SignalSettings } from '../src/table/PlayerSignals.tsx';
 import { WaitingForGM } from '../src/table/WaitingForGM.tsx';
 import { TableMap } from './TableMap.tsx';
 import { Spell } from './Spell.tsx';
@@ -140,11 +141,12 @@ function Join({ c, sheet, game, replacing }: {
     if (submit === 'recover') return send({ type: 'recover', profile });
     send({
       type: 'join', code, name: profile.name, speed: profile.speed, profile, color,
+      emblem: classEmblem.safeParse(c.classes[0]?.classId).data,
       source: derived.character ? { nickname, exportedAt: game?.exportedAt ?? c.updatedAt, character: derived.character } : undefined,
       portrait: c.portrait && /^data:image\/jpeg;base64,\/9j\//.test(c.portrait) && c.portrait.length <= 160000
         ? c.portrait : null,
     });
-  }, [submit, ready, profile, view, busy, send, color, code, c.portrait, nickname, derived.character, game?.exportedAt, c.updatedAt]);
+  }, [submit, ready, profile, view, busy, send, color, code, c.classes, c.portrait, nickname, derived.character, game?.exportedAt, c.updatedAt]);
   if (view?.paused) return <div className="session-card" role="status">
     <b>{msg('Вы за столом')}</b>
     <p>{error}{msg(' Подключение сохранено.')}</p>
@@ -333,7 +335,7 @@ function Combat(props: TableCombatProps) {
       }) }} />}
     </div>
     {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
-    {!view.initiative && <SignalSettings />}
+    {!view.initiative && <><FigureLegend view={view} /><SignalSettings /></>}
   </section>;
 }
 
@@ -380,6 +382,7 @@ function Turn({ sheet, c, interactionOnly }: TableCombatProps & { interactionOnl
         extra ? msg('Доп. действий ') + extra : '',
       ].filter(Boolean).join(' · ')}
     </div>}
+    <FigureLegend view={view} />
     <SignalSettings />
   </>;
 }

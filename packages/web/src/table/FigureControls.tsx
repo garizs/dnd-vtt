@@ -1,6 +1,7 @@
 import { msg } from './i18n.ts';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ArrowUp, ChevronDown, RotateCcw, RotateCw } from 'lucide-react';
+import { emblems } from './HeroSymbol.tsx';
 import { sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { figureOf, sideNames, span, type Figure } from '@vtt/shared/table/footprint.ts';
 import type { Token } from '@vtt/shared/table/protocol.ts';
@@ -8,7 +9,7 @@ import type { Send } from './connection.ts';
 import './figure-controls.css';
 
 type Props = { token: Token; send: Send; disabled: boolean; openRef?: Ref<HTMLButtonElement> };
-type Draft = Pick<Figure, 'size' | 'side'> & { revision: number; facing: string; space: string };
+type Draft = Pick<Figure, 'size' | 'side' | 'emblem'> & { revision: number; facing: string; space: string };
 
 function Editor({ token, send, disabled, openRef }: Props) {
   const [open, setOpen] = useState(false);
@@ -20,7 +21,7 @@ function Editor({ token, send, disabled, openRef }: Props) {
   const saved = figureOf(token);
   const revision = token.figureRevision ?? 0;
   const current: Draft = draft ?? {
-    revision, size: saved.size, side: saved.side, facing: String(saved.facing), space: String(saved.space ?? 4),
+    revision, size: saved.size, side: saved.side, emblem: saved.emblem, facing: String(saved.facing), space: String(saved.space ?? 4),
   };
   const conflict = current.revision !== revision;
   const { size, side } = current;
@@ -29,9 +30,9 @@ function Editor({ token, send, disabled, openRef }: Props) {
   const big = size === 'gargantuan';
   const validAngle = current.facing !== '' && Number.isInteger(facing) && facing >= 0 && facing < 360;
   const validSpace = !big || (Number.isInteger(space) && space >= 4 && space <= 8);
-  const figure: Figure = { size, side, facing, ...(big ? { space } : {}) };
+  const figure: Figure = { size, side, facing, ...(current.emblem && { emblem: current.emblem }), ...(big ? { space } : {}) };
   const width = validSpace ? span({ figure }) : undefined;
-  const changed = size !== saved.size || side !== saved.side || facing !== saved.facing || (big && space !== (saved.space ?? 4));
+  const changed = current.emblem !== saved.emblem || size !== saved.size || side !== saved.side || facing !== saved.facing || (big && space !== (saved.space ?? 4));
   const canSave = !disabled && !conflict && validAngle && validSpace && changed;
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }); }, [open, big, conflict]);
 
@@ -64,6 +65,13 @@ function Editor({ token, send, disabled, openRef }: Props) {
         <select data-testid="figure-side" disabled={disabled || conflict} value={side}
           onChange={e => setDraft({ ...current, side: e.target.value as Figure['side'] })}>
           {Object.entries(sideNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label>
+      <label className="figure-emblem">{msg('Эмблема класса на карте и в очереди')}
+        <select data-testid="figure-emblem" disabled={disabled || conflict} value={current.emblem ?? ''}
+          onChange={e => setDraft({ ...current, emblem: (e.target.value || undefined) as Figure['emblem'] })}>
+          <option value="">{msg('Без эмблемы')}</option>
+          {Object.entries(emblems).map(([id, [, name]]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
       <div className="figure-angle">

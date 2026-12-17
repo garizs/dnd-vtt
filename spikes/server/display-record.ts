@@ -72,7 +72,8 @@ try {
   const code = gm.view.invite!.slice(-4);
   async function join(hero: HeroProfile, color: typeof colors[number]) {
     const client = await seat();
-    await client.send({ type: 'join', color, name: hero.name, speed: hero.speed, profile: hero, code });
+    const emblem = hero.name === 'Мира' ? 'bard' : hero.name === 'Лада' ? 'cleric' : hero.name === 'Ивар' ? 'monk' : 'fighter';
+    await client.send({ type: 'join', color, emblem, name: hero.name, speed: hero.speed, profile: hero, code });
     return client;
   }
   const mageProfile = profile('Мира', 2, 0);
@@ -115,7 +116,11 @@ try {
   await page.locator('[data-initiative-role=current]').getByText('Мира').waitFor();
   const groupedNames = await page.locator('.piece .tag').evaluateAll(nodes =>
     nodes.filter(n => ['Лада', 'Ивар', 'Лев'].includes(n.textContent!))
-      .map(n => ({ text: n.textContent, width: n.clientWidth, required: n.scrollWidth })));
+      .map(n => ({ text: n.textContent, width: n.clientWidth, required: n.scrollWidth,
+        left: n.getBoundingClientRect().left, right: n.getBoundingClientRect().right })));
+  for (const [i, name] of groupedNames.entries()) {
+    if (i) assert(name.left - groupedNames[i - 1]!.right >= 2, JSON.stringify(groupedNames));
+  }
   assert.equal(groupedNames.length, 3);
   assert(groupedNames.every(n => n.required <= n.width + 1), JSON.stringify(groupedNames));
   // Observe the rendered projection at browser refresh rate without pausing

@@ -34,7 +34,7 @@ import { PlayerScore } from './PlayerScore.tsx';
 import { GMShow, DisplayShow } from './Presentation.tsx';
 import { Lobby } from './Lobby.tsx';
 import { WaitingForGM } from './WaitingForGM.tsx';
-import { PlayerSignals, SignalSettings } from './PlayerSignals.tsx';
+import { FigureLegend, PlayerSignals, SignalSettings } from './PlayerSignals.tsx';
 import { Broadcast, Intermission } from './Broadcast.tsx';
 import { RecoverPhone, TransferHero } from './Recovery.tsx';
 import { Locations } from './Locations.tsx';
@@ -690,6 +690,7 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
       setWaypoints={setWaypoints} cancel={cancelPlan} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
       : <p>{ru.waiting}</p>}
     {hp.undoButton}
+    <FigureLegend view={view} />
     <SignalSettings />
     {hp.dialog}
     {editing && <Modal title={ru.look} close={() => edit(false)}>

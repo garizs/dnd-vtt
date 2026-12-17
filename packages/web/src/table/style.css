@@ -140,14 +140,15 @@ b { background: #354141; color: #e1e9dd; padding: 2px 9px; border-radius: 20px; 
 .avatar img, .avatar canvas { border-radius: inherit; position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .avatar.mob { background: radial-gradient(#54342c,#251b1a); }
 .avatar .hero-symbol, .piece > .hero-symbol {
-  position: absolute; pointer-events: none; color: #fff; fill: currentColor;
+  position: absolute; pointer-events: none; color: #fff; fill: none; stroke: currentColor;
   background: #0e1516; border-radius: 50%; forced-color-adjust: none;
 }
 .avatar .hero-symbol { bottom: -15%; right: -15%; width: 53%; height: 53%; padding: 5%; }
 /* The upper corner leaves the faction, HP, conditions and caption free.
    Switch corners if the bearing points here and the other corner is clear. */
-.piece > .hero-symbol { top: 0; right: 0; width: 32%; height: 32%; padding: 3%; }
-.piece:has(.token-health) > .hero-symbol { width: 27%; height: 27%; padding: 2%; }
+.piece > .hero-symbol { top: 0; right: 0; width: 36%; height: 36%; padding: 4%; }
+.piece:has(.hero-symbol) .avatar .badge { top: auto; bottom: 0; }
+.piece:has(.token-health) > .hero-symbol { width: 27%; height: 27%; padding: 2.5%; }
 .piece:not(.area-hit):not(:has(.token-locked)) > .hero-symbol[data-flip] { left: 0; right: auto; }
 .eye { position: absolute; bottom: -5%; right: -10%; color: white; background: #191e1f; border-radius: 50%; padding: 2px; width: 46%; height: 46%; }
 .piece, .spot {

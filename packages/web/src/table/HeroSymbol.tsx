@@ -1,19 +1,29 @@
-import { Circle, Crown, Diamond, Heart, Moon, Star, Triangle, Zap } from 'lucide-react';
-import type { Token, View } from '@vtt/shared/table/protocol.ts';
+import { Axe, Music, Sun, Leaf, Swords, Hand, Shield, BowArrow, VenetianMask, Flame, Eye, BookOpen, Wrench } from 'lucide-react';
+import type { Token } from '@vtt/shared/table/protocol.ts';
+import type { ClassEmblem } from '@vtt/shared/table/footprint.ts';
+import { msg } from './i18n.ts';
 
-const symbols = [Star, Heart, Diamond, Moon, Crown, Triangle, Zap, Circle];
-const visibleHero = (token: Token) => token.kind === 'hero' && !token.hidden;
+// Same motifs and primary class as the sheet portrait. No inference from
+// prepared spells, a monster's name or its position in a filtered roster.
+export const emblems = {
+  barbarian: [Axe, msg('Варвар')], bard: [Music, msg('Бард')], cleric: [Sun, msg('Жрец')],
+  druid: [Leaf, msg('Друид')], fighter: [Swords, msg('Воин')], monk: [Hand, msg('Монах')],
+  paladin: [Shield, msg('Паладин')], ranger: [BowArrow, msg('Следопыт')], rogue: [VenetianMask, msg('Плут')],
+  sorcerer: [Flame, msg('Чародей')], warlock: [Eye, msg('Колдун')], wizard: [BookOpen, msg('Волшебник')],
+  artificer: [Wrench, msg('Изобретатель')],
+} as const satisfies Record<ClassEmblem, readonly [typeof Axe, string]>;
 
-// A GM's private roster can include heroes behind fog. Number only the public
-// frame, in roster order, regardless of who is online or whose turn it is.
-export function HeroSymbol({ token, view, display }: {
-  token: Token; view: Pick<View, 'tokens' | 'preview' | 'locationId'>; display?: boolean;
-}) {
-  if (!visibleHero(token)) return null;
-  const roster = view.preview && view.preview.locationId === view.locationId ? view.preview : view;
-  const Icon = symbols[roster.tokens.filter(visibleHero).findIndex(t => t.id === token.id)];
-  if (!Icon) return null;
+export function classNameOf(token: Token) {
+  return token.figure?.emblem && emblems[token.figure.emblem][1];
+}
+
+export function HeroSymbol({ token, display }: { token: Token; display?: boolean }) {
+  const id = token.figure?.emblem;
+  if (!id) return null;
+  const [Icon, name] = emblems[id];
   const facing = token.figure?.facing ?? 0;
-  return <Icon className={display ? 'display-symbol' : 'hero-symbol'}
-    data-flip={facing >= 20 && facing <= 75 || undefined} aria-hidden="true" />;
+  return <Icon className={display ? 'display-symbol' : 'hero-symbol'} strokeWidth={2.6}
+    data-emblem={id} data-flip={facing >= 20 && facing <= 75 || undefined} aria-hidden="true">
+    <title>{name}</title>
+  </Icon>;
 }

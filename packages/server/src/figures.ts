@@ -21,8 +21,8 @@ export function setFigure(scene: Scene, token: Token, figure: Figure, strict: bo
 
 export function resizeTemplate(scene: Scene, token: Token, size: Figure['size'], strict: boolean) {
   if (sizeOf(token) === size) return;
-  const { side, facing } = figureOf(token);
-  return setFigure(scene, token, { size, side, facing }, strict);
+  const { side, facing, emblem } = figureOf(token);
+  return setFigure(scene, token, { size, side, facing, emblem }, strict);
 }
 
 // Reserve complete footprints before creating any copies. A small occupancy

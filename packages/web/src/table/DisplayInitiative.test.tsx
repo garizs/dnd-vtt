@@ -26,9 +26,17 @@ it('rotates the public queue across a round boundary, skipping absent and defeat
   expect(html).toMatch(/data-initiative-role="upcoming".*?aria-label="Анна".*?aria-label="Ася"/);
   expect(html).toContain('PUBLIC');
   expect(html).not.toMatch(/Тайна|Кай|PRIVATE|missing/);
-  // Identical colours and initials are still distinguishable without colour.
-  expect(html).toContain('lucide-star');
-  expect(html).toContain('lucide-heart');
+  expect(html).not.toContain('data-emblem');
+});
+
+it('binds the same primary class to a portrait across turns, including a classed mob', () => {
+  const caster: Token = { ...hero('Лада'), figure: { side: 'party', size: 'medium', facing: 0, emblem: 'cleric' } };
+  const guard: Token = { ...hero('Лев'), kind: 'mob', figure: { side: 'enemy', size: 'medium', facing: 0, emblem: 'fighter' } };
+  const first = render(frame([caster, guard], 'Лада'));
+  const next = render(frame([caster, guard], 'Лев'));
+  expect(first).toMatch(/data-emblem="cleric".*Жрец.*data-emblem="fighter".*Воин/);
+  expect(next).toMatch(/data-emblem="fighter".*Воин.*data-emblem="cleric".*Жрец/);
+  expect(render(frame([caster, { ...guard, hidden: true }], 'Лада'))).not.toMatch(/fighter|Воин/);
 });
 
 it('does not duplicate a lone actor or show a queue without a visible current turn', () => {

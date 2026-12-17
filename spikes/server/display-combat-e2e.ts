@@ -92,6 +92,9 @@ const checks: { file: string; elements: number; minTextPx: number }[] = [];
 async function capture(page: Page, title: string) {
   const file = title + '-' + page.viewportSize()!.width;
   await page.screenshot({ animations: 'disabled', path: resolve(out, file + '.png') });
+  const clipped = await page.locator('.piece .tag:visible, .tv-impact-name').evaluateAll(nodes =>
+    nodes.filter(n => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1).map(n => [n.textContent, n.clientWidth, n.scrollWidth, n.clientHeight, n.scrollHeight]));
+  assert.deepEqual(clipped, [], file + ' · имя не помещается');
   const stage = await page.locator('.camera-stage').boundingBox();
   assert(stage);
   const obstacles = await Promise.all((await page.locator('.piece, .piece .tag, .initiative-display, .display-lobby').all())
@@ -120,7 +123,8 @@ try {
   const code = gm.view.invite!.slice(-4);
   async function join(hero: HeroProfile, color: typeof colors[number]) {
     const client = await seat();
-    await client.send({ type: 'join', color, name: hero.name, speed: hero.speed, profile: hero, code });
+    const emblem = hero.name === 'Мира' ? 'bard' : hero.name === 'Лада' ? 'cleric' : hero.name === 'Ивар' ? 'monk' : 'fighter';
+    await client.send({ type: 'join', color, emblem, name: hero.name, speed: hero.speed, profile: hero, code });
     return client;
   }
   const mageProfile = profile('Мира', 2, 0);

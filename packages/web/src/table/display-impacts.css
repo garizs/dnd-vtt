@@ -34,8 +34,8 @@
   box-shadow: 0 .12em .32em #000a; background: #361d1d; font-weight: 700;
 }
 .tv-impact-name {
-  color: #fff; background: none; padding: 0; font-size: 1em; max-width: 9em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: #fff; background: none; padding: .06em 0; font-size: 1em; line-height: 1.16;
+  max-width: min(12em, 23vw); white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
 }
 .tv-impact strong { font-size: 1.65em; color: #fff1df; }
 .tv-impact .tv-shield, .tv-impact .tv-reduced {

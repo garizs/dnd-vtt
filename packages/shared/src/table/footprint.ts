@@ -5,7 +5,12 @@ import type { Cell, Grid, Token } from './protocol.ts';
 // upper editor limit for gargantuan figures are table conventions, §6.
 const sizes = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'] as const;
 export const tinyCapacity = 4;
+// Cosmetic only. Same primary class as the portrait in the personal sheet.
+export const classEmblem = z.enum(['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin',
+  'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard', 'artificer']);
+export type ClassEmblem = z.infer<typeof classEmblem>;
 export const figure = z.strictObject({
+  emblem: classEmblem.optional(),
   size: z.enum(sizes),
   side: z.enum(['party', 'enemy', 'neutral']),
   facing: z.int().min(0).max(359),

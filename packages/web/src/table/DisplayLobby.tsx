@@ -3,15 +3,15 @@ import type { ReactNode } from 'react';
 import { UsersRound } from 'lucide-react';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import { Avatar } from './Board.tsx';
-import { HeroSymbol } from './HeroSymbol.tsx';
+import { HeroSymbol, classNameOf } from './HeroSymbol.tsx';
 
 type Props = { view: Pick<View, 'tokens' | 'online'>; images: Map<string, string> };
 const text = { connected: msg('В сети'), waiting: msg('Ждём игроков') };
 
-export function DisplayPortrait({ token, view, images }: Props & { token: Token }) {
+export function DisplayPortrait({ token, images }: Props & { token: Token }) {
   return <span className="display-portrait" aria-hidden="true">
     <Avatar token={token} images={images} />
-    <HeroSymbol token={token} view={view} display />
+    <HeroSymbol token={token} display />
   </span>;
 }
 
@@ -26,7 +26,7 @@ export function DisplayLobby({ view, images, children }: Props & { children: Rea
       {!!heroes.length && <ul>
         {heroes.map(token => <li key={token.id} data-testid="display-hero">
           <DisplayPortrait {...{ token, view, images }} />
-          <span>{token.name}</span>
+          <span>{token.name}{classNameOf(token) && <small>{classNameOf(token)}</small>}</span>
         </li>)}
       </ul>}
     </section>

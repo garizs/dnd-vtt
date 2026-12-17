@@ -18,6 +18,7 @@ import { DATA, ensureDir } from './paths.ts';
 const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
 const output = ensureDir(resolve(process.env.VTT_VISION_DIR ?? resolve(DATA, 'vision-e2e')));
 const profiles = ['none', 'protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'] as const;
+const emblems = ['bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'wizard'] as const;
 const names = ['Мира', 'Марк', 'Миша', 'Мила', 'Марта', 'Майя', 'Мартин', 'Мерлин'];
 const face = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">' +
   '<rect width="96" height="96" fill="#33446d"/><circle cx="48" cy="48" r="34" fill="#ffcb99"/>' +
@@ -148,16 +149,16 @@ try {
   for (const token of view.tokens) view = await send({ type: 'remove', id: token.id, context });
   for (let i = 0; i < 7; i++) {
     const join = await seat(host.origin);
-    view = await join({ type: 'join', code, color: colors[i]!, speed: exampleSpeed, name: names[i]!,
+    view = await join({ type: 'join', code, emblem: emblems[i], color: colors[i]!, speed: exampleSpeed, name: names[i]!,
       portrait: i < 2 || i === 5 ? portrait : null });
   }
   await joinSheet(phone, host.origin, code);
   view = await send({ type: 'figure', context, id: view.tokens[0]!.id, revision: 0,
-    figure: { size: 'medium', side: 'neutral', facing: 45 } });
+    figure: { size: 'medium', side: 'neutral', facing: 45, emblem: emblems[0] } });
   assert.equal(view.tokens.length, 8);
   const heroes = view.tokens;
   view = await send({ type: 'figure', context, id: heroes[6]!.id, revision: 0,
-    figure: { size: 'medium', side: 'enemy', facing: 45 } });
+    figure: { size: 'medium', side: 'enemy', facing: 45, emblem: emblems[6] } });
   if (heroes[7]!.color !== colors[7]) view = await send({ type: 'edit', context, id: heroes[7]!.id,
     name: names[7]!, speed: exampleSpeed, color: colors[7] });
   for (const [i, token] of heroes.entries()) {
@@ -172,6 +173,7 @@ try {
   const board = tv.locator('.board');
   assert.equal(await board.locator('.piece .avatar img').count(), 3);
   const roster = await shapes(board);
+  assert.deepEqual(await board.locator('[data-emblem]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-emblem'))), emblems);
   assert.equal(roster.length, 8);
   assert.equal(new Set(roster).size, 8);
   assert.deepEqual(await shapes(tv.getByTestId('display-hero')), roster);
@@ -204,8 +206,7 @@ try {
   assert.deepEqual(await shapes(board), roster);
   await capture(tv, 'overview');
 
-  // Remove a roster member in the middle. A GM still sees this piece, but
-  // it cannot reserve a symbol or shift the later heroes relative to the TV.
+  // Fog removes this emblem from the public view without changing anyone else's class.
   const hidden = view.tokens[4]!;
   const mask = paintFog(undefined, grid, { kind: 'brush', points: [hidden], radius: 0 }, false);
   view = await send({ type: 'fog', context, mask, revision: view.fogRevision!, mapRevision: view.mapRevision! });
@@ -217,15 +218,17 @@ try {
   await board.locator(fogged).waitFor({ state: 'detached' });
   await sheet.locator(fogged).waitFor({ state: 'detached' });
   assert.equal(await gm.locator('.workspace ' + fogged).count(), 1);
-  for (const area of [board, gm.locator('.workspace'), sheet.locator('.board')]) {
-    assert.deepEqual(await shapes(area), roster.slice(0, 7));
+  const visible = roster.filter((_, i) => i !== 4);
+  assert.deepEqual(await shapes(gm.locator('.workspace .board')), roster);
+  for (const area of [board, sheet.locator('.board')]) {
+    assert.deepEqual(await shapes(area), visible);
     assert.equal(await area.locator('.piece:has(.hero-symbol) .figure-side').count(), 7);
   }
   for (const area of [gm.locator('.initiative-gm'), sheet.locator('.initiative-phone')]) {
-    assert.deepEqual(await shapes(area), roster.slice(4, 6));
+    assert.deepEqual(await shapes(area), roster.slice(5, 7));
     const bright = await area.locator('.hero-symbol').evaluateAll(icons => icons.every(icon => {
       const style = icon.ownerDocument.defaultView!.getComputedStyle(icon);
-      return style.fill === 'rgb(255, 255, 255)';
+      return style.stroke === 'rgb(255, 255, 255)';
     }));
     assert(bright, 'Theme colour replaced a white glyph');
     const complete = await area.locator('.initiative-person strong').evaluateAll(names =>
@@ -242,7 +245,7 @@ try {
   await gm.getByTestId('broadcast-preview').click();
   const preview = gm.frameLocator('iframe[data-testid="broadcast-preview-frame"]');
   await preview.locator('.board').waitFor();
-  assert.deepEqual(await shapes(preview.locator('.board')), roster.slice(0, 7));
+  assert.deepEqual(await shapes(preview.locator('.board')), visible);
   assert.equal(await preview.locator(fogged).count(), 0);
   await gm.getByTestId('broadcast-preview-screen').screenshot({ path: resolve(output, 'preview.png') });
   assert.deepEqual(errors, []);

@@ -1,7 +1,7 @@
 import { msg } from './i18n.ts';
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type DragEvent } from 'react';
 import { EnemyCard } from './EnemyCard.tsx';
-import { HeroSymbol } from './HeroSymbol.tsx';
+import { classNameOf, HeroSymbol } from './HeroSymbol.tsx';
 import { boardMarkers, ConditionRing, type Marker } from './ConditionRing.tsx';
 import { CircleSlash2, EyeOff, LockKeyhole } from 'lucide-react';
 import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '@vtt/shared/table/protocol.ts';
@@ -54,7 +54,7 @@ export function Avatar({ token, images, marker, view }: {
     </span>}
     {number && <span className="badge">{number}</span>}
     {token.hidden && <EyeOff className="eye" />}
-    {view && <HeroSymbol token={token} view={view} />}
+    {view && <HeroSymbol token={token} />}
   </span>;
 }
 
@@ -225,12 +225,23 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
         ...(t.y + width / 2 > rows / 2 ? { top: 'auto', bottom: '95%' } : {}),
       };
     }
-    const left = occupied.has(coord({ x: t.x - 1, y }));
-    const right = occupied.has(coord({ x: t.x + width, y }));
+    // Share each open cell between its two neighbours. A name can
+    // extend away from a cluster, never into another piece's caption.
+    function space(x: number, step: number) {
+      let n = 0;
+      while (n < 4 && x >= 0 && x < cols && !occupied.has(coord({ x, y }))) {
+        n++;
+        x += step;
+      }
+      return n;
+    }
+    const left = space(t.x - 1, -1), right = space(t.x + width, 1);
+    const extension = left && right ? Math.min(left, right) : (left + right) / 2;
     return {
-      left: left || t.x === 0 ? 0 : undefined,
-      right: right || t.x + width === cols ? 0 : undefined,
-    };
+      left: !left ? 0 : undefined,
+      right: !right ? 0 : undefined,
+      '--tag-room': Math.min(300, 100 + extension * 100 / width) + 'cqw',
+    } as CSSProperties;
   }
   function cell(e: PointerEvent | DragEvent): Cell | undefined {
     const rect = ref.current!.getBoundingClientRect();
@@ -373,12 +384,13 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     {view.tokens.map(t => {
       const marker = markers.get(t.id);
       const name = t.name + ' · ' + coord(t);
-      return <div key={t.id} data-id={t.id} title={name}
+      const identity = [sideNames[sideOf(t)], classNameOf(t)].filter(Boolean).join(' · ');
+      return <div key={t.id} data-id={t.id} title={name + ' · ' + identity}
         data-spell-target={getTargetState?.(t)}
         data-aim-risk={aimRisk?.has(t.id) || undefined}
         data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
-        aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
+        aria-description={[identity, (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
         {...(menu ? {
           role: 'button', tabIndex: 0, 'aria-haspopup': 'menu', 'aria-keyshortcuts': 'Shift+F10',
           'aria-label': msg('Меню фигуры · ') + name,
@@ -423,7 +435,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
         <Avatar token={t} images={images} marker={marker} />
         {aimRisk?.has(t.id) && <span className="aim-warning-badge" aria-hidden="true">!</span>}
         <span className="figure-side" aria-hidden="true" />
-        {t.kind === 'hero' && <HeroSymbol token={t} view={view} />}
+        <HeroSymbol token={t} />
         {marker?.restriction && <LockKeyhole className="token-locked" aria-hidden="true" />}
         <span className="tag" style={label(t)}>{t.name}
           {view.preview && marker && <span className="token-summary">{marker.label}

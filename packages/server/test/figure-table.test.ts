@@ -28,7 +28,7 @@ it('deploys distinct template copies and keeps individual turns, sizes and facin
     expect(tokens.filter(other => overlaps(t, other))).toEqual([t]);
   }
   expect(JSON.stringify(tv.traffic)).not.toMatch(/Тайна|Дух|figureRevision/);
-  const figure = { ...large, size: 'tiny' } as const;
+  const figure = { ...large, size: 'tiny', emblem: 'wizard' } as const;
   const change = { type: 'figure', id, revision: 0, figure } as const;
   ack(await gm.send(change));
   expect(gm.view.tokens.find(t => t.id === id)?.stats?.creature?.size).toBe('tiny');
@@ -42,6 +42,15 @@ it('deploys distinct template copies and keeps individual turns, sizes and facin
   const restored = await setup(path);
   expect(restored.gm.view.tokens.find(t => t.id === id)).toMatchObject({ figure, figureRevision: 3 });
   expect(restored.tv.view.tokens.find(t => t.id === id)).toMatchObject({ figure });
+});
+
+it('keeps class emblems cosmetic and withholds them with an undisclosed identity', async () => {
+  const { gm, tv } = await setup();
+  const figure = { ...large, emblem: 'cleric' } as const;
+  const id = ack(await gm.send({ ...mob, figure, reveal: { name: false } })).id!;
+  expect(gm.view.tokens.find(t => t.id === id)?.figure?.emblem).toBe('cleric');
+  expect(tv.view.tokens.find(t => t.id === id)?.figure?.emblem).toBeUndefined();
+  expect(command.safeParse({ ...mob, figure: { ...figure, emblem: 'unknown' } }).success).toBe(false);
 });
 
 it('refuses off-grid or occupied footprints, including a hidden group or only a far corner', async () => {
