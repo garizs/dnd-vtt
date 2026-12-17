@@ -16,7 +16,7 @@ type Screen = { kind: 'list' } | { kind: 'copies'; version: number } | { kind: '
 
 const edition = 'D&D 5e · 2014';
 const warning = <p className="campaign-warning">
-  {msg('Телефоны и ТВ отключатся. Заново откройте «Экран стола» и пригласите игроков. Карта останется за заставкой до нажатия «Открыть игрокам».')}
+  {msg('Телефоны и ТВ отключатся. Нажмите «Открыть ТВ» и заново пригласите игроков. Карта останется за заставкой до нажатия «Открыть игрокам».')}
 </p>;
 
 export function Campaigns({ view, disabled }: Props) {
