@@ -8,6 +8,7 @@ export function WaitingForGM({ waiting, send, disabled }: {
 }) {
   return <section className="table-waiting" data-testid="lobby-waiting">
     <h2 role="status">{msg('Ждём решения мастера')}</h2>
+    {waiting.verification && <p>{msg('Покажите мастеру номер заявки')} <strong data-testid="return-verification">{waiting.verification}</strong></p>}
     <p>{waiting.recovery
       ? msg('Мастер сверит героя и передаст сюда его место. Ход и ресурсы сохранятся.')
       : msg('Заявка отправлена. Стол откроется здесь после подтверждения.')}</p>

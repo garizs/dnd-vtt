@@ -27,6 +27,48 @@ function Identity({ person, src, children }: {
 
 const label = (hero: Token) => hero.name + ' · ' + coord(hero);
 
+function ReturnApplicant({ entry, heroes, send, disabled, preparing }: Pick<Props, 'send' | 'disabled'> & {
+  entry: Applicant; heroes: Token[]; preparing: boolean;
+}) {
+  const [choice, choose] = useState('');
+  const matches = entry.candidates!.flatMap(({ id, characterId }) => {
+    const hero = heroes.find(t => t.id === id);
+    return hero ? [{ hero, characterId }] : [];
+  });
+  const selected = matches.length === 1 ? matches[0] : matches.find(row => row.hero.id === choice);
+  return <div className="lobby-row applicant" data-testid="lobby-request" data-request={entry.request}>
+    <Identity person={entry}>
+      {entry.borrow ? msg('Просит героя у мастера') : msg('Возврат по нику')}
+    </Identity>
+    <div className="lobby-actions">
+      <button type="button" data-testid="lobby-reject" disabled={disabled}
+        onClick={() => send({ type: 'decide', request: entry.request, accept: false })}><X />{msg('Отклонить')}</button>
+    </div>
+    <div className="lobby-confirm">
+      <small>{msg('Сверьте номер на телефоне игрока')} <strong>{entry.verification}</strong></small>
+      {!matches.length ? <small>{entry.borrow
+        ? msg('Нет свободного листа. Для передачи сначала отзовите доступ прежнего игрока, затем попросите новую заявку.')
+        : msg('Ник не найден в этой кампании. Уточните написание у игрока и отклоните заявку.')}</small>
+        : <>
+          <label>{matches.length === 1 ? msg('Лист для передачи') : msg('Несколько героев. Сверьте позицию и номер героя.')}
+            <select data-testid="lobby-return-target" value={selected?.hero.id ?? ''} disabled={disabled || preparing}
+              onChange={e => choose(e.target.value)}>
+              {matches.length > 1 && <option value="">{msg('Выберите героя')}</option>}
+              {matches.map(({ hero, characterId }) => <option key={hero.id} value={hero.id}>
+                {label(hero)} · {characterId.slice(-6)}
+              </option>)}
+            </select>
+          </label>
+          <small>{msg('Прежний телефон потеряет доступ. Ход и ресурсы героя сохранятся.')}</small>
+          <button type="button" data-testid="lobby-accept" disabled={disabled || preparing || !selected}
+            onClick={() => selected && send({ type: 'decide', request: entry.request, accept: true, hero: selected.hero.id })}>
+            <Check />{msg('Передать героя')}
+          </button>
+        </>}
+    </div>
+  </div>;
+}
+
 function Award({ hero, send, disabled, card }: Pick<Props, 'send' | 'disabled'> & {
   hero: Token; card: NonNullable<View['heroCards']>[string];
 }) {
@@ -101,7 +143,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
       if (!lobby?.requests.length) setAction(undefined);
     } else if (action.kind === 'recover') {
       if (!lobby?.requests.some(r => r.request === action.request && r.hero === action.hero)) setAction(undefined);
-    } else if (view.gmHeroes?.includes(action.id) || !view.tokens.some(t => t.id === action.id)) {
+    } else if ((view.gmHeroes?.includes(action.id) && !lobby?.reserved?.includes(action.id)) || !view.tokens.some(t => t.id === action.id)) {
       setAction(undefined);
     } else if (action.kind === 'reseat' && action.hero &&
         (!view.gmHeroes?.includes(action.hero) || lobby?.sheetHeroes.includes(action.hero))) {
@@ -111,7 +153,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
   if (!lobby) return null;
   const { moderated, requests, sheetHeroes } = lobby;
   const heroes = view.tokens.filter(t => t.kind === 'hero');
-  const free = (t: Token) => view.gmHeroes?.includes(t.id);
+  const free = (t: Token) => view.gmHeroes?.includes(t.id) && !lobby.reserved?.includes(t.id);
   const hasSheet = (t: Token) => sheetHeroes.includes(t.id);
   const choices = heroes.filter(t => free(t) && !hasSheet(t));
   const preparing = view.locationId !== view.activeId;
@@ -138,7 +180,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
         </button>
       </div>
       <small>{moderated
-        ? msg('Новая сессия сменит код и очистит очередь. После завершённой встречи нужен свежий файл героя.')
+        ? msg('Новая сессия сменит код и очистит заявки. Игроки смогут вернуться по нику без файла.')
         : view.invite ? msg('По коду доступен быстрый вход. Герои из файла ждут вашего одобрения.')
         : msg('Нажмите «Начать сессию», чтобы подтверждать все заявки. Для героев из файла допуск нужен всегда.')}</small>
       {action?.kind === 'restart' && requests.length > 0 &&
@@ -148,12 +190,14 @@ export function Lobby({ view, send, images, disabled }: Props) {
 
     {(moderated || requests.length > 0) && <h3 aria-live="polite">{msg('Заявки · ')}{requests.length}</h3>}
     {requests.map(entry => {
+      if (entry.candidates) return <ReturnApplicant key={entry.request} {...{ entry, heroes, send, disabled, preparing }} />;
       const target = heroes.find(t => t.id === entry.hero);
       const recovering = entry.recovery && action?.kind === 'recover'
         && action.request === entry.request && action.hero === entry.hero;
       const decide = (accept: boolean) => send({ type: 'decide', request: entry.request, accept }, cancel);
       return <div key={entry.request} className="lobby-row applicant" data-testid="lobby-request" data-request={entry.request}>
         <Identity person={entry} src={entry.portrait || images.get(target?.portrait ?? '')}>
+          {entry.nickname && <b>{msg`Ник ${entry.nickname} · заявка ${entry.verification}`}<br /></b>}
           {entry.sheet ? msg('Из листа') : msg('Быстрый вход')}
           {' · '}{entry.nextSession ? msg('Продолжение кампании') : entry.recovery ? msg('Восстановление') : entry.hero ? msg('Выбран герой') : msg('Новый герой')}
         </Identity>
@@ -211,6 +255,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
       const blocked = disabled || preparing || !online;
       return <div key={id} className="lobby-row" data-testid="lobby-player" data-id={id}>
         <Identity person={hero} src={images.get(hero.portrait ?? '')}>
+          {lobby.nicknames?.[id] && <b>{msg`Ник ${lobby.nicknames[id]}`}<br /></b>}
           <Status />{idle ? msg('У мастера') : online ? msg('В сети') : msg('Вне сети')} · {sheet ? msg('Лист') : msg('Быстрый герой')} · {coord(hero)}
         </Identity>
         {!idle && <div className="lobby-actions">

@@ -70,6 +70,9 @@ dialog > .lobby ~ .invitation { padding-block: .5em; }
 }
 .lobby-confirm > small, .lobby-confirm > label { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; color: #f4efdf; }
 .lobby-confirm select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
   font: 14px system-ui;
   min-height: 36px;
   min-width: 0;

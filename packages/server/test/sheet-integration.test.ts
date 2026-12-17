@@ -403,6 +403,165 @@ function imported(code: string, suffix = 'one') {
   return claim;
 }
 
+function portable(code: string, suffix = 'one', nickname = 'Сова') {
+  const claim = imported(code, suffix);
+  const character = JSON.stringify({
+    v: 1, id: claim.profile.characterId, name: claim.name, classes: [{ classId: 'wizard', level: 10 }],
+    choices: { 'private-choice': [suffix] },
+  });
+  return { ...claim, source: { nickname, exportedAt: 100, character } };
+}
+
+const claimSeat = (code: string, nickname = 'Сова') => ({ type: 'returnHero', code, nickname } as const);
+const proofOf = (seat: { id: string; key: string }, characterId: string) => ({ hero: seat.id, characterId, key: seat.key });
+
+async function ask(gm: Client, player: Client, cmd: Extract<Command, { type: 'returnHero' }>) {
+  const acked = ack(await player.send(cmd));
+  expect(acked).toEqual({ type: 'ack', waiting: { choices: [], verification: expect.stringMatching(/^\d{6}$/) } });
+  const row = gm.view.lobby!.requests.at(-1)!;
+  expect(row.verification).toEqual(acked.waiting!.verification);
+  return row;
+}
+
+it('keeps exactly the same live fields and private result across a skipped export, restart and a known return', async () => {
+  const path = database();
+  const { app, gm, player, code, tv } = await setup(path);
+  const claim = portable(code);
+  const seat = await admit(gm, player, claim);
+  const id = seat.id;
+  ack(await gm.send({ type: 'reward', id, revision: 0, xp: 90, gp: 7 }));
+  ack(await player.send({ type: 'slots', id, revision: 0, change: { kind: 'spend', level: 2 } }));
+  ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'set', max: 24, current: 11, temp: 9 } }));
+  ack(await gm.send({ type: 'turn', id }));
+  const before = player.view;
+  ack(await gm.send({ type: 'finishSession' }));
+  const proof = proofOf(seat, claim.profile.characterId);
+  expect(player.view.sessionResult?.xp).toBe(260);
+  expect(await (await connect(app)).send({ ...claimSeat(code), proof })).toEqual(rejected('code'));
+  privateTraffic(tv, 'Сова', 'character-one', 'private-choice', seat.key, 'sessionResult');
+  await app.close();
+  const fresh = await setup(path);
+  ack(await fresh.gm.send({ type: 'startSession' }));
+  const next = fresh.gm.view.invite!.slice(-4);
+  const old = { type: 'login', key: seat.key } as const;
+  expect(await fresh.player.send(old)).toEqual(rejected('login'));
+  const returned = ack(await fresh.player.send({ ...claimSeat(next, 'сОВа'), proof }));
+  expect(returned.admission?.character).toEqual(claim.source.character);
+  expect(returned.key).not.toEqual(seat.key);
+  expect(fresh.player.view.sheet).toEqual(before.sheet);
+  expect(fresh.player.view.self).toEqual(before.self);
+  expect(fresh.player.view.turn).toEqual(before.turn);
+  expect(token(fresh.player)).toEqual(token(player));
+  expect(fresh.player.view.sessionResult).toBeUndefined();
+  expect(fresh.gm.view.activeTransfers).toBe(1);
+  const guest = await connect(fresh.app);
+  expect(await guest.send(old)).toEqual(rejected('login'));
+  expect(await guest.send({ ...claim, code: next })).toEqual(rejected('stale'));
+  ack(await fresh.gm.send({ type: 'reward', id, revision: before.sheet!.revision, xp: 10, gp: 5 }));
+  ack(await fresh.gm.send({ type: 'finishSession' }));
+  expect(fresh.gm.view.sessionResults).toHaveLength(1);
+  expect(fresh.player.view.sessionResult).toEqual({ ...player.view.sessionResult,
+    money: { ...claim.profile.money, gp: 30 }, xp: 270 });
+  const again = await connect(fresh.app);
+  ack(await again.send({ type: 'login', key: returned.key! }));
+  expect(again.view.sessionResult).toEqual(fresh.player.view.sessionResult);
+  privateTraffic(fresh.tv, 'character-one', 'private-choice', seat.key, returned.key!, 'sessionResult');
+  await fresh.app.close();
+  const moved = await setup(path, 'http://192.168.1.19:8090');
+  expect(await moved.player.send({ type: 'login', key: returned.key! })).toEqual(rejected('login'));
+  ack(await moved.gm.send({ type: 'startSession' }));
+  const row = await ask(moved.gm, moved.player, { ...claimSeat(moved.gm.view.invite!.slice(-4)),
+    proof: { ...proof, key: returned.key! } });
+  privateTraffic(moved.player, 'character-', 'item-', 'export-', 'private-choice', 'view', 'key');
+  ack(await moved.gm.send({ type: 'decide', request: row.request, accept: true, hero: id }));
+  expect(moved.player.view.sheet).toEqual(fresh.player.view.sheet);
+  expect(token(moved.player)).toEqual(token(fresh.player));
+});
+
+it('discloses no nickname matches before approval and transfers exactly one of two identically named sheets', async () => {
+  const { app, gm, tv, player, code } = await setup();
+  const peer = await connect(app);
+  const first = await admit(gm, player, portable(code));
+  const second = await admit(gm, peer, portable(code, 'two'));
+  const before = peer.view;
+  const guest = await connect(app);
+  const rival = await connect(app);
+  const unknown = await ask(gm, guest, claimSeat(code, 'Нет такого ника'));
+  expect(unknown.candidates).toEqual([]);
+  expect(await gm.send({ type: 'decide', request: unknown.request, accept: true, hero: first.id })).toEqual(rejected('stale'));
+  ack(await gm.send({ type: 'decide', request: unknown.request, accept: false }));
+  expect(guest.traffic.at(-1)).toEqual(rejected('access'));
+  const r1 = await ask(gm, guest, { ...claimSeat(code), proof: proofOf(first, 'character-two') });
+  const r2 = await ask(gm, rival, { ...claimSeat(code), proof: { ...proofOf(second, 'character-two'), key: first.key } });
+  expect(r1.verification).not.toBe(r2.verification);
+  expect(r1.candidates).toEqual([{ id: first.id, characterId: 'character-one' }, { id: second.id, characterId: 'character-two' }]);
+  expect(await gm.send({ type: 'decide', request: r1.request, accept: true })).toEqual(rejected('stale'));
+  const accept = { type: 'decide', request: r1.request, hero: second.id, accept: true } as const;
+  for (const client of [guest, peer, tv]) expect(await client.send(accept)).toEqual(rejected('access'));
+  for (const client of [guest, rival]) privateTraffic(client, 'Сова', 'character-', 'item-', 'export-', 'private-choice', 'view', 'key');
+  const offset = guest.traffic.length;
+  ack(await gm.send(accept));
+  const adopted = ack(guest.traffic[offset]!);
+  expect(guest.view.sheet).toEqual(before.sheet);
+  expect(guest.view.self).toEqual(second.id);
+  expect(token(guest)).toEqual(token(peer));
+  expect(guest.view.turn).toEqual(before.turn);
+  expect(adopted.admission?.character).toEqual(portable(code, 'two').source.character);
+  expect(await gm.send({ ...accept, request: r2.request })).toEqual(rejected('stale'));
+  expect(await peer.send({ type: 'login', key: second.key })).toEqual(rejected('login'));
+  expect(await peer.send({ type: 'slots', id: second.id, revision: 0, change: { kind: 'spend', level: 1 } })).toEqual(rejected('access'));
+  privateTraffic(guest, 'character-one', 'item-one', first.key, second.key);
+  privateTraffic(player, 'character-two', 'item-two', second.key, adopted.key!);
+  privateTraffic(tv, 'Сова', 'character-', 'item-', 'export-', 'private-choice', first.key, second.key, adopted.key!);
+  ack(await gm.send({ type: 'revoke', id: second.id }));
+  const revoked = await ask(gm, guest, { ...claimSeat(code), proof: { hero: second.id, key: adopted.key!, characterId: 'character-two' } });
+  ack(await gm.send({ type: 'decide', request: revoked.request, accept: false }));
+  const assignment = await ask(gm, rival, { ...claimSeat(code, 'Дятел'), borrow: true });
+  expect(assignment.candidates).toEqual([{ id: second.id, characterId: 'character-two' }]);
+  ack(await gm.send({ ...accept, request: assignment.request }));
+  expect(rival.view.sheet).toEqual(before.sheet);
+  expect(token(rival)).toEqual(token(peer));
+  expect(gm.view.lobby?.nicknames?.[second.id]).toBe('Дятел');
+});
+
+it('requires the current invitation and a fresh grant after a campaign is copied, even for identical hero IDs', async () => {
+  const { app, gm, player, code, key } = await setup(database());
+  const claim = portable(code);
+  const broken = (data: object) => ({ ...claim, source: { ...claim.source,
+    character: JSON.stringify({ ...JSON.parse(claim.source.character), ...data }) } });
+  for (const extra of [{ notes: 'private' }, { id: 'another' }, { xp: 100 }, { choices: { notes: 'private' } }]) {
+    expect(await player.send(broken(extra))).toEqual(rejected('invalid'));
+  }
+  const seat = await admit(gm, player, claim);
+  const before = player.view;
+  const guest = await connect(app);
+  const stale = await ask(gm, guest, claimSeat(code));
+  ack(await gm.send({ type: 'startSession' }));
+  expect(await gm.send({ type: 'decide', request: stale.request, hero: seat.id, accept: true })).toEqual(rejected('stale'));
+  const proof = proofOf(seat, claim.profile.characterId);
+  expect(await guest.send({ ...claimSeat(code), proof })).toEqual(rejected('code'));
+  const headers = () => ({ authorization: 'Bearer ' + key, 'if-match': String(gm.view.campaign!.version) });
+  const archive = await app.inject({ method: 'POST', url: '/api/table/campaigns/export', headers: headers() });
+  expect(archive.statusCode).toBe(200);
+  const copy = await app.inject({ method: 'POST', url: '/api/table/campaigns/import', headers: {
+    ...headers(), 'content-type': 'application/zip',
+  }, payload: archive.rawPayload });
+  expect(copy.statusCode).toBe(204);
+  const selected = await app.inject({ method: 'POST', url: '/api/table/campaigns', headers: headers(),
+    payload: { kind: 'select', id: gm.view.campaigns!.find(c => c.id !== 'home')!.id } });
+  expect(selected.statusCode).toBe(204);
+  expect(gm.view.campaign!.id).not.toBe('home');
+  ack(await gm.send({ type: 'curtain', closed: false }));
+  ack(await gm.send({ type: 'startSession' }));
+  expect(await guest.send({ type: 'login', key: seat.key })).toEqual(rejected('login'));
+  const row = await ask(gm, guest, { ...claimSeat(gm.view.invite!.slice(-4)), proof });
+  privateTraffic(guest, 'character-', 'item-', 'export-', 'private-choice', 'view', 'key');
+  ack(await gm.send({ type: 'decide', request: row.request, hero: seat.id, accept: true }));
+  expect(guest.view.self).toEqual(before.self);
+  expect(guest.view.sheet).toEqual(before.sheet);
+  expect(token(guest)).toEqual(token(player));
+});
+
 async function admit(gm: Client, client: Client, claim: ReturnType<typeof imported>) {
   const submitted = ack(await client.send(claim));
   expect(submitted.waiting?.choices).toEqual([]);

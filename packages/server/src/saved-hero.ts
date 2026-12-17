@@ -9,7 +9,7 @@ type Binding = NonNullable<Campaign['sheets']>[string];
 type Request = Extract<Command, { type: 'returnHero' }>;
 const limit = 1024 * 1024;
 const fold = (name: string) => name.normalize('NFKC').toLowerCase();
-const digest = (key: string) => createHash('sha256').update(key).digest('hex');
+const digest = (key: string, scope: string) => createHash('sha256').update(scope).update('\0').update(key).digest('hex');
 const fields = new Set([
   'v', 'id', 'name', 'createdAt', 'updatedAt', 'raceId', 'subraceId', 'backgroundId', 'customBackground',
   'classes', 'base', 'raceBonusChoice', 'hpMethod', 'asi', 'skills', 'expertise', 'extraProfs', 'languages',
@@ -52,11 +52,15 @@ export function validSavedHero(binding: Binding) {
 
 // A proof only works for the exact hero in this active campaign. A claim
 // without a matching credential takes the same waiting path for every name.
-export function knownSeat(campaign: Campaign, { nickname, proof, borrow }: Request) {
+export function knownSeat(campaign: Campaign, { nickname, proof, borrow }: Request, scope: string) {
   if (!proof || borrow) return;
   const binding = campaign.sheets?.[proof.hero];
   if (binding?.saved && fold(binding.saved.nickname) === fold(nickname)
-      && binding.profile.characterId === proof.characterId && binding.access === digest(proof.key)) return proof.hero;
+      && binding.profile.characterId === proof.characterId && binding.access === digest(proof.key, scope)) return proof.hero;
+}
+
+export function validLogin(binding: Binding | undefined, key: string, scope: string) {
+  return !binding?.saved || binding.access === digest(key, scope);
 }
 
 export function candidates(campaign: Campaign, name: string, borrow?: boolean) {
@@ -73,20 +77,20 @@ export function continueSeat(campaign: Campaign, hero: string, name: string) {
   binding.saved!.nickname = name;
 }
 
-export function grantSeat(campaign: Campaign, hero: string, key: string) {
+export function grantSeat(campaign: Campaign, hero: string, key: string, scope: string) {
   for (const [k, owner] of Object.entries(campaign.owners)) if (owner === hero) delete campaign.owners[k];
   campaign.owners[key] = hero;
   const binding = campaign.sheets?.[hero];
-  if (binding?.saved) binding.access = digest(key);
+  if (binding?.saved) binding.access = digest(key, scope);
 }
 
-export function admission(campaign: Campaign, hero: string, returning: boolean, portrait?: string): Admission | undefined {
+export function admission(campaign: Campaign, campaignId: string, hero: string, returning: boolean, portrait?: string): Admission | undefined {
   const binding = campaign.sheets?.[hero];
   if (!binding?.saved) return;
   const { nickname, character, exportedAt } = binding.saved;
   const { characterId, transferId, name } = binding.profile;
   return {
-    nickname, characterId, name, transferId, exportedAt, campaign: campaign.name ?? 'Первая кампания',
+    nickname, characterId, name, transferId, exportedAt, campaignId, campaign: campaign.name ?? 'Первая кампания',
     ...(returning && { character: unpack(character), portrait }),
   };
 }

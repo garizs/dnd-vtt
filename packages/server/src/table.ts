@@ -28,7 +28,7 @@ import {
 import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createLobby, type Join } from './lobby.ts';
-import { admission, candidates, continueSeat, grantSeat, knownSeat, packSource, validSource } from './saved-hero.ts';
+import { admission, candidates, continueSeat, grantSeat, knownSeat, packSource, validLogin, validSource } from './saved-hero.ts';
 import { createSignals } from './signals.ts';
 import { clearLine } from '@vtt/shared/table/distance.ts';
 import { sight } from './vision.ts';
@@ -229,6 +229,10 @@ export function registerTable(app: FastifyInstance, file: string,
   }>();
   const attempts = new Map<string, { since: number; count: number }>();
   const lobby = createLobby(send);
+  // Browser storage is origin-scoped. Check the issuing address on the
+  // server as well, including when a browser profile was copied elsewhere.
+  const addresses = new WeakMap<WebSocket, string>();
+  const scope = (socket: WebSocket) => games.view(campaign).campaign.id + '\0' + (addresses.get(socket) ?? invitation().base);
   const signals = createSignals(publish);
   app.addHook('onClose', async () => signals.reset());
   // A guest can volunteer its own socket. Only the GM can assign a hero to it.
@@ -539,7 +543,7 @@ export function registerTable(app: FastifyInstance, file: string,
         key = gmKey;
       }
       else if (cmd.key === displayKey) seat = { role: 'display' };
-      else if (owner) seat = { role: 'play', id: owner };
+      else if (owner && validLogin(campaign.sheets?.[owner], cmd.key, scope(socket))) seat = { role: 'play', id: owner };
       else return reject('login');
     } else if (cmd.type === 'join' || cmd.type === 'returnHero') {
       if (seat) return reject('access');
@@ -557,11 +561,11 @@ export function registerTable(app: FastifyInstance, file: string,
         if (cmd.profile && (cmd.speed !== cmd.profile.speed || cmd.name !== cmd.profile.name)) return reject('invalid');
         if (cmd.source && (!cmd.profile?.inventory || !validSource(cmd.source.character, cmd.profile.characterId))) return reject('invalid');
       }
-      const restored = cmd.type === 'returnHero' && knownSeat(campaign, cmd);
+      const restored = cmd.type === 'returnHero' && knownSeat(campaign, cmd, scope(socket));
       if (restored && cmd.type === 'returnHero') {
         continueSeat(draft, restored, cmd.nickname);
         transfer = { target: socket, id: restored, key: secret(), returning: true };
-        grantSeat(draft, restored, transfer.key);
+        grantSeat(draft, restored, transfer.key, scope(socket));
         seat = { role: 'play', id: restored };
       } else if (cmd.type === 'returnHero' || campaign.moderated || cmd.profile?.transferId || cmd.source) {
         const reason = lobby.request(campaign, socket, cmd);
@@ -771,7 +775,7 @@ export function registerTable(app: FastifyInstance, file: string,
           };
         }
         transfer = { target, id: selected, key: secret(), returning: !!matches };
-        grantSeat(draft, selected, transfer.key);
+        grantSeat(draft, selected, transfer.key, scope(target));
       } else if (cmd.type === 'revoke' || cmd.type === 'reseat') {
         const keys = Object.keys(draft.owners).filter(k => draft.owners[k] === cmd.id);
         const binding = draft.sheets?.[cmd.id];
@@ -811,7 +815,7 @@ export function registerTable(app: FastifyInstance, file: string,
           existing.revision++;
         }
         transfer = { target, id: cmd.id, key: secret() };
-        grantSeat(draft, cmd.id, transfer.key);
+        grantSeat(draft, cmd.id, transfer.key, scope(target));
       } else if (cmd.type === 'curtain') {
         draft.curtain = cmd.closed;
       } else if (cmd.type === 'present') {
@@ -1301,7 +1305,7 @@ export function registerTable(app: FastifyInstance, file: string,
       }
       clients.set(target, { seat: { role: 'play', id }, sent: new Set() });
       const portrait = transfer.returning && currentScene(campaign).tokens.find(token => token.id === id)?.portrait;
-      send(target, { type: 'ack', key, id, admission: admission(campaign, id, !!transfer.returning,
+      send(target, { type: 'ack', key, id, admission: admission(campaign, games.view(campaign).campaign.id, id, !!transfer.returning,
         portrait ? String(read.get(portrait)?.data ?? '') : undefined) });
     }
     recoveries.delete(socket);
@@ -1314,6 +1318,7 @@ export function registerTable(app: FastifyInstance, file: string,
     app.get(path, async (_, reply) => reply.sendFile('table.html'));
   }
   app.get('/api/table', { websocket: true }, (socket, req) => {
+    if (req.headers.origin) addresses.set(socket, req.headers.origin + '\0' + req.headers.host);
     socket.on('message', raw => {
       let data: unknown;
       try { data = JSON.parse(String(raw)); } catch { data = null; }

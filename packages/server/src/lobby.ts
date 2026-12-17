@@ -61,7 +61,7 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
     if (conflict) return conflict;
     const entry = profile && Object.entries(campaign.sheets ?? {})
       .find(([, s]) => s.profile.characterId === profile.characterId);
-    const nextSession = entry && !!resultFor(campaign, entry[0]);
+    const nextSession = entry && (!!entry[1].closed || !!resultFor(campaign, entry[0]));
     if (entry && profile && (!nextSession || suspendedCombat(campaign, entry[0]))
         && !sameBuild(entry[1].profile, profile)) return 'differentBuild';
     wait(campaign, socket, { request: randomUUID(), join, hero: entry?.[0], recovery: !!entry, nextSession,

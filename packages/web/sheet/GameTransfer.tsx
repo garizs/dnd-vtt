@@ -7,8 +7,8 @@ import type { SessionResult } from '@vtt/shared/table/protocol.ts';
 import { msg } from '../src/table/i18n.ts';
 import { downloadResult } from '../src/table/session-result.ts';
 
-export function GameOffer({ code, preview, compact }: {
-  code: string; preview: (game: GameFile) => void; compact: boolean;
+export function GameOffer({ code, preview, compact, request }: {
+  code: string; preview: (game: GameFile) => void; compact: boolean; request: (borrow: boolean) => void;
 }) {
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
@@ -35,7 +35,7 @@ export function GameOffer({ code, preview, compact }: {
       <h2>{msg('Игровой стол')}</h2>
       {code && <strong aria-label={msg`Код стола ${code}`}>{code}</strong>}
     </div>
-    {!compact && <p>{msg('В личном листе выберите «Взять на игру». Откройте сохранённый файл здесь, чтобы показать героя мастеру.')}</p>}
+    {!compact && <p>{msg('Уже играли здесь? Продолжите по нику без файла. Для первого входа возьмите файл из личного листа или создайте героя ниже.')}</p>}
     {error && <p className="warn-box" role="alert">{error}</p>}
     <input hidden ref={picker} data-testid="game-file" type="file" accept=".json,application/json"
       onChange={event => {
@@ -47,6 +47,12 @@ export function GameOffer({ code, preview, compact }: {
       onClick={() => picker.current?.click()}>
       <FileUp aria-hidden size={18} />
       {reading ? msg('Читаем файл…') : msg('Выбрать файл героя')}
+    </button>
+    <button type="button" data-testid="game-return" disabled={reading} onClick={() => request(false)}>
+      {msg('Продолжить по нику')}
+    </button>
+    <button type="button" data-testid="game-borrow" disabled={reading} onClick={() => request(true)}>
+      {msg('Взять героя у мастера')}
     </button>
     <a data-testid="game-quick-join" href={code ? '/j/' + code : '/play'}>
       {msg('Быстрый вход без листа')} <ArrowRight aria-hidden size={16} />
@@ -84,6 +90,7 @@ export function GameResult({ result, character, exit }: { result?: SessionResult
       <p>{msg`Хиты ${current}`}{temp > 0 && msg` · временные ${temp}`}<br />
         {msg`Потрачено ячеек ${slots}`}<br />
         {data.money && msg`Золото ${data.money.gp} зм · Опыт ${data.xp}`}</p>
+      <p>{msg('Для следующей встречи достаточно QR-кода и ника. Скачать итоги можно по желанию.')}</p>
       <p>{result
         ? msg('Сохраните файл на телефоне. В личном листе выберите «Вернуть итоги» и проверьте изменения героя.')
         : msg('Сохраните нового героя на телефоне. В списке персонажей личного листа выберите «Вернуть итоги» и откройте этот файл.')}</p>

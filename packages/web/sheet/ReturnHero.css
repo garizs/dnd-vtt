@@ -1,0 +1,11 @@
+.session-card > .game-nickname input {
+  font-size: 18px;
+  letter-spacing: normal;
+  text-align: start;
+  padding-inline: 12px;
+}
+.session-card > label select[data-testid="return-access"] {
+  width: 100%;
+  margin-top: 5px;
+  font-size: 16px;
+}

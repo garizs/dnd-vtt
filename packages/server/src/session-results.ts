@@ -177,11 +177,12 @@ export function changePossessions(
 // A new receipt after an explicit GM decision. Never reset the action budget,
 // position or counters of a suspended encounter by re-importing a prior file.
 export function resumeEvening(draft: Campaign, id: string, imported: HeroProfile) {
-  if (!imported.transferId || !resultFor(draft, id)) return 'stale';
+  if (!imported.transferId || (!draft.sheets?.[id]?.closed && !resultFor(draft, id))) return 'stale';
   const binding = draft.sheets![id]!;
   if (suspendedCombat(draft, id)) {
     if (!sameBuild(binding.profile, imported)) return 'differentBuild';
     binding.profile.transferId = imported.transferId;
+    delete binding.closed;
     binding.revision++;
     delete binding.operation;
     return;

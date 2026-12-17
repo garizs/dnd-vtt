@@ -423,6 +423,7 @@ export interface WaitingRoom {
 }
 /** Sent once to the newly authorized player. Never attached to a board or a public token. */
 export interface Admission {
+  campaignId: string;
   nickname: string;
   characterId: string;
   transferId?: string;

@@ -5,19 +5,20 @@ import { contextualRollMode } from '@sheet/rules/rollcontext';
 import { useStore, useCurrent, installTableSession, commitTableResources } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
-import { installGameFile, type GameFile } from '@sheet/table/transfer';
+import { campaignCharacter, installGameFile, type GameFile } from '@sheet/table/transfer';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
 import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
 import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
-import { colors, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import { colors, nickname as nicknameRule, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
 import { ru } from '../src/table/ru.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
 import { TableAddress } from './TableAddress.tsx';
 import { GameDialog, GameOffer, GameResult } from './GameTransfer.tsx';
+import { Nickname, ReturnHero } from './ReturnHero.tsx';
 import { PlayerScore, playerCall } from '../src/table/PlayerScore.tsx';
 import { PlayerSignals, SignalSettings } from '../src/table/PlayerSignals.tsx';
 import { WaitingForGM } from '../src/table/WaitingForGM.tsx';
@@ -53,16 +54,17 @@ type Session = {
   enterCombat: RefObject<(() => void) | null>;
   focusInitiative?: () => void;
   preview: (file: GameFile) => void;
+  request: (borrow: boolean) => void;
   endpoint: string; unavailable: boolean; connect: (origin: string) => void; leave: (save: boolean) => void;
 };
 const Context = createContext<Session | null>(null);
 export const useSession = () => useContext(Context)!;
 
 function GameImport() {
-  const { active, ready, view, busy, waiting, pin, preview } = useSession();
+  const { active, ready, view, busy, waiting, pin, preview, request } = useSession();
   const selected = useCurrent();
   if (active && (!ready || view || busy || waiting || pin)) return null;
-  return <GameOffer code={invite} compact={!!selected} preview={preview} />;
+  return <GameOffer code={invite} compact={!!selected} preview={preview} request={request} />;
 }
 
 function Invitation({ enter, inCombat }: TableInvitationProps) {
@@ -100,6 +102,7 @@ function Join({ c, sheet, game, replacing }: {
   const [address, setAddress] = useState(endpoint);
   const target = installedSheet ? parseAddress(address)?.origin : '';
   const [code, setCode] = useState(invite);
+  const [nickname, setNickname] = useState(c.name.trim().slice(0, 32));
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
   const [submit, setSubmit] = useState<'join' | 'recover'>();
   const [importError, setImportError] = useState('');
@@ -113,7 +116,7 @@ function Join({ c, sheet, game, replacing }: {
   const derived = useMemo(() => {
     try {
       const profile = heroProfile.safeParse(deriveProfile(c, sheet, !installedSheet));
-      if (profile.success) return { profile: profile.data };
+      if (profile.success) return { profile: profile.data, character: installedSheet ? undefined : campaignCharacter(c) };
       return { problem: msg('Проверьте характеристики и ресурсы перед подключением.') };
     } catch (err) { return { problem: (err as Error).message }; }
   }, [c, sheet]);
@@ -124,10 +127,11 @@ function Join({ c, sheet, game, replacing }: {
     if (submit === 'recover') return send({ type: 'recover', profile });
     send({
       type: 'join', code, name: profile.name, speed: profile.speed, profile, color,
+      source: derived.character ? { nickname, exportedAt: game?.exportedAt ?? c.updatedAt, character: derived.character } : undefined,
       portrait: c.portrait && /^data:image\/jpeg;base64,\/9j\//.test(c.portrait) && c.portrait.length <= 160000
         ? c.portrait : null,
     });
-  }, [submit, ready, profile, view, busy, send, color, code, c.portrait]);
+  }, [submit, ready, profile, view, busy, send, color, code, c.portrait, nickname, derived.character, game?.exportedAt, c.updatedAt]);
   if (view?.paused) return <div className="session-card" role="status">
     <b>{msg('Вы за столом')}</b>
     <p>{error}{msg(' Подключение сохранено.')}</p>
@@ -146,7 +150,8 @@ function Join({ c, sheet, game, replacing }: {
     <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>{msg('Получить новый код')}</button>
     <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
   </div>;
-  const canJoin = !!profile && code.length === 4 && !busy && !submit && target != null;
+  const canJoin = !!profile && code.length === 4 && !busy && !submit && target != null
+    && (installedSheet || nicknameRule.safeParse(nickname).success);
   function join(action: 'join' | 'recover' = 'join') {
     if (!profile || target == null || busy || submit || (action === 'join' && !canJoin)) return;
     // Selecting a file only previews it. Persist the approved local copy on
@@ -159,8 +164,8 @@ function Join({ c, sheet, game, replacing }: {
     connect(target);
   }
   return <div className="session-card" data-testid={game ? 'game-preview' : undefined}>
-    <p>{game
-      ? msg('Проверьте героя. После отправки мастер получит игровые данные и подтвердит вход.')
+    <p>{!installedSheet
+      ? msg('Проверьте героя и ник. При отправке стол сохранит игровую часть листа для следующих встреч. Заметки останутся на телефоне. Вход подтвердит мастер.')
       : msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
     {replacing && <p className="warn-box">{msg('В этом браузере уже есть такой герой. При отправке заявки его игровая копия обновится из файла.')}</p>}
     {profile && <div className="session-profile">
@@ -179,6 +184,7 @@ function Join({ c, sheet, game, replacing }: {
         <span aria-hidden="true" style={{ background: value }}>{color === value ? '✓' : ''}</span>
       </button>)}
     </div>
+    {!installedSheet && <Nickname value={nickname} change={setNickname} />}
     {installedSheet && <TableAddress address={address} setAddress={setAddress} setCode={setCode}
       disabled={(active && !unavailable) || busy || !!submit} />}
     <label>{msg('Код с экрана стола')}
@@ -188,13 +194,13 @@ function Join({ c, sheet, game, replacing }: {
     </label>
     {(derived.problem || importError || error) && <p ref={notice} role="alert">{derived.problem || importError ||
       (game && error === ru.stale
-        ? msg('Проверьте код и дату файла. Если вечер уже завершён, верните итоги в личный лист и заново выберите «Взять на игру».')
+        ? msg('Этот файл уже использован. Закройте окно и выберите «Продолжить по нику».')
         : error)}</p>}
     <button className="primary" data-testid="sheet-join" disabled={!canJoin}
       onClick={() => join()}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение')
         : game ? msg('Отправить заявку') : msg('Подключиться')}</button>
-    <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
-      onClick={() => join('recover')}>{msg('Продолжить с другого телефона')}</button>
+    {installedSheet && <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
+      onClick={() => join('recover')}>{msg('Продолжить с другого телефона')}</button>}
     {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
       onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? msg('Изменить адрес') : msg('Отмена')}</button>}
   </div>;
@@ -367,12 +373,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [endpoint, setEndpoint] = useState(savedAddress);
   const [active, enable] = useState(!!resume && (!installedSheet || !!endpoint));
   const [seat, setSeat] = useState(resume);
+  const [returning, setReturning] = useState<'return' | 'borrow' | 'connected'>();
   const [attempt, retry] = useState(0);
   const local = useStore(s => s.chars[seat]);
   // An exported hero keeps its original character ID across game nights.
   // A credential from a previous export must never skip the new admission.
   const credentialId = local?.transferId ? seat + '/' + local.transferId : seat;
-  const { view, send: dispatch, images, busy, error, status, pin, waiting } = useTable(active, credentialId, endpoint, attempt);
+  const { view, send: dispatch, images, busy, error, setError, status, pin, waiting, admission } =
+    useTable(active, returning ? '' : credentialId, endpoint, attempt);
   const unavailable = installedSheet && active && status === 'offline' && !view;
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
@@ -386,6 +394,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // version behind the outgoing profile until its private view is applied.
   const [submitted, setSubmitted] = useState<{ local: Character; before?: View }>();
   const send: Send = (command, done) => {
+    if (command.type === 'updateProfile' && local && !installedSheet) {
+      try { command = { ...command, character: campaignCharacter(local) }; }
+      catch (e) { setError((e as Error).message); return; }
+    }
     if (command.type === 'join' || command.type === 'recover' || command.type === 'updateProfile' || command.type === 'inventory') {
       if (local && command.profile?.characterId === hero) setSubmitted({ local, before: view });
     } else if (command.type === 'withdraw' || command.type === 'cancelRecovery') setSubmitted(undefined);
@@ -501,6 +513,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (local) flushReceipt(local);
     }
     remember('');
+    setReturning(undefined);
     enable(false);
     setSubmitted(undefined);
     setLast(undefined);
@@ -514,10 +527,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (active) leave(false);
       setGame(file);
     },
+    request: borrow => {
+      setSubmitted(undefined);
+      setLast(undefined);
+      setSeat('');
+      setReturning(borrow ? 'borrow' : 'return');
+      enable(true);
+    },
     scoreCard, enterCombat, focusInitiative, endpoint, unavailable, connect: origin => {
       if (installedSheet && parseAddress(origin)?.origin !== origin) return;
       if (unavailable) retry(n => n + 1);
       setSubmitted(undefined);
+      setReturning(undefined);
       setEndpoint(origin);
       setSeat(useStore.getState().currentId ?? '');
       enable(true);
@@ -525,6 +546,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     {bound && <Rolls key={hero} />}
     {bound && <Abilities key={'acts-' + hero} />}
     {!installedSheet && game && <GamePreview game={game} close={() => setGame(undefined)} />}
+    {returning && returning !== 'connected' &&
+      <ReturnHero invite={invite} borrow={returning === 'borrow'} admission={admission} view={view}
+        waiting={waiting} send={send} busy={busy} ready={ready} error={warning}
+        close={() => leave(false)} select={hero => {
+          setSeat(hero.id);
+          setReturning('connected');
+          requestAnimationFrame(() => enterCombat.current?.());
+        }} />}
     {finished && local && (result || (!local.transferId && canSave && view?.sheet?.inventory)) &&
       <GameResult key={result?.transferId ?? hero} result={result} character={current ?? local} exit={() => {
         leave(false);
