@@ -123,7 +123,9 @@ async function run() {
     assert(!JSON.stringify(saved).includes(hero.notes));
     await home.getByTestId('game-export').tap();
     await home.evaluate(() => {
-      HTMLAnchorElement.prototype.click = () => { throw new DOMException('Native error while starting download', 'NotAllowedError'); };
+      Reflect.get(globalThis, 'HTMLAnchorElement').prototype.click = () => {
+        throw new DOMException('Native error while starting download', 'NotAllowedError');
+      };
       File.prototype.text = async () => { throw new DOMException('Native error while reading', 'NotReadableError'); };
     });
     await home.getByRole('button', { name: 'Заменить файл', exact: true }).tap();
