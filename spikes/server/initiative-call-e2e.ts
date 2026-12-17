@@ -103,8 +103,8 @@ await rehearseTable('initiative-call-e2e', async ({
     assert.deepEqual(master.latest().initiative?.scores, expectedScores);
   }
   await checkTurn(ivar, [ivar, mira, guard, wolf], 1);
-  await sheet.getByTestId('hud-turn').filter({ hasText: 'Действия' }).waitFor();
-  await sheet.locator('.hud-gems [data-kind=reaction][data-spent=false]').filter({ hasText: /^Р$/ }).waitFor();
+  await sheet.getByTestId('hud-turn').filter({ hasText: 'Действие' }).waitFor();
+  await sheet.locator('.hud-gems [data-kind=reaction][data-spent=false]').filter({ hasText: 'Реакция' }).waitFor();
   assert.equal(await sheet.getByText('Мой ход', { exact: true }).count(), 0);
   await capture(sheet, 'waiting-360');
   for (const player of [sheet, phone]) assert.equal(await player.getByTestId('player-score').count(), 0);

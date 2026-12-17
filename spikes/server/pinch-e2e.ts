@@ -251,7 +251,9 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await sheet.touchscreen.tap(box.x + 4 * box.width / cols, box.y + 5 * box.height / rows);
     await info.getByText('X 4 · Y 5').waitFor();
     await dialog.getByTestId('distance-warning').filter({ hasText: 'Проверьте точку отсчёта' }).waitFor();
-    assert(await dialog.getByTestId('sheet-cast').isEnabled(), 'Range hints alone must not reject a cast');
+    assert(await dialog.getByTestId('sheet-cast').isDisabled(), 'A distant origin must never spend a slot automatically');
+    await dialog.getByTestId('aim-resolve').uncheck();
+    assert(await dialog.getByTestId('sheet-cast').isEnabled(), 'Allow explicit manual adjudication');
     await dialog.getByTestId('sheet-cast-cancel').tap();
     await dialog.waitFor({ state: 'detached' });
     await quiet();

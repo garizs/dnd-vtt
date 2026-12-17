@@ -19,3 +19,16 @@
     gap: 14px;
   }
 }
+/* The list stays mounted under the card so search and scroll survive Back.
+   Elevate the map command above the optional inline controls and rules. */
+.combat-battle .sheet:has(.table-spell) { display: flex; flex-direction: column; scroll-padding-top: 110px; }
+.combat-battle .sheet:has(.table-spell) > * { flex: none; }
+.combat-battle .sheet:has(.table-spell) > .head { order: -2; }
+.combat-battle .sheet .table-spell:has(.table-spell-preview),
+.combat-battle .sheet .table-spell-preview { display: contents; }
+.combat-battle .sheet [data-testid=aim-expand] {
+  order: -1; flex: none; position: sticky; top: 52px; z-index: 1; box-shadow: 0 0 0 6px var(--surface); margin-bottom: 8px; font-weight: 650;
+}
+.combat-battle .sheet .table-spell-controls { padding-top: 8px; }
+.combat-battle .sheet [data-testid=spell-map] { flex: none; }
+.combat-battle .sheet:has(.table-spell) .grid2 { margin-top: 8px; }

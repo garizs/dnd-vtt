@@ -21,81 +21,154 @@ body:has(.table-aim[open]) { overflow: hidden; overscroll-behavior: none; }
   height: 100dvh;
   max-width: none;
   max-height: none;
-  padding: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-    max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  --aim-top: calc(env(safe-area-inset-top) + 6px);
+  --aim-edge: calc(env(safe-area-inset-bottom) + 6px);
+  --aim-left: calc(env(safe-area-inset-left) + 6px);
+  --aim-right: calc(env(safe-area-inset-right) + 6px);
+  --aim-title-height: 58px;
+  --aim-bar-height: 64px;
+  --aim-toolbar: 0px;
+  --aim-title-width: min(40%, calc(100% - var(--aim-left) - var(--aim-right) - 442px));
+  --aim-plate: linear-gradient(158deg, #203940fa, #101d29fb 64%, #112434fb);
+  --aim-line: 1px solid #c7dfe35c;
+  --aim-shadow: 0 4px 18px #0006, inset 0 1px #ffffff10;
+  padding: 0;
   border: 0;
-  background: var(--surface);
+  background: #09161e;
   color: var(--text);
   overflow: hidden;
 }
-.table-aim[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
-.table-aim > header {
+.table-aim > header, .table-aim .aim-aside {
+  position: absolute;
+  z-index: 2;
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
   align-items: center;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 4px;
-  min-width: 0;
+  gap: 9px;
+  padding: 4px;
+  background: var(--aim-plate);
+  border: var(--aim-line);
+  box-shadow: var(--aim-shadow);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.26;
 }
-.table-aim > header strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.table-aim > header {
+  top: var(--aim-top); left: var(--aim-left);
+  width: var(--aim-title-width);
+  min-height: 56px;
+  padding-right: 8px;
+  max-height: 26dvh;
+  overflow: auto;
+}
+.table-aim > header > div { flex: 1; display: grid; gap: 2px; }
+.table-aim > header button { min-width: 46px; }
+.table-aim > header strong { font-size: 16px; }
+.table-aim > header [data-testid=aim-back] svg { display: none; }
+.table-aim > header > div span { color: var(--accent); font-size: 13px; }
 .table-aim > header button { flex: none; }
 .table-aim button:not(.primary), .table-aim select {
   background: var(--surface-2);
   color: var(--text);
-  border-color: var(--border);
+  border: var(--aim-line);
 }
-.table-aim .primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
-.table-aim .info-box { background: var(--accent-bg); color: var(--accent-text); }
-.table-aim button, .aim-roll select { min-height: 44px; min-width: 0; }
-.aim-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 8px;
-  min-height: 0;
+.table-aim .primary {
+  min-width: 114px;
+  max-width: 184px;
+  padding-inline: 14px;
+  font-weight: 700;
+  background: var(--accent);
+  color: #101d28;
+  border-color: #ffe4aa;
+  box-shadow: inset 0 0 0 2px #ac6e3330;
 }
-.aim-aside {
-  min-height: 0;
-  max-height: 32dvh;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow-wrap: anywhere;
-  font-size: 14px;
+.table-aim .primary:disabled { opacity: 1; border-color: #66787c; color: #c1c8c9; background: #364a51; }
+.table-aim button, .aim-roll select { min-height: 46px; min-width: 0; font-size: 14px; padding: 6px 9px; }
+.aim-grid, .aim-grid > [data-testid=spell-map] { position: absolute; inset: 0; }
+.table-aim .aim-aside {
+  bottom: var(--aim-edge); left: var(--aim-left); right: var(--aim-right);
+  max-width: 980px; margin: auto;
+  min-width: 0; max-height: 34dvh; overflow: auto;
+  font-size: 13px;
 }
-.aim-aside > button { flex-shrink: 0; }
+.aim-aside > button { flex: none; }
 .aim-details {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 6px;
-  min-height: 0;
+  gap: 3px;
+  min-width: 0;
+  max-height: min(22dvh, 98px);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 1px;
+  padding: 1px 0 1px 7px;
 }
-.aim-roll { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
-.aim-roll select { flex: 1 1 145px; padding: 6px; font-size: 15px; }
-.aim-roll label, .aim-resolve {
-  display: flex;
-  min-height: 44px;
-  gap: 8px;
+.aim-details .tip, .aim-details .spell-distances { margin: 0; color: var(--text-2); }
+.aim-details .spell-distances { gap: 1px; }
+.aim-details .spell-distance { line-height: 1.2; color: var(--text); }
+.aim-details .spell-distance b { color: #9cecd9; }
+.aim-settings, .aim-roll { display: flex; align-items: center; gap: 4px; }
+.aim-settings { flex-wrap: wrap; }
+.aim-roll select { width: 148px; padding: 4px; font-size: 13px; }
+.aim-roll .aim-privacy, .aim-resolve {
+  display: flex; justify-content: center;
+  margin: 0;
+  min-height: 46px;
+  gap: 6px;
   align-items: center;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }
-.aim-roll label input, .aim-resolve input {
+.aim-roll .aim-privacy { max-width: 116px; padding: 4px; }
+.aim-roll .aim-privacy svg { flex: none; }
+.aim-roll .aim-privacy[aria-pressed=true] { color: #ffe3a8; background: #433622; }
+.table-aim .aim-roll .aim-privacy, .table-aim .aim-resolve {
+  padding: 2px 5px;
+  border: 1px solid #abc8cc47;
+  border-radius: 10px;
+  color: var(--text);
+}
+.aim-resolve input {
   flex: none;
   margin: 0;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   accent-color: var(--accent);
 }
 .aim-warning { color: var(--warn); font-weight: 600; }
-@media (orientation: landscape) and (min-width: 540px), (min-width: 920px) {
-  .aim-grid { grid-template-columns: minmax(0, 1fr) clamp(200px, 30vw, 324px); grid-template-rows: minmax(0, 1fr); }
-  .aim-aside { max-height: none; border-inline-start: 1px solid var(--border); padding-inline-start: 8px; }
-  .aim-details { flex: 1; }
+@media (max-width: 729px) {
+  .table-aim { --aim-title-width: calc(100% - var(--aim-left) - var(--aim-right)); --aim-toolbar: 52px; }
+}
+@media (max-width: 655px) {
+  .table-aim .aim-aside { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  .table-aim .aim-details { grid-column: 1 / -1; max-height: min(11dvh, 85px); }
+  .table-aim .aim-settings { display: flex; flex-wrap: wrap; }
+  .table-aim .aim-roll { display: contents; }
+  .table-aim .aim-roll select { flex: 1 0 103px; min-width: 0; }
+  .table-aim .aim-settings > *, .table-aim .aim-roll .aim-privacy { flex: 1 1 90px; }
+  .table-aim .aim-aside > .primary { grid-column: 2; max-width: 134px; min-width: 88px; padding-inline: 8px; align-self: stretch; }
+}
+@media (max-width: 450px) {
+  .table-aim { --aim-toolbar: 102px; }
+  .table-aim .aim-aside { max-height: 40dvh; }
+  .table-aim .aim-aside > .primary { max-width: 110px; }
+  .table-aim .aim-aside:has(.aim-roll select) .aim-settings { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+  .table-aim .aim-roll select { width: 100%; }
+  .table-aim .aim-aside:has(.aim-roll select) .primary { grid-column: 1 / -1; max-width: none; }
+  .table-aim .aim-aside:has(.aim-roll select) .aim-settings > button,
+  .table-aim .aim-aside:has(.aim-roll select) .aim-resolve { grid-column: 1 / -1; }
+  .table-aim .aim-roll .aim-privacy { max-width: none; }
+}
+/* On short landscape phones the centre is needed for the entire target,
+   so keep title, template and map controls on a single line. */
+@media (orientation: landscape) and (min-width: 530px) and (max-width: 729px) {
+  .table-aim { --aim-title-width: calc(100% - var(--aim-left) - var(--aim-right) - 335px); --aim-toolbar: 0px; }
+  .table-aim > header { gap: 4px; padding: 4px; }
+  .table-aim > header strong { font-size: 14px; }
+  .table-aim > header > div span { font-size: 12px; }
+  .table-aim > header [data-testid=aim-back] span { display: none; }
+  .table-aim > header [data-testid=aim-back] svg { display: inline-block; }
+  .table-aim .aim-aside:not(:has(.aim-roll select)) { display: flex; }
+  .table-aim .aim-aside:not(:has(.aim-roll select)) .aim-settings { flex: none; flex-wrap: nowrap; }
+  .table-aim .aim-aside:not(:has(.aim-roll select)) .aim-settings > * { flex: none; }
+  .table-aim .aim-aside:not(:has(.aim-roll select)) .aim-details { max-height: 18dvh; }
 }

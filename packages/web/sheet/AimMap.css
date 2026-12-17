@@ -56,56 +56,120 @@
 .aim-options[open] > summary::after { content: "▾"; }
 .aim-options > summary::-webkit-details-marker { display: none; }
 :host(:not([data-immersive])) .aim-options > summary { display: none; }
-:host([data-immersive]) { min-height: 0; }
+/* Frame the live board with two floating rails. No command column and
+   no second scrollable page around the pan/zoom target. */
 :host([data-immersive]) .phone.spell-targeting {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-  gap: 5px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  display: grid;
+  padding: var(--aim-top) var(--aim-right) var(--aim-edge) var(--aim-left);
+  width: 100%; height: 100%;
+  align-content: start;
+  align-items: center;
+  justify-content: end;
+  grid-template-columns: auto auto auto;
+  grid-template-rows: 56px;
+  gap: 4px;
+  --safe-top: calc(var(--aim-top) + var(--aim-title-height) + var(--aim-toolbar) + 5px);
+  --safe-bottom: calc(var(--aim-edge) + var(--aim-bar-height) + 6px);
 }
-:host([data-immersive]) .phone.spell-targeting > * { flex: none; }
+:host([data-immersive]) .phone.spell-targeting:has(.aim-summary) { --safe-bottom: calc(var(--aim-edge) + var(--aim-bar-height) + 47px); }
+:host([data-immersive]) .phone.spell-targeting > :is(.modes, footer, .aim-options) { z-index: 1; }
 :host([data-immersive]) .phone.spell-targeting .scroller {
-  flex: 1 1 0;
-  min-height: 100px;
-  max-height: none;
-  container-type: size;
-  background: var(--surface-2);
-  overscroll-behavior: contain;
-}
-:host([data-immersive]) .scroller .board:not(.enlarged) { max-height: 100cqh; }
-:host([data-immersive]) .scroller .board { top: max(0px, calc((100cqh - 100cqw * var(--rows) / var(--cols)) / 2)); }
-:host([data-immersive]) .scroller .board.enlarged { top: auto; }
-:host([data-immersive]) .phone.spell-targeting footer { margin: 0; font-size: 14px; }
-:host([data-immersive]) .phone.spell-targeting button { min-height: 44px; }
-:host([data-immersive]) .phone.spell-targeting p { max-height: 3.5em; overflow: auto; }
-:host([data-immersive]) .aim-options[open] {
   position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 -8px 30px #0003;
-  z-index: 10;
-  max-height: 100%;
-  overflow: auto;
+  inset: 0;
+  width: 100%; height: 100%;
+  max-height: none;
+  display: flex;
+  background: radial-gradient(ellipse at 50% 60%, #284044 10%, #0b171d 90%);
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: 0;
+  scroll-padding: var(--safe-top) var(--aim-right) var(--safe-bottom) var(--aim-left);
 }
-:host([data-immersive]) .aim-options[open] summary { position: sticky; top: 0; }
-@media (max-height: 520px) {
-  :host([data-immersive]) .aim-hint { display: none; }
-  :host([data-immersive]) .phone.spell-targeting { gap: 2px; }
-  :host([data-immersive]) .phone.spell-targeting .modes { width: 59%; }
-  :host([data-immersive]) .modes ~ .aim-options:not([open]) {
-    position: absolute;
-    inset: 0 0 auto auto;
-    width: 40%;
+:host([data-immersive]) .phone .scroller:is([data-map-scaled], :has(.enlarged)) { padding: 49dvh 49vw; }
+:host([data-immersive]) .phone .scroller .board { flex: none; max-height: none; margin: auto; }
+:host([data-immersive]) .phone .scroller:not([data-map-scaled]) .board.enlarged {
+  width: max(100vw, calc(48px * var(--cols)), min(60px * var(--cols), (100dvh - 22px) * var(--cols) / var(--rows)));
+}
+:host([data-immersive]) .phone .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
+  padding: var(--safe-top) var(--aim-right) var(--safe-bottom) var(--aim-left);
+}
+:host([data-immersive]) .phone .scroller:not([data-map-scaled]) .board:not(.enlarged) {
+  width: min(100%, (100dvh - var(--safe-top) - var(--safe-bottom)) * var(--cols) / var(--rows));
+}
+:host([data-immersive]) .phone.spell-targeting footer {
+  grid-column: 3; grid-row: 1; margin: 0; gap: 4px; justify-content: end;
+}
+:host([data-immersive]) .phone.spell-targeting footer > span,
+:host([data-immersive]) .phone.spell-targeting .aim-hint { display: none; }
+:host([data-immersive]) .phone.spell-targeting .modes { grid-column: 1; grid-row: 1; gap: 4px; }
+:host([data-immersive]) .phone.spell-targeting .aim-options { grid-column: 2; grid-row: 1; }
+:host([data-immersive]) .phone.spell-targeting :is(.modes,footer) button,
+:host([data-immersive]) .phone.spell-targeting .aim-options > summary {
+  padding: 6px; min-height: 46px; min-width: 46px;
+  font-size: 13px; text-align: center; border-radius: 11px;
+  background: var(--aim-plate); border: var(--aim-line); box-shadow: var(--aim-shadow);
+  color: var(--text); line-height: 1.2; max-width: 128px;
+}
+:host([data-immersive]) .phone.spell-targeting :is(.modes,footer) button[aria-pressed=true],
+:host([data-immersive]) .phone.spell-targeting .aim-options[open] > summary {
+  color: #ffdf9c; border-color: #ffc766; background: #473823;
+}
+:host([data-immersive]) .phone.spell-targeting .aim-options[open] { z-index: 4; }
+:host([data-immersive]) .phone.spell-targeting .aim-options[open] > :not(summary) {
+  position: absolute;
+  top: var(--safe-top);
+  right: var(--aim-right);
+  width: min(360px, calc(100vw - var(--aim-left) - var(--aim-right)));
+  padding: 8px; overflow: auto;
+  background: var(--surface); border: var(--aim-line); border-radius: 12px;
+  box-shadow: var(--aim-shadow);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+}
+:host([data-immersive]) .phone.spell-targeting .aim-summary {
+  position: absolute;
+  left: var(--aim-left); right: var(--aim-right);
+  bottom: calc(var(--aim-edge) + var(--aim-bar-height) + 4px);
+  margin-inline: auto; max-width: min(92%, 860px); width: fit-content;
+  font-size: 13px;
+}
+:host([data-immersive]) .phone.spell-targeting .aim-summary p {
+  flex: 0 1 auto; max-height: 40px; overflow: auto;
+  padding: 4px 8px; margin: 0;
+  background: var(--aim-plate); color: var(--text);
+  border: var(--aim-line); border-radius: 10px;
+  font-size: 13px; line-height: 1.18;
+}
+:host([data-immersive]) .phone.spell-targeting .aim-summary .aim-risk {
+  border-color: #ff8779; color: #ffdcc8; background: #641f26;
+}
+:host([data-immersive]) .phone.spell-targeting .aim-missing {
+  position: absolute; top: var(--safe-top); left: var(--aim-left); right: var(--aim-right);
+  display: flex; max-width: 500px; margin: auto; align-items: center; gap: 6px;
+  background: var(--surface); padding: 6px; border-radius: 10px;
+}
+@media (max-width: 729px) {
+  :host([data-immersive]) .phone.spell-targeting {
+    padding-top: calc(var(--aim-top) + var(--aim-title-height) + 3px);
+    grid-template-rows: 46px;
   }
-  :host([data-immersive]) .aim-options > summary { font-size: 13px; text-align: center; }
-  :host([data-immersive]) .aim-summary { height: 32px; }
-  :host([data-immersive]) .aim-summary p { max-height: 32px; overflow-y: auto; }
-  :host([data-immersive]) .phone.spell-targeting p { line-height: 1.2; font-size: 13px; }
+}
+@media (max-width: 450px) {
+  :host([data-immersive]) .phone.spell-targeting {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows: 46px 46px;
+  }
+  :host([data-immersive]) .phone.spell-targeting .modes { display: flex; grid-column: 1 / -1; justify-content: center; }
+  :host([data-immersive]) .phone.spell-targeting .modes button:last-child { flex: 1; max-width: 200px; }
+  :host([data-immersive]) .phone.spell-targeting .aim-options { grid-column: 1; grid-row: 2; }
+  :host([data-immersive]) .phone.spell-targeting footer { grid-column: 2; grid-row: 2; }
+  :host([data-immersive]) .phone.spell-targeting:not(:has(.modes)) { grid-template-rows: 0 46px; --aim-toolbar: 56px; }
+  :host([data-immersive]) .phone.spell-targeting .aim-options > summary { max-width: 128px; }
+}
+@media (orientation: landscape) and (min-width: 530px) and (max-width: 729px) {
+  :host([data-immersive]) .phone.spell-targeting { padding-top: var(--aim-top); grid-template-rows: 56px; }
+  :host([data-immersive]) .phone.spell-targeting:has(.modes) .aim-options > summary { max-width: 76px; }
+  :host([data-immersive]) .phone.spell-targeting:has(.modes) .modes button:nth-child(2) { max-width: 94px; }
+  :host([data-immersive]) .phone.spell-targeting:has(.modes) footer [data-testid=hud-focus] { display: none; }
+  :host([data-immersive]) .phone.spell-targeting .aim-options > summary::after { margin-inline-start: 2px; }
 }

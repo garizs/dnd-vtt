@@ -113,13 +113,23 @@ function Draft(props: DraftProps) {
   const obstacle = actor && (value.area ? !canPlace(view, actor, value.area) : targets.some(t => !clearPath(view, actor, t)));
   const shapeMismatch = rule?.area && (!value.area || rule.area.kind !== value.area.kind
     || rule.area.size !== value.area.size || (rule.area.width && rule.area.width !== value.area.width));
-  const manual = distant ? msg('Вне дальности. Решение за мастером.')
-    : obstacle ? msg('На пути преграда. Решение за мастером.')
-    : shapeMismatch ? msg('Для расчёта выберите область заклинания.')
+  const gap = rule?.targetGap;
+  const issue = distant ? msg('Вне дальности. Измените цель или согласуйте с мастером.')
+    : obstacle ? msg('На пути преграда. Измените цель или начало области.')
+    : spell.id === 'hellish-rebuke' && targets.some(t => t.id === actor?.id) ? msg('Выберите существо, которое нанесло вам урон.')
+    : shapeMismatch ? msg('Выберите форму области на карте.')
+    : !aimed ? msg('Коснитесь цели на карте.')
+    : rule && !rule.area && (targets.length > (rule.maxTargets ?? 1) || value.area)
+      ? spell.id === 'magic-missile' ? msg('Для разделения стрел выберите решение мастера.')
+        : msg`Выберите не больше ${rule.maxTargets ?? 1} целей.`
+    : gap && targets.some((a, i) => targets.slice(i + 1).some(b => targetDistance(a, b, gap, view.alternating).distant))
+      ? msg`Цели должны находиться в пределах ${gap} фт друг от друга.`
     : undefined;
-  const calculate = aimed && !manual && auto;
+  // Never silently downgrade an invalid automatic cast to payment only.
+  const calculate = !!rule && !result.manual && auto;
+  const canSubmit = !locked && !blocked && !(calculate && issue);
   const cast = (asRitual: boolean) => {
-    if (locked || (asRitual ? !ritual || ritualBlocked : access.ritualOnly || blocked)) return;
+    if (locked || (asRitual ? !ritual || ritualBlocked : access.ritualOnly || !canSubmit)) return;
     submit(value, asRitual, () => {
       if (!close.current) return;
       close.current();
@@ -128,33 +138,35 @@ function Draft(props: DraftProps) {
   };
 
   const map = <SpellMap view={view} images={images} disabled={disabled} range={range} spellId={spell.id}
-    harmful={!!(result.attack || result.effects?.some(e => e.kind === 'damage'))}
-    single={!!rule && !rule.area && spell.id !== 'magic-missile'}
+    harmful={rule ? rule.type !== 'heal' : !!(result.attack || result.effects?.some(e => e.kind === 'damage'))}
+    single={!!rule && !rule.area && !rule.maxTargets && spell.id !== 'magic-missile'}
     value={value} onChange={setValue} aoe={rule?.area ? { type: rule.area.kind, size: rule.area.size } : spell.aoe} immersive={expanded} />;
+  const price = [combat && economy !== 'passive' && ECONOMY_RU[economy], cost(props)].filter(Boolean).join(' · ');
+  const settings = !access.ritualOnly && !!rule && !result.manual && <div className="aim-settings">
+    <label className="aim-resolve" title={msg('Снять отметку, чтобы мастер определил эффект вручную')}>
+      <input type="checkbox" aria-label={msg('Авторасчёт')} data-testid="aim-resolve" checked={auto} onChange={e => setAuto(e.target.checked)} disabled={disabled} />
+      {auto ? msg('Авто') : msg('Решает мастер')}
+    </label>
+    {calculate && <RollOptions value={roll} change={setRoll} attack={!!rule.attack || !!result.attack} disabled={disabled} />}
+  </div>;
   const details = <>
       {actor && <SpellDistance actor={actor} targets={targets} origin={value.area?.origin}
         range={range} alternating={view.alternating} />}
-      {!value.area && !targets.length && <div className="tip" role="status">{msg('Без целей на карте')}</div>}
-      {aimed && !access.ritualOnly && (manual ?
-        <div className="aim-warning" role="status">{manual}</div> : <>
-          <label className="aim-resolve"><input type="checkbox" data-testid="aim-resolve"
-            checked={auto} onChange={e => setAuto(e.target.checked)} disabled={disabled} />
-            {msg('Рассчитать за столом')}</label>
-          {calculate && <RollOptions value={roll} change={setRoll} attack={!!result.attack} disabled={disabled} />}
-          {(!calculate || !rule || result.manual || (spell.id === 'magic-missile' && targets.length > 1))
-            && <div className="tip">{msg('Последствия определит мастер')}</div>}
-        </>)}
+      {!access.ritualOnly && <>
+        {issue && (calculate || aimed) && <div className="aim-warning" role="status">{issue}</div>}
+        {!calculate && <div className="tip" data-testid="spell-ruling">{msg('Стол спишет стоимость. Эффект определит мастер.')}</div>}
+        {calculate && rule?.rider && <div className="tip" data-testid="spell-rider">{rule.rider}</div>}
+        {calculate && rule?.maxTargets && !issue && <div>{msg`Выбрано ${targets.length} из ${rule.maxTargets}`}</div>}
+      </>}
       {replacing && <div className="warn-box">{msg('Концентрация на «')}{replacing.name}{msg('» закончится.')}</div>}
       {error && <div className="bad-box" role="alert">{error}</div>}
       {unavailable && <div className="warn-box" role="status">{unavailable}</div>}
       {disabled && !error && <div className="tip" role="status">{msg('Ждём ответа стола…')}</div>}
       {!access.ritualOnly && <>
-        <div className="info-box" aria-live="polite">
-          {combat && economy !== 'passive' && <>{ECONOMY_RU[economy]} · </>}{cost(props)}
-        </div>
+        {!expanded && <div className="info-box" aria-live="polite">{price}</div>}
         {blocked && <div className="tip" role="status">{blocked}</div>}
       </>}
-      {ritual && <>
+      {ritual && (!expanded || !combat) && <>
         {/* PHB 2014 pp. 201–202. The sheet supplies the base-level ritual result. */}
         <div className="tip">{ritualBlocked ||
           msg`Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
@@ -163,22 +175,30 @@ function Draft(props: DraftProps) {
       </>}
   </>;
   const confirm = !access.ritualOnly && <button type="button" className="primary" data-testid="sheet-cast"
-    disabled={locked || !!blocked} onClick={() => cast(false)}>{msg('Применить за столом')}</button>;
+    disabled={!canSubmit} onClick={() => cast(false)}>
+      {disabled ? msg('Ждём…') : calculate ? msg('Применить') : msg('Списать вручную')}
+    </button>;
   const cancel = <button type="button" className="ghost" data-testid="sheet-cast-cancel" onClick={onClose}>
         {msg('Отменить выбор')}
       </button>;
-  if (expanded) return <AimDialog title={spell.name + ' · ' + cost(props)} back={() => expand(false)} collapse>
+  if (expanded) return <AimDialog title={spell.name} cost={price} back={() => expand(false)} collapse cancel={() => {
+    onClose();
+    window.dispatchEvent(new Event('dnd:close-combat-panel'));
+  }}>
     {map}
     <aside className="aim-aside">
-      <div className="aim-details">{details}{cancel}</div>
+      <div className="aim-details">{details}</div>
+      {settings}
       {confirm}
     </aside>
   </AimDialog>;
   return <section className="table-spell" aria-label={msg("Применение за столом")}>
     <div className="table-spell-preview">
-      <button type="button" data-testid="aim-expand" onClick={() => expand(true)}>{msg('Прицел на весь экран')}</button>
+      <button type="button" data-testid="aim-expand" className="primary" onClick={() => expand(true)}>
+        {msg('На карту')} · {cost(props)}
+      </button>
       {map}
     </div>
-    <div className="table-spell-controls">{details}{confirm}{cancel}</div>
+    <div className="table-spell-controls">{details}{settings}{confirm}{cancel}</div>
   </section>;
 }

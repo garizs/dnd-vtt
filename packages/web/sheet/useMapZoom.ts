@@ -1,6 +1,32 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
+type Camera = { key: string; zoom: boolean; width: number; x: number; y: number };
+export type BattleCamera = { key: string; session: object; aiming: boolean };
+// A trip to the ordinary sheet unmounts the board. Remember only the camera,
+// scoped to the live socket, scene, grid and actor. Never retain a roster.
+const cameras = new WeakMap<object, Camera>();
+
+function readCamera(frame: Element | null | undefined, key: string): Camera | undefined {
+  const board = frame?.querySelector('.board');
+  if (!frame || !board || frame.hasAttribute('data-route-camera')) return;
+  const rect = frame.getBoundingClientRect(), map = board.getBoundingClientRect();
+  if (!map.width || !map.height) return;
+  return { key, zoom: board.classList.contains('enlarged'), width: map.width,
+    x: (rect.left + rect.width / 2 - map.left) / map.width,
+    y: (rect.top + rect.height / 2 - map.top) / map.height };
+}
+
+function resume(camera?: BattleCamera) {
+  if (!camera) return;
+  if (camera.aiming) {
+    const host = document.querySelector('[data-testid="table-map"][data-hud]');
+    return readCamera(host?.shadowRoot?.querySelector('.scroller'), camera.key);
+  }
+  const previous = cameras.get(camera.session);
+  return previous?.key === camera.key ? previous : undefined;
+}
+
 type Point = { clientX: number; clientY: number };
 type Pair = { x: number; y: number; distance: number };
 type Anchor = Pair & { width: number; fit: number };
@@ -15,10 +41,53 @@ const pair = (a: Point, b: Point): Pair => ({
 
 /** Pinching changes the board's real layout width. Tile selection, hit testing
  * and arrow-key scrolling can all continue to use the same bounding box. */
-export function useMapZoom(cols: number, rows: number) {
+export function useMapZoom(cols: number, rows: number, camera?: BattleCamera) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinching = useRef(false);
-  const [zoom, setZoom] = useState(true);
+  const [initial] = useState(() => resume(camera));
+  const [zoom, setZoom] = useState(initial?.zoom ?? true);
+  const session = camera?.session, key = camera?.key, aiming = camera?.aiming;
+  useLayoutEffect(() => {
+    if (!session || !key || aiming) return;
+    const frame = scroller.current!;
+    const remember = () => {
+      const snapshot = readCamera(frame, key);
+      if (snapshot) cameras.set(session, snapshot);
+    };
+    // The parent screen removes the shadow stylesheet before unmount. Take
+    // the snapshot on real layout/scroll, while map geometry is still valid.
+    const observer = new ResizeObserver(remember);
+    observer.observe(frame);
+    observer.observe(frame.querySelector('.board')!);
+    frame.addEventListener('scroll', remember);
+    return () => {
+      observer.disconnect();
+      frame.removeEventListener('scroll', remember);
+    };
+  }, [session, key, aiming]);
+  useLayoutEffect(() => {
+    const frame = scroller.current!;
+    const board = frame.querySelector<HTMLElement>('.board')!;
+    let release = 0;
+    if (initial?.zoom) {
+      // Board normally centres a new viewport on the hero. Keep the same
+      // physical scale and midpoint when switching from movement to aiming.
+      frame.setAttribute('data-map-gesture', '');
+      frame.style.setProperty('--pinch-width', initial.width + 'px');
+      frame.setAttribute('data-map-scaled', '');
+      const rect = frame.getBoundingClientRect(), box = board.getBoundingClientRect();
+      frame.scrollBy(box.left + initial.x * box.width - rect.left - rect.width / 2,
+        box.top + initial.y * box.height - rect.top - rect.height / 2);
+      release = requestAnimationFrame(() => {
+        release = requestAnimationFrame(() => {
+          if (!pinching.current) frame.removeAttribute('data-map-gesture');
+        });
+      });
+    }
+    return () => {
+      cancelAnimationFrame(release);
+    };
+  }, [initial]);
 
   useLayoutEffect(() => {
     const frame = scroller.current!;

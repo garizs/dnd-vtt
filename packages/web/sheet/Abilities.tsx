@@ -2,6 +2,7 @@ import { msg } from '../src/table/i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { installTableActs, type TableActRequest, type TableActResult } from '@sheet/table/bridge';
 import { derive, type AttackInfo } from '@sheet/rules/derive';
+import { attackOffer } from '@sheet/ui/tabs/attackOffer';
 import { actCards } from '@sheet/rules/acts';
 import { actsFor } from '@sheet/data/personal';
 import { abilityAim } from '@sheet/table/abilityAim';
@@ -22,7 +23,7 @@ type Pending = {
   pool: number;
   resolve: (result: TableActResult) => void;
 };
-type Draft = ({ attack: AttackInfo } | { ability: AbilityChoice }) & {
+type Draft = ({ attack: AttackInfo; offer?: ReturnType<typeof attackOffer> } | { ability: AbilityChoice }) & {
   request: TableActRequest;
   resolve: Pending['resolve'];
   location?: string;
@@ -54,7 +55,7 @@ export function Abilities() {
       if (request.kind === 'attack') {
         const attack = sheet.attacks.find(a => a.uid === request.attackId);
         if (!attack) throw Error(msg('Проверьте оружие и обновите героя за столом.'));
-        setDraft({ ...base, attack });
+        setDraft({ ...base, attack, offer: view.initiative ? attackOffer(c, sheet, attack) : undefined });
       } else {
         const card = request.cards.length === 1 && actCards(c, sheet, actsFor(c)).find(k => k.id === request.cards[0]?.id);
         const spec = card && abilityAim(card, sheet);
@@ -115,7 +116,7 @@ export function Abilities() {
   return <>
     {ready && view && <Outcome view={view} />}
     {dialog && draft && ('attack' in draft
-      ? <AttackDialog {...dialog} attack={draft.attack} submit={aim => confirm({ aim })} />
+      ? <AttackDialog {...dialog} attack={draft.attack} offer={draft.offer} submit={aim => confirm({ aim })} />
       : <AbilityDialog {...dialog} ability={draft.ability} submit={abilityAim => confirm({ abilityAim })} />)}
   </>;
 }

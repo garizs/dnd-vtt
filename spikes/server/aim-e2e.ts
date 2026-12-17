@@ -55,7 +55,7 @@ const mage = {
   v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human',
   classes: [{ classId: 'wizard', level: 5, subclassId: 'evocation' }],
   base: { str: 10, dex: 13, con: 14, int: 15, wis: 12, cha: 10 }, hp: { current: 27 },
-  spells: ['burning-hands', 'magic-missile', 'fireball', 'lightning-bolt'].map(id => ({ id, classId: 'wizard', prepared: true })),
+  spells: ['acid-splash', 'burning-hands', 'magic-missile', 'fireball', 'lightning-bolt'].map(id => ({ id, classId: 'wizard', prepared: true })),
 };
 async function capture(name: string) {
   const okay = await test('aim-dialog').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
@@ -90,6 +90,11 @@ try {
   await phone.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await test('sheet-open-session').tap();
   await test('sheet-join').tap();
+  await test('lobby-waiting').waitFor();
+  for (let i = 0; !view!.lobby?.requests.length && i < 120; i++) await wait(20);
+  const request = view!.lobby?.requests[0];
+  assert(request?.verification && request.name === mage.name);
+  await send({ type: 'decide', request: request.request, accept: true });
   await test('sheet-connected').waitFor();
   const hero = view!.tokens.find(t => t.name === mage.name)!;
   const member = { name: 'Ивар', speed: 30, color: colors[2], at: { x: hero.x, y: hero.y + 1 } };
@@ -143,11 +148,33 @@ try {
   await test('aim-rays').waitFor();
   await capture('05-line');
   await cancel();
+  // SRD 5.1 p. 114. Two creatures must be within 5 ft of each other.
+  await spell('acid-splash');
+  await piece(ally).tap();
+  await piece(nearby).tap();
+  assert(await test('sheet-cast').isEnabled());
+  await test('aim-dialog').getByText('Выбрано 2 из 2').waitFor();
+  await piece(hero.id).tap();
+  assert(await test('sheet-cast').isDisabled());
+  await test('aim-dialog').getByText('Выберите не больше 2 целей.').waitFor();
+  await piece(hero.id).tap();
+  await piece(nearby).tap();
+  await map.getByRole('button', { name: 'Вся карта' }).tap();
+  await piece(distant).tap();
+  assert(await test('sheet-cast').isDisabled());
+  await test('aim-dialog').getByText(/не дальше|в пределах 5 фт друг от друга/).waitFor();
+  await test('aim-resolve').uncheck();
+  await test('spell-ruling').waitFor();
+  assert.equal(await test('sheet-cast').innerText(), 'Списать вручную');
+  await cancel();
   assert.deepEqual(changes(), []);
   await weapon();
   await piece(nearby).tap();
   await test('aim-mode').selectOption('advantage');
-  await test('aim-private').check();
+  assert.equal(await test('aim-private').getAttribute('aria-pressed'), 'false');
+  await test('aim-private').tap();
+  assert.equal(await test('aim-private').getAttribute('aria-pressed'), 'true');
+  await capture('05-private');
   await test('attack-submit').tap();
   await test('aim-outcome').waitFor();
   const attack = changes()[0];
@@ -165,6 +192,11 @@ try {
   const point = await layer.boundingBox();
   assert(point);
   const { cols, rows } = view!.grid ?? { cols: 16, rows: 9 };
+  await layer.tap({ position: { x: point.width - 1, y: point.height - 1 } });
+  await map.locator('.aim-options summary').tap();
+  await map.getByText('X ' + cols + ' · Y ' + rows, { exact: true }).waitFor();
+  await capture('06-edge');
+  await map.locator('.aim-options summary').tap();
   await layer.tap({ position: { x: 4 * point.width / cols, y: 5 * point.height / rows } });
   await test('aim-risk').waitFor();
   await capture('06-sphere');

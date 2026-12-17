@@ -1,4 +1,4 @@
-body:has(.overlay, .roll, dialog[open], .combat-battle[data-panel]) .table-outcome { display: none; }
+body:has(.overlay, .roll, dialog[open], .combat-battle[data-panel], [data-choosing]) .table-outcome { display: none; }
 .table-outcome {
   position: fixed;
   z-index: 800;
@@ -10,17 +10,30 @@ body:has(.overlay, .roll, dialog[open], .combat-battle[data-panel]) .table-outco
   max-width: min(450px, calc(100vw - 20px));
   width: max-content;
   box-sizing: border-box;
-  border: 1px solid var(--accent);
-  color: var(--text);
+  border: 1px solid #bdcdda80;
+  color: #f4f7f4;
   border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 2px 18px #0004;
+  background: linear-gradient(158deg, #203940fc, #101d29fc 64%, #112434fc);
+  box-shadow: 0 4px 18px #0006;
   font-size: 14px;
 }
 @media (max-width: 567px) {
-  .table-outcome { top: calc(env(safe-area-inset-top) + 116px); }
+  .table-outcome { top: calc(env(safe-area-inset-top) + 116px); line-height: 1.22; }
 }
-.table-outcome [role=status] { overflow: auto; max-height: min(22dvh, 146px); padding: 6px 12px; overflow-wrap: anywhere; }
-.table-outcome strong { color: var(--accent-text); }
+.table-outcome [role=status] { overflow: auto; max-height: min(35dvh, 186px); padding: 6px 12px; overflow-wrap: anywhere; }
+.table-outcome strong { display: block; padding-inline-end: 38px; color: #ffda99; }
 .table-outcome p { margin: 2px 0; }
-.table-outcome button { flex: none; min-width: 44px; min-height: 44px; border: 0; font-size: 20px; background: transparent; }
+.table-outcome p:first-of-type { padding-inline-end: 36px; }
+@media (max-width: 360px) {
+  .table-outcome { font-size: 13px; }
+  .table-outcome [role=status] { padding: 6px 8px; }
+}
+.table-outcome button { position: absolute; right: 0; top: 0; min-width: 44px; min-height: 44px; border: 0; font-size: 20px; color: #fff; background: transparent; }
+/* Reserve the space between the initiative strip and the hero for the
+   result on a short portrait display. Keep both tool buttons available. */
+@media (max-width: 567px) and (max-height: 640px) and (orientation: portrait) {
+  .table-outcome { top: calc(env(safe-area-inset-top) + 60px); }
+  body:has(.table-outcome):not(:has(.overlay, .roll, dialog[open], .combat-battle[data-panel], [data-choosing])) .combat-battle .hud-tools {
+    top: auto; bottom: calc(var(--hud-bottom) + 54px);
+  }
+}

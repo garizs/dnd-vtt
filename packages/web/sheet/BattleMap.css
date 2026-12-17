@@ -18,6 +18,9 @@
   max-height: none;
   overflow: auto;
   scrollbar-width: none;
+  /* The whole viewport moves as one under a tall portrait menu. The camera
+     (board centre relative to the frame) is invariant during this preview. */
+  transform: translateY(var(--hud-lift, 0px));
   /* The camera and keyboard cursor use these insets when framing a cell. */
   scroll-padding-top: var(--pad-top);
   scroll-padding-bottom: calc(var(--pad-bottom) + 64px);
@@ -37,7 +40,7 @@
   margin: auto;
 }
 :host([data-hud]) .phone .scroller:not([data-map-scaled]) .board.enlarged {
-  width: max(100vw, calc(48px * var(--cols)), calc((100dvh - 22px) * var(--cols) / var(--rows)));
+  width: max(100vw, calc(48px * var(--cols)), min(60px * var(--cols), (100dvh - 22px) * var(--cols) / var(--rows)));
 }
 :host([data-hud]) .phone .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
   padding: var(--pad-top) var(--pad-right) calc(var(--pad-bottom) + 54px) var(--pad-left);
@@ -48,6 +51,7 @@
 :host([data-hud]) .phone > :is(.turn, .meter, .preview, .move-pending, .ruler-panel),
 :host([data-hud]) .phone footer button {
   position: absolute;
+  visibility: var(--hud-command, visible);
   background: var(--hud-plate);
   border: var(--hud-line);
   border-radius: 11px;
@@ -87,6 +91,9 @@
 :host([data-hud]) .phone footer > span, :host([data-hud]) .phone footer button > span { display: none; }
 :host([data-hud]) .phone footer button:hover:enabled, :host([data-hud]) .phone .initiative-pair button:hover:enabled { background: #3a5150; }
 :host([data-hud]) .phone > .meter { bottom: var(--pad-bottom); left: var(--hud-left); display: grid; gap: 0; margin: 0; padding: 0 6px 3px 0; }
+:host([data-hud]) .phone > .waiting-meter {
+  color: #d2e6ee; padding: 6px 10px; line-height: 1.3; font-size: 12px;
+}
 :host([data-hud]) .phone .meter header { gap: 6px; display: flex; align-items: center; }
 :host([data-hud]) .phone .meter strong { color: #a4ebef; font-size: 13px; white-space: nowrap; }
 :host([data-hud]) .phone .meter .track { margin-left: 6px; height: 4px; background: #486167; }

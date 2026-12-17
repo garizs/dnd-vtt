@@ -9,6 +9,8 @@ import { contains, span } from '@vtt/shared/table/footprint.ts';
 import type { SpellRange } from '@vtt/shared/table/casting.ts';
 import { feetPerCell, planMove } from '@vtt/shared/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { combatFeed } from '../src/table/DisplayFeed.ts';
+import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { Board } from '../src/table/Board.tsx';
 import { EnemyList } from '../src/table/EnemyList.tsx';
 import { useSignals } from '../src/table/Signals.tsx';
@@ -57,18 +59,23 @@ function MapContainer({ spell, immersive, hud, choosing, children }: { spell?: b
 
 type MapBoardProps = ComponentProps<typeof Board> & {
   me: Token; hint: string; onArrow?: (dx: number, dy: number) => Cell;
+  immersive?: boolean;
   focusTarget?: Token;
   focusArea?: Area;
   previewArea?: (area?: Area) => void;
 };
 
-function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...board }: MapBoardProps) {
+function MapBoard({ me, hint, immersive, onArrow, focusTarget, focusArea, previewArea, ...board }: MapBoardProps) {
   const { view, placement } = board;
   const grid = view.grid ?? defaultGrid;
-  const { scroller, zoom, toggleZoom, pinching } = useMapZoom(grid.cols, grid.rows);
+  const hud = !!view.initiative && !!board.signals;
+  const camera = view.initiative && (hud || immersive) ? {
+    key: JSON.stringify([view.locationId, view.art?.id, view.map, grid.cols, grid.rows, me.id, me.x, me.y]),
+    session: combatFeed(view).session, aiming: !!immersive,
+  } : undefined;
+  const { scroller, zoom, toggleZoom, pinching } = useMapZoom(grid.cols, grid.rows, camera);
   const [pan, setPan] = useState(false);
   const title = view.locationName ?? (view.map || view.art ? ru.custom : ru.scene);
-  const hud = !!view.initiative && !!board.signals;
   useRouteCamera(scroller, hud && !view.pendingMove ? board.plan?.path?.cells : undefined,
     span(me), grid.cols, grid.rows, zoom, board.plan?.reason === 'range');
   function centreOnHero() {
@@ -86,8 +93,8 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
   }
   useEffect(() => { setPan(false); }, [placement?.preview?.kind]);
 
-  // Board normally re-centres on the hero when its viewport changes. On the
-  // separate targeting map keep the latest visible choice in frame instead.
+  // Use the actual unobstructed window between the floating controls.
+  // A nearby tap must not pull the field out from under a player's finger.
   const focusId = focusTarget?.id;
   useLayoutEffect(() => {
     const frame = scroller.current!;
@@ -95,13 +102,16 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
     function reveal() {
       if (frame.hasAttribute('data-map-gesture') || frame.querySelector('.area-aim:active')) return;
       const rect = frame.getBoundingClientRect();
+      const styles = getComputedStyle(frame);
+      const l = rect.left + (parseFloat(styles.scrollPaddingLeft) || 0);
+      const r = rect.left + frame.clientWidth - (parseFloat(styles.scrollPaddingRight) || 0);
+      const t = rect.top + (parseFloat(styles.scrollPaddingTop) || 0);
+      const b = rect.top + frame.clientHeight - (parseFloat(styles.scrollPaddingBottom) || 0);
       const piece = focusId && frame.querySelector<HTMLElement>('.piece[data-id="' + CSS.escape(focusId) + '"]');
       if (piece) {
         const box = piece.getBoundingClientRect();
-        if (box.left >= rect.left && box.right <= rect.left + frame.clientWidth &&
-          box.top >= rect.top && box.bottom <= rect.top + frame.clientHeight) return;
-        frame.scrollBy(box.left + box.width / 2 - rect.left - frame.clientWidth / 2,
-          box.top + box.height / 2 - rect.top - frame.clientHeight / 2);
+        if (box.left >= l && box.right <= r && box.top >= t && box.bottom <= b) return;
+        frame.scrollBy((box.left + box.right - l - r) / 2, (box.top + box.bottom - t - b) / 2);
       } else if (focusArea) {
         const map = frame.querySelector('.board')!.getBoundingClientRect();
         // After a rotation show the intersection and the visible hits together.
@@ -116,8 +126,8 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
           right = Math.max(right, box.right);
           bottom = Math.max(bottom, box.bottom);
         }
-        frame.scrollBy((left + right - frame.clientWidth) / 2 - rect.left,
-          (top + bottom - frame.clientHeight) / 2 - rect.top);
+        if (left >= l && right <= r && top >= t && bottom <= b) return;
+        frame.scrollBy((left + right - l - r) / 2, (top + bottom - t - b) / 2);
       }
     }
     reveal();
@@ -179,7 +189,7 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
     );
   }
   return <>
-    <div ref={scroller} className={'scroller' + (pan && zoom && placement ? ' pan' : '')} data-battle={hud || undefined}
+    <div ref={scroller} className={'scroller' + (pan && zoom && placement ? ' pan' : '')} data-battle={hud || immersive || undefined}
       role="group" tabIndex={0} aria-label={title + ' · ' + coord(me) + '. ' + hint + msg(' Масштаб меняется двумя пальцами.')}
       onKeyDown={navigate}
       onPointerDownCapture={event => {
@@ -201,14 +211,14 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
         <span className="phone-location">{focusTarget.name}</span>
         {msg` · ${targetDistance(me, focusTarget, undefined, view.alternating).feet} фт`}
       </span> : <span><span className="phone-location">{board.selected === me.id ? msg('Вы') : title}</span> · {coord(me)}</span>}
-      {hud && <button type="button" onClick={centreOnHero} data-testid="hud-focus" aria-label={msg("К герою")} title={msg("К герою")}><LocateFixed /></button>}
+      {(hud || immersive) && <button type="button" onClick={centreOnHero} data-testid="hud-focus" aria-label={msg("К герою")} title={msg("К герою")}><LocateFixed /></button>}
       {board.signals?.controls}
       {board.signals && <EnemyList key={view.locationId} view={view} images={board.images} />}
       {placement && zoom && <button type="button" title={msg("Сдвигать карту, сохраняя область")} aria-pressed={pan}
         onClick={() => setPan(!pan)}>{msg('Сдвиг')}</button>}
       <button type="button" className="plain" onClick={() => { toggleZoom(); setPan(false); }}
         aria-label={zoom ? ru.overview : ru.closer} title={zoom ? ru.overview : ru.closer}>
-        {zoom ? <Minimize /> : <Maximize />}{!hud && (zoom ? ru.overview : ru.closer)}
+        {zoom ? <Minimize /> : <Maximize />}{!hud && !immersive && (zoom ? ru.overview : ru.closer)}
       </button>
     </footer>
   </>;
@@ -251,6 +261,9 @@ function Movement({ view, images, disabled, send, me, setChoosing }: TableProps 
       selected={me.id} at={allowed && !signals.active ? destination : undefined}
       target={canChoose ? select : undefined} hint={canChoose ? msg('Выберите клетку касанием или стрелками.') : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
+    {!allowed && !me.defeated && view.initiative && <div className="meter waiting-meter">
+      <span>{msg('Скорость')}</span><strong>{effectiveSpeed(me)} {ru.feet}</strong>
+    </div>}
     {plan && !signals.active && <Meter actor={me} plan={plan} view={view} send={send} disabled={disabled || !!pending} />}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">{msg('Вы повержены. Мастер может вернуть вас в бой.')}</p>
@@ -313,6 +326,13 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
   const exclude = (ability ? range : rule?.range) === 'self' ? me.id : undefined;
   const hits = areaTargets(tokens, cells).filter(t => t.id !== exclude);
   const selected = tokens.filter(t => visible.includes(t.id));
+  function unavailable(t: Token) {
+    if (t.id === me?.id && (single && !spellId && !ability || spellId === 'hellish-rebuke')) return true;
+    if (rule?.maxTargets && selected.length >= rule.maxTargets) return true;
+    const gap = rule?.targetGap;
+    if (gap && selected.some(a => targetDistance(a, t, gap, view.alternating).distant)) return true;
+    return distance(t).distant || !clearPath(view, me!, t);
+  }
   const risk = harmful ? friendlyFire(me, preview ? hits : selected) : [];
   const focusTarget = tokens.find(t => t.id === visible.at(-1));
   const distance = (t: Token) => targetDistance(me, t, range, view.alternating);
@@ -338,14 +358,14 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
       </button>
     </div>}
     <p className="aim-hint">{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
-    <MapBoard view={view} spellTokens={tokens} images={images} me={me} placement={placement}
+    <MapBoard view={view} immersive={immersive} spellTokens={tokens} images={images} me={me} placement={placement}
       focusTarget={focusTarget} focusArea={template} previewArea={setDraft}
       aimOverlay={center => <AimLayer actor={me} targets={selected} origin={preview?.origin} grid={grid}
         range={range} alternating={view.alternating} center={center} />}
       aimRisk={new Set(risk.map(t => t.id))}
       aimExclude={exclude}
       getTargetState={template ? undefined : t => visible.includes(t.id) ? 'selected'
-        : distance(t).distant || !clearPath(view, me, t) ? 'distant' : 'available'}
+        : unavailable(t) ? 'distant' : 'available'}
       hint={hint} target={!disabled && !template ? select : undefined}
       onArrow={!disabled && template ? (dx, dy) => {
         const origin = offset(template.origin, dx, dy, view, true);
@@ -361,7 +381,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
     </div>}
     {preview ? <>
       <details className="aim-options" open={!immersive}>
-      {immersive && <summary>{directed ? msg`Угол ${preview.angle}° · Настроить` : msg('Положение области')}</summary>}
+      {immersive && <summary>{directed ? msg`Угол ${preview.angle}°` : msg('Начало')}</summary>}
       <div className="aim-controls">
         <span aria-live="polite">X {preview.origin.x} · Y {preview.origin.y}</span>
         {directed && <div className="aim-angle">
@@ -382,10 +402,10 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
       </div>
       </details>
     </> : <>
-      {visible.length !== targets.length && <>
+      {visible.length !== targets.length && <div className="aim-missing">
         <p role="alert">{msg('Часть выбранных целей больше не видна. Проверьте выбор перед применением.')}</p>
         <button type="button" disabled={disabled} onClick={() => onChange({ targets: visible })}>{msg('Убрать недоступные цели')}</button>
-      </>}
+      </div>}
       <details className="aim-options" open={!immersive}>
       {immersive && <summary>{msg('Выбрать из списка')}</summary>}
       <div className="targets" role="group" aria-label={msg("Видимые участники")}>
@@ -395,6 +415,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
           return <button type="button" key={token.id} aria-pressed={selected}
             disabled={disabled} onClick={event => {
               toggle(token.id);
+              if (immersive) event.currentTarget.closest('details')?.removeAttribute('open');
               if (!selected) event.currentTarget.closest('.spell-targeting')?.querySelector('.scroller')
                 ?.scrollIntoView({ block: 'nearest' });
             }}>
