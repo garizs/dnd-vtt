@@ -144,7 +144,7 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
   } finally { await context.close(); }
 }
 
-const host = lanAddresses()[0]?.ip;
+const host = process.argv.includes('--loopback') ? '127.0.0.1' : lanAddresses()[0]?.ip;
 assert(host, 'Нужен локальный IPv4 для проверки WebKit.');
 const { cert, key } = testCertificate(host);
 const app = Fastify({ https: { cert, key } }) as unknown as FastifyInstance;
