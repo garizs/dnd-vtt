@@ -17,7 +17,7 @@ import './creature-card.css';
 
 type Props = { token: Token; view: View; send: Send; disabled: boolean };
 const signed = (n: number) => n < 0 ? String(n) : '+' + n;
-const speedNames = { fly: msg('Полёт'), climb: msg('Лазанье'), swim: msg('Плавание'), burrow: msg('Копание') };
+const speedNames = { fly: msg('Полёт'), climb: msg('Лазание'), swim: msg('Плавание'), burrow: msg('Копание') };
 
 function SrdReference({ id }: { id: string }) {
   const [entry, setEntry] = useState<MonsterDetails>();
@@ -92,7 +92,7 @@ function Strike({ creature, token, view, send, disabled, close }: CardProps & { 
       {attack && weapon ? <>
         <small>{[attack.reach != null && attack.reach + msg(' фт'),
           range && [range.normal, range.long].filter(Boolean).join('/') + msg(' фт'),
-          msg('Урон ') + attack.damage.replace(/d/i, msg('к'))].filter(Boolean).join(' · ')}</small>
+          msg('Урон ') + attack.damage.replace(/d/gi, msg('к'))].filter(Boolean).join(' · ')}</small>
         <label>{msg('Цель')}
           <select data-testid="creature-target" value={target?.id ?? ''} onChange={e => setTarget(e.target.value)}>
             <option value="">{targets.some(row => !row.problem) ? msg('Выберите цель') : msg('Нет доступных целей')}</option>
@@ -149,7 +149,7 @@ function Card({ creature, token, view, send, disabled }: CardProps) {
         onClick={() => setOpen(true)}><BookOpen />{msg('Карточка')}</button>
       <div role="status" aria-atomic="true">
         {result?.kind === 'digital' && last ? <div className="creature-result" data-testid="creature-result"
-          title={last.label + ' · ' + result.formula + ' = ' + result.total}>
+          title={last.label + ' · ' + result.formula.replaceAll('d', msg('к')) + ' = ' + result.total}>
           <span>{last.label}</span>
           {result.natural != null && <small>{result.natural === 20 ? msg('Крит · 20') :
             result.natural === 1 ? msg('Промах · 1') : msg('к20 · ') + result.natural}</small>}

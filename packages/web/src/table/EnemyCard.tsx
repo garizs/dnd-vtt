@@ -62,7 +62,7 @@ function Facts({ enemy, frame }: { enemy: Enemy; frame?: number }) {
     {enemy.defenses && <span data-testid="enemy-defenses"><strong>{msg('Защита')}</strong> {enemy.defenses}</span>}
     {!!enemy.attacks?.length && <span data-testid="enemy-attacks"><strong>{msg('Атаки')}</strong> {
       enemy.attacks.map(a => a.name + ' ' + (a.hit < 0 ? '−' : '+') + Math.abs(a.hit)
-        + (a.reach == null ? '' : ', ' + a.reach + msg(' фт')) + (a.damage ? msg(', урон ') + a.damage : '')).join(' · ')
+        + (a.reach == null ? '' : ', ' + a.reach + msg(' фт')) + (a.damage ? msg(', урон ') + a.damage.replace(/d/gi, msg('к')) : '')).join(' · ')
     }</span>}
     {enemy.features && <span data-testid="enemy-features"><strong>{msg('Особенности')}</strong> {enemy.features}</span>}
   </div>;
