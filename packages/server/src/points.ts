@@ -17,7 +17,7 @@ const action = z.discriminatedUnion('kind', [
 ]);
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-function local(path: string) {
+export function localBackupPath(path: string) {
   return isAbsolute(path) && !/^(?:\/|\\){2}|[\p{Cc}]/u.test(path)
     && (process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/i.test(path));
 }
@@ -46,7 +46,7 @@ export class GamePoints {
     if (existsSync(this.config)) {
       try {
         const folder = readFileSync(this.config, 'utf8');
-        if (!local(folder) || basename(folder) !== game) throw Error();
+        if (!localBackupPath(folder) || basename(folder) !== game) throw Error();
         this.folder = folder;
       } catch { this.warning = 'Не удалось прочитать настройку. Копии сохраняются рядом с базой.'; }
     }
@@ -110,7 +110,7 @@ export class GamePoints {
       if (command.kind === 'folder') {
         // The caller supplies a local parent, never a manifest path, file
         // name or relative traversal. Isolate profiles using the same disk.
-        if (command.path && !local(command.path)) {
+        if (command.path && !localBackupPath(command.path)) {
           message = 'Укажите полный путь к папке на этом компьютере.';
           return;
         }
