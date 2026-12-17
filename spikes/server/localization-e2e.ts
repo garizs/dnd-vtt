@@ -8,8 +8,10 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { createApp } from '@vtt/server/app.ts';
 import { ensureDir } from './paths.ts';
 
-const [personalBuild, tableBuild, output] = process.argv.slice(2);
-assert(personalBuild && tableBuild && output, 'Укажите пути к сборкам личного листа и стола и к каталогу результатов.');
+const [personalPath, tablePath, output] = process.argv.slice(2);
+assert(personalPath && tablePath && output, 'Укажите пути к сборкам личного листа и стола и к каталогу результатов.');
+const personalBuild = resolve(personalPath);
+const tableBuild = resolve(tablePath);
 const out = ensureDir(resolve(output));
 const hero = {
   v: 1, id: 'magic-missile-review', name: 'Мира', created: true, raceId: 'human',
@@ -64,12 +66,12 @@ function spellRules(card: string) {
 
 async function run() {
   const site = Fastify();
-  await site.register(fastifyStatic, { root: resolve(personalBuild) });
+  await site.register(fastifyStatic, { root: personalBuild });
   const origin = await site.listen({ host: '127.0.0.1', port: 0 });
   let server: Awaited<ReturnType<typeof createApp>> | undefined;
   let browser: Browser | undefined;
   try {
-    const host = server = await createApp({ root: resolve(tableBuild), db: ':memory:', port: 0, address: '127.0.0.1' });
+    const host = server = await createApp({ root: tableBuild, db: ':memory:', port: 0, address: '127.0.0.1' });
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-proxy-server', '--disable-background-networking'] });
     const home = await browser.newPage({ viewport: { width: 390, height: 820 }, hasTouch: true, isMobile: true });
     await home.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -125,10 +127,13 @@ async function run() {
 }
 
 const result = await run();
-const builds = Object.fromEntries(await Promise.all([
+const files = [
   ['personal', resolve(personalBuild, 'index.html')],
   ['game', resolve(tableBuild, 'sheet/index.html')],
   ['table', resolve(tableBuild, 'table.html')],
-].map(async ([mode, file]) => [mode, { file, sha256: createHash('sha256').update(await readFile(file)).digest('hex') }])));
+] as const;
+const builds = Object.fromEntries(await Promise.all(files.map(async ([mode, file]) => [
+  mode, { file, sha256: createHash('sha256').update(await readFile(file)).digest('hex') },
+])));
 await writeFile(resolve(out, 'result.json'), JSON.stringify({ ...result, builds }, null, 2) + '\n');
 console.log('В обеих сборках совпали русские правила заклинания, расчёт 3 и 4 дротиков и описание рюкзака после переноса героя.');
