@@ -26,6 +26,9 @@ async function calibrate(gm: Page, file: Awaited<ReturnType<typeof squareMap>>, 
   const accept = gm.getByTestId('calibration-save');
   await gm.getByTestId('location-map-file').setInputFiles(file);
   await editor.getByText('Сетка найдена на изображении').waitFor();
+  // This scenario places sentries by printed coordinates, one game cell per square.
+  await editor.getByText('Поле 32 × 32').waitFor();
+  await editor.getByTestId('calibration-scale-5').click();
   await editor.getByText('Поле 16 × 16').waitFor();
   for (const [field, value] of [['cell', '64'], ['x', '0'], ['y', '0']] as const) {
     assert.equal(await editor.getByTestId('calibration-' + field).inputValue(), value);

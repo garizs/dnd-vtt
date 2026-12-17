@@ -61,6 +61,7 @@ type Props = {
   select?: (id: string) => void;
   tokenMenu?: (id: string, x: number, y: number) => void;
   target?: (cell: Cell, dragged?: string) => void;
+  getTargetState?: (token: Token) => 'available' | 'distant' | 'selected';
   dragHero?: (id: string | null) => void;
   zoom?: boolean;
   plan?: MovePlan;
@@ -117,7 +118,7 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, tokenMenu, target, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view, images, selected, at, select, tokenMenu, target, getTargetState, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -339,6 +340,7 @@ export function Board({ view, images, selected, at, select, tokenMenu, target, d
       const marker = markers.get(t.id);
       const name = t.name + ' · ' + coord(t);
       return <div key={t.id} data-id={t.id} title={name}
+        data-spell-target={getTargetState?.(t)}
         data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
         aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}

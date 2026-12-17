@@ -1,5 +1,5 @@
 import { msg } from '../src/table/i18n.ts';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { catalog } from '@sheet/data/catalog';
 import { ECONOMY_RU, spellEconomy } from '@sheet/rules/acts';
 import { spellListKey } from '@sheet/rules/listedSpells';
@@ -14,6 +14,7 @@ import { useSession } from './Session.tsx';
 import { SpellMap, type SpellSelection } from './TableMap.tsx';
 import { SpellDistance } from '../src/table/SpellDistance.tsx';
 import { sheetRange } from './spellRange.ts';
+import { visibleSpellTokens } from './spellTargets.ts';
 import './Spell.css';
 
 function cost({ access, result, source, sheet }: TableSpellProps) {
@@ -94,8 +95,10 @@ function Draft(props: DraftProps) {
   const blocked = combat && economy === 'passive' ? msg('Долгое наложение доступно вне боя.') : props.blocked;
   const ritualBlocked = combat ? msg('Завершить ритуал можно вне боя.') : ritual?.blocked;
   const replacing = spell.conc && c.concentration && catalog.spells[c.concentration];
-  const targets = view.tokens.filter(token => !token.hidden && value.targets.includes(token.id));
+  const tokens = useMemo(() => visibleSpellTokens(view), [view]);
+  const targets = tokens.filter(token => value.targets.includes(token.id));
   const actor = view.tokens.find(t => t.id === view.self);
+  const range = sheetRange(spell.range);
   const locked = disabled || !!unavailable || targets.length !== value.targets.length;
   const cast = (asRitual: boolean) => {
     if (locked || (asRitual ? !ritual || ritualBlocked : access.ritualOnly || blocked)) return;
@@ -103,29 +106,34 @@ function Draft(props: DraftProps) {
   };
 
   return <section className="table-spell" aria-label={msg("Применение за столом")}>
-    <SpellMap view={view} images={images} disabled={disabled}
+    <SpellMap view={view} images={images} disabled={disabled} range={range}
       value={value} onChange={setValue} aoe={spell.aoe} />
-    {actor && <SpellDistance actor={actor} targets={targets} origin={value.area?.origin}
-      range={sheetRange(spell.range)} alternating={view.alternating} />}
-    {!value.area && !targets.length && <div className="tip" role="status">{msg('Без целей на карте')}</div>}
-    {replacing && <div className="warn-box">{msg('Концентрация на «')}{replacing.name}{msg('» закончится.')}</div>}
-    {error && <div className="bad-box" role="alert">{error}</div>}
-    {unavailable && <div className="warn-box" role="status">{unavailable}</div>}
-    {disabled && !error && <div className="tip" role="status">{msg('Ждём ответа стола…')}</div>}
-    {!access.ritualOnly && <>
-      <div className="info-box" aria-live="polite">
-        {combat && economy !== 'passive' && <>{ECONOMY_RU[economy]} · </>}{cost(props)}
-      </div>
-      <button type="button" className="primary" data-testid="sheet-cast"
-        disabled={locked || !!blocked} onClick={() => cast(false)}>{msg('Применить за столом')}</button>
-      {blocked && <div className="tip" role="status">{blocked}</div>}
-    </>}
-    {ritual && <>
-      {/* PHB 2014 pp. 201–202. The sheet supplies the base-level ritual result. */}
-      <div className="tip">{ritualBlocked ||
-        msg`Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
-      <button type="button" data-testid="sheet-ritual" disabled={locked || !!ritualBlocked}
-        onClick={() => cast(true)}>{msg('Завершить ритуал · без ячейки')}</button>
-    </>}
+    <div className="table-spell-controls">
+      {actor && <SpellDistance actor={actor} targets={targets} origin={value.area?.origin}
+        range={range} alternating={view.alternating} />}
+      {!value.area && !targets.length && <div className="tip" role="status">{msg('Без целей на карте')}</div>}
+      {replacing && <div className="warn-box">{msg('Концентрация на «')}{replacing.name}{msg('» закончится.')}</div>}
+      {error && <div className="bad-box" role="alert">{error}</div>}
+      {unavailable && <div className="warn-box" role="status">{unavailable}</div>}
+      {disabled && !error && <div className="tip" role="status">{msg('Ждём ответа стола…')}</div>}
+      {!access.ritualOnly && <>
+        <div className="info-box" aria-live="polite">
+          {combat && economy !== 'passive' && <>{ECONOMY_RU[economy]} · </>}{cost(props)}
+        </div>
+        <button type="button" className="primary" data-testid="sheet-cast"
+          disabled={locked || !!blocked} onClick={() => cast(false)}>{msg('Применить за столом')}</button>
+        {blocked && <div className="tip" role="status">{blocked}</div>}
+      </>}
+      {ritual && <>
+        {/* PHB 2014 pp. 201–202. The sheet supplies the base-level ritual result. */}
+        <div className="tip">{ritualBlocked ||
+          msg`Нажмите после наложения с концентрацией · ${ritual.result.spell.cast} + 10 минут · ${ritual.result.slot} ур.`}</div>
+        <button type="button" data-testid="sheet-ritual" disabled={locked || !!ritualBlocked}
+          onClick={() => cast(true)}>{msg('Завершить ритуал · без ячейки')}</button>
+      </>}
+      <button type="button" className="ghost" data-testid="sheet-cast-cancel" onClick={onClose}>
+        {msg('Отменить выбор')}
+      </button>
+    </div>
   </section>;
 }

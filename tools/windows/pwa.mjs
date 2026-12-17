@@ -87,7 +87,7 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   async function reopen() {
     // cold closes the HTTPS server and restarts Chromium on the same temporary profile.
     const page = await cold('granted', observe);
-    await page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
+    await page.locator('.topbar').getByText(hero.name, { exact: true }).waitFor();
     return page;
   }
   async function checkMap(page) {
@@ -114,17 +114,20 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
 
   stage = 'холодный запуск без WAN';
   const page = await reopen();
-  await page.getByText('Подключиться к столу', { exact: true }).tap();
+  await page.getByTestId('sheet-open-session').tap();
+  await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
   await page.getByTestId('sheet-address').fill(new URL(table).host);
   await page.getByTestId('sheet-code').fill(code);
   stage = 'подключение и одобрение';
   await page.getByTestId('sheet-join').tap();
-  await page.getByTestId('lobby-waiting').waitFor();
+  await page.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
   assert(tiles === 0);
   await gm.getByTestId('lobby-accept').click();
   await gm.keyboard.press('Escape');
   stage = 'тайл карты и подтверждённые хиты';
+  await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+  await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   await checkMap(page);
   await damage(5, 6);
   await checkHero(page, 6);
@@ -133,18 +136,24 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   await damage(2, 4);
   tiles = 0;
   const resumed = await reopen();
+  await resumed.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   await checkMap(resumed);
   await checkHero(resumed, 4);
   assert(joins === 1 && logins >= 1 && sockets >= 2);
   stage = 'сохранение и выход';
-  await resumed.getByTestId('sheet-disconnect').tap();
+  await resumed.getByTestId('sheet-open-session').tap();
+  await resumed.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await resumed.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await resumed.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
   const before = sockets;
   stage = 'автономный запуск после выхода';
   const left = await reopen();
-  await left.getByText('Подключиться к столу', { exact: true }).waitFor();
+  await left.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   await checkHero(left, 4);
+  assert.equal(await left.getByTestId('sheet-join').count(), 0);
+  await left.getByTestId('sheet-open-session').tap();
+  await left.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
+  await left.getByTestId('sheet-join').waitFor();
   assert(sockets === before);
 }
 

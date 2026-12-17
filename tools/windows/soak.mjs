@@ -169,12 +169,11 @@ async function monitor(page, role, site) {
 async function joinPlayer(player, i, code) {
   const page = player.page;
   if (values.pwa) {
-    await page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(desktop.origin);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();
-    await page.getByTestId('lobby-waiting').waitFor();
+    await page.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   } else if (!i) {
     // Synthetic human wizard, PHB 2014 pp. 29, 112–114.
     const hero = {
@@ -203,6 +202,7 @@ async function joinPlayer(player, i, code) {
     const row = gm.getByTestId('lobby-request').filter({ hasText: names[i] });
     await row.getByTestId('lobby-accept').click();
     await page.getByTestId('sheet-connected').waitFor();
+    await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
     check(player.view?.sheet?.characterId === player.character, 'sheetBinding');
   }
   await page.getByRole('button', { name: 'Вся карта' }).tap();
@@ -323,7 +323,8 @@ async function offlineParty(players = []) {
       // Post-run only. Start a new browser over the same offline profile and
       // verify the exact hero that was edited on the GM's PC before combat.
       report.phase = 'saved-hero-' + players.length;
-      await page.getByTestId('sheet-disconnect').tap();
+      await page.getByTestId('sheet-open-session').tap();
+      await page.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
       await page.getByRole('button', { name: 'Сохранить и выйти' }).tap();
       await page.getByTestId('sheet-connected').waitFor({ state: 'detached' });
       const offline = await cold('granted');

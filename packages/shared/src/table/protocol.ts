@@ -14,19 +14,28 @@ import { markChange, type MapMark, type PublicMark } from './marks.ts';
 import { groupCommand } from './groups.ts';
 import { initiativeInput, type CollectionView } from './collection.ts';
 import { maxZoom } from './camera.ts';
-import { maxSignalPoints } from './distance.ts';
+import { feetPerCell, maxSignalPoints } from './distance.ts';
 import { maxWaypoints, terrainChange, type Terrain, type Ground, type Strictness, type WallInk } from './terrain.ts';
 import { youtubeTrack, type YouTubeTrack } from './youtube.ts';
 
 export const cols = 16;
 export const rows = 9;
 export const maxAxis = 200;
+export const maxCellPx = 32768;
 const axis = z.int().min(1).max(maxAxis);
 export const grid = z.object({
-  cols: axis, rows: axis, cellPx: z.number().min(1).max(32768),
+  // PHB 2014 p. 192. cellPx is always the 5 ft game step. Older scenes
+  // already use that step, with no distinct scale for the printed artwork.
+  cols: axis, rows: axis, cellPx: z.number().min(1).max(maxCellPx),
+  printedFeet: z.number().positive().optional(),
   offsetX: z.number().min(0).max(32768), offsetY: z.number().min(0).max(32768),
   color: z.string().regex(/^#[0-9a-f]{6}$/i), opacity: z.number().min(0).max(1),
   thickness: z.number().min(0.5).max(5),
+}).refine(({ cellPx, printedFeet }) => {
+  if (printedFeet === undefined) return true;
+  const pitch = cellPx * (printedFeet / feetPerCell);
+  // Allow a rounding error at the two limits of the pixel editor.
+  return pitch >= 1 - Number.EPSILON && pitch <= maxCellPx * (1 + Number.EPSILON);
 });
 export type Grid = z.infer<typeof grid>;
 export const defaultGrid: Grid = {
@@ -132,7 +141,8 @@ export const command = z.discriminatedUnion('type', [
     reveal: reveal.optional(), dossier: dossier.optional(), figure: figure.optional(),
   }),
   look.extend({ type: z.literal('edit'), id, stats: stats.optional(), reach, figureRevision: revision.optional() }),
-  z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional() }),
+  z.object({ type: z.literal('health'), id, revision, change: healthChange, deathSaves: deathSaves.optional(),
+    showDamage: z.literal(true).optional() }),
   z.object({ type: z.literal('inspiration'), id, revision, active: z.boolean() }),
   z.object({ type: z.literal('slots'), id, revision, change: slotChange }),
   z.object({
@@ -233,6 +243,23 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   /** Filtered by the server for players and the table display only. */
   enemy?: Enemy;
 };
+/** Private historical positions, without live stats, portraits or sheet data. */
+export type CastPosition = Pick<Token, 'id' | 'name' | 'x' | 'y' | 'figure' | 'hidden'> & { fogged?: boolean };
+export type CastSnapshot = {
+  caster: CastPosition & Pick<Token, 'kind' | 'color'>;
+  alternating: boolean;
+  targets: CastPosition[];
+};
+export type CastNotice = {
+  id: string; operation: string; label: string; targets: string[]; area?: Area; level: number;
+  range?: SpellRange; attack?: number; save?: NonNullable<HeroProfile['spells'][number]['save']>;
+  /** Absent for targeted spells and area notices from older journals. */
+  snapshot?: CastSnapshot;
+};
+/** A short-lived change on the public screen. Never include remaining HP or the GM's undo ticket. */
+export type DisplayImpact = { id: string; token: string; expiresAt: number } & (
+  { lost: number; absorbed: number } | { corrected: true }
+);
 export interface View {
   campaign?: { id: string; name: string; rules: string; version: number };
   campaigns?: { id: string; name: string }[];
@@ -245,6 +272,7 @@ export interface View {
   signal?: { id: string; points: Cell[]; from?: string };
   /** One display frame after a committed move. The path includes both endpoints. */
   trail?: { id: string; token: string; path: Cell[]; expiresAt: number };
+  impacts?: DisplayImpact[];
   alternating?: boolean;
   strictness?: Strictness;
   terrain?: Terrain;
@@ -253,10 +281,8 @@ export interface View {
   terrainRevision?: number;
   terrainSource?: boolean;
   fogRevision?: number;
-  casts?: {
-    id: string; operation: string; label: string; targets: string[]; area?: Area; level: number;
-    range?: SpellRange; attack?: number; save?: NonNullable<HeroProfile['spells'][number]['save']>;
-  }[];
+  /** GM only. Never include in the TV preview or public projection. */
+  casts?: CastNotice[];
   sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
     build: string;
     level: number;

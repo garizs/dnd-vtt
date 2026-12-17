@@ -11,9 +11,11 @@ dialog:has(> .calibration) > header { margin-bottom: 10px; }
 .calibration-file, .calibration-mark, .calibration-actions, .calibration-look,
 .calibration-result > div, .calibration-slider span { display: flex; align-items: center; gap: 8px; }
 .calibration-file { min-width: 0; gap: 4px; }
-.calibration-file > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calibration-file > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calibration-file small { margin-inline: 5px; white-space: nowrap; }
 .calibration-file button.icon { padding: 5px; min-width: 32px; min-height: 32px; }
+.calibration-file .calibration-far { padding: 5px 8px; min-height: 32px; gap: 5px; font-size: 12px; white-space: nowrap; }
+.calibration-far svg { width: 16px; height: 16px; }
 .calibration-stage {
   display: flex;
   container-type: size;
@@ -23,20 +25,31 @@ dialog:has(> .calibration) > header { margin-bottom: 10px; }
   border: 1px solid var(--edge);
   border-radius: 8px;
 }
-.calibration-stage > svg { height: auto; margin: auto; user-select: none; }
+.calibration-stage > svg { flex: none; max-width: none; height: auto; margin: auto; user-select: none; }
 .calibration-stage > svg.measurable { cursor: crosshair; touch-action: none; }
+.calibration-stage > svg.measurable[data-tool=shift] { cursor: move; }
+.calibration-stage > svg.measurable[data-tool=stretch] { cursor: nwse-resize; }
+.calibration-stage > svg:not(:hover):not(:active) .calibration-guide { visibility: hidden; }
 .calibration-stage > svg > * { pointer-events: none; }
-.calibration-mark button { min-height: 35px; padding: 5px 12px; white-space: nowrap; }
+.calibration-mark { flex-wrap: wrap; gap: 6px; }
+.calibration-mark button { min-height: 35px; padding: 5px 9px; white-space: nowrap; font-size: 13px; }
 .calibration-mark button[aria-pressed=true] { color: var(--gold); border-color: #9b8152; background: #393327; }
-.calibration-mark small { margin-left: 4px; }
-.calibration-settings { display: flex; flex-direction: column; gap: 15px; padding-left: 22px; border-left: 1px solid var(--edge); }
+.calibration-mark small { margin-left: 4px; flex: 1 1 205px; }
+.calibration-settings { display: flex; flex-direction: column; gap: 12px; padding-left: 22px; border-left: 1px solid var(--edge); }
 .calibration-result > div { color: var(--gold); font-size: 18px; margin-bottom: 4px; }
 .calibration-fields { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .calibration-fields label { min-width: 0; }
 .calibration-fields input { padding: 7px; font-size: 15px; }
 .calibration-fields input[aria-invalid=true] { border-color: #ff957a; }
 .calibration-fields input[readonly] { color: var(--muted); background: var(--bg); }
-.calibration-look { border-top: 1px solid var(--edge); padding-top: 15px; }
+.calibration-scale { display: grid; gap: 6px; font-size: 13px; }
+.calibration-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 5px; }
+.calibration-presets button { padding: 5px 8px; min-height: 35px; min-width: 0; }
+.calibration-presets button[aria-pressed=true] { border-color: var(--gold); background: #393327; color: var(--gold); }
+.calibration .calibration-scale label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.calibration-scale input { width: 48%; min-height: 34px; padding: 5px 8px; }
+.calibration-scale small { color: #a0e0c7; }
+.calibration-look { border-top: 1px solid var(--edge); padding-top: 12px; }
 .calibration-look .check { font-size: 15px; color: inherit; }
 .calibration-look input[type=color] { margin-left: auto; width: 45px; padding: 3px 6px; min-height: 34px; cursor: pointer; }
 .calibration-look input[type=checkbox] { margin: 0; }
@@ -48,12 +61,23 @@ dialog:has(> .calibration) > header { margin-bottom: 10px; }
 .calibration-settings small[role=alert] { margin: 0; }
 .calibration-submit { display: grid; gap: 8px; margin-top: auto; }
 .calibration-actions .primary { flex: 1; }
+@media (min-width: 771px) and (max-height: 800px) {
+  .calibration-settings { gap: 9px; }
+  .calibration-map { grid-template-rows: auto minmax(230px, 1fr) auto; }
+  .calibration-look { padding-top: 9px; }
+}
 @media (max-width: 770px) {
   dialog:has(> .calibration) { padding: 16px; }
   .calibration { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .calibration-map { grid-template-rows: auto clamp(140px, min(29dvh, 55vw), 360px) auto; }
   .calibration-settings { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--edge); gap: 10px; }
   .calibration-fields label { font-size: 12px; }
-  .calibration-mark { flex-wrap: wrap; }
   .calibration-mark small { flex: 1 1 155px; margin: 0; }
+}
+@media (max-width: 550px), (min-width: 771px) and (max-width: 880px) {
+  .calibration-file { flex-wrap: wrap; }
+  .calibration-file > span { flex: 1 1 100%; }
+  .calibration-file small { margin-right: auto; }
+  .calibration-mark button { flex: 1; padding-inline: 6px; }
+  .calibration-mark small { flex-basis: 100%; }
 }

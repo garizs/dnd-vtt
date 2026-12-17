@@ -57,7 +57,8 @@ function views(frames: Response[]): View[] {
 
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
-  await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled' });
+  await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled',
+    style: '[data-testid=sheet-session] input { color: transparent !important; -webkit-text-fill-color: transparent !important; }' });
 }
 
 async function phone(width: number, height: number) {
@@ -79,8 +80,12 @@ async function loadHero(page: Page, file: object, name: string) {
   if (file === backup) await page.locator('button.card').filter({ hasText: name }).tap();
   await page.locator('.topbar').getByText(name, { exact: true }).waitFor();
   await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Лист' }).waitFor();
+}
+
+async function openSession(page: Page) {
   await page.getByRole('button', { name: 'Открыть стол' }).tap();
-  await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await page.getByTestId('sheet-session').getByTestId('sheet-code').waitFor();
+  await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Лист' }).waitFor();
 }
 
 function checkProjection(frames: Response[], hiddenId: string, ownId?: string) {
@@ -154,6 +159,7 @@ try {
 
   await wizard.goto(origin + '/sheet/?code=' + code);
   await loadHero(wizard, backup, mage.name);
+  await openSession(wizard);
   const preview = wizard.locator('.session-profile');
   for (const value of [mage.name, 'HP 17/20 +2', 'КД 12', 'Инициатива +2', '30 фт']) {
     await preview.getByText(value, { exact: true }).waitFor();
@@ -163,6 +169,8 @@ try {
   await capture(wizard, 'profile-360');
   await wizard.getByTestId('sheet-join').tap();
   await wizard.getByTestId('sheet-connected').waitFor();
+  await wizard.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   const profile = owner.sent.find(f => f.type === 'join')?.profile;
   assert(profile);
   assert.equal(profile.name, mage.name);
@@ -173,7 +181,7 @@ try {
   assert.equal(profile.spells.find(s => s.id === 'burning-hands')?.save?.dc, 13);
   await other.goto(origin + '/sheet/');
   await loadHero(other, ally, ally.name);
-  await other.getByText('Подключиться к столу', { exact: true }).tap();
+  await openSession(other);
   await other.getByRole('button', { name: 'Цвет 2', exact: true }).tap();
   await other.getByTestId('sheet-code').fill(code);
   await other.getByTestId('sheet-join').tap();
@@ -288,6 +296,10 @@ try {
   await gm.getByText('Передать ход', { exact: true }).click();
   await tv.locator('[data-initiative-role=current]').getByText(mage.name).waitFor();
   const invitation = wizard.getByTestId('sheet-enter');
+  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await wizard.getByTestId('table-map').getByText('Ваш ход').waitFor();
+  assert.equal(await invitation.count(), 0);
+  await wizard.locator('.bottomnav').getByText('Магия').tap();
   await invitation.waitFor();
   await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
   await capture(wizard, 'invitation-360');
@@ -385,6 +397,7 @@ try {
   await pending.click();
   const missile = gm.getByRole('dialog', { name: 'Волшебная стрела' });
   await missile.getByText('Мира · Уровень 2').waitFor();
+  await missile.getByText('Выбранные цели', { exact: true }).waitFor();
   await missile.getByText('Волк · M6').waitFor();
   await missile.getByTestId('spell-distances').getByText('45 фт', { exact: true }).waitFor();
   await missile.getByText('Дальность 120 фт').waitFor();
@@ -450,7 +463,7 @@ try {
   assert.equal(settled.chars[profile.characterId].hp.current, 11);
   assert.deepEqual(settled.chars[spare], previous.chars[spare]);
   await wizard.reload();
-  await wizard.getByRole('button', { name: 'Открыть стол' }).tap();
+  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   await wizard.getByTestId('sheet-connected').waitFor();
   await map.getByTitle('Мира · D5').waitFor();
   await map.getByText('25 / 30 фт').waitFor();
@@ -508,6 +521,8 @@ try {
   await slots.filter({ hasText: '2/6' }).waitFor();
   await pending.click();
   const sphere = gm.getByRole('dialog', { name: 'Дребезги' });
+  await sphere.getByText('В области при применении', { exact: true }).waitFor();
+  await sphere.getByText('Расход записан. Преграды, спасброски и урон определяет мастер.', { exact: true }).waitFor();
   await sphere.getByText('Волк · M6').waitFor();
   await sphere.getByText('Вожак · N3 · скрыт').waitFor();
   await capture(gm, 'gm-area');
@@ -523,7 +538,8 @@ try {
   await capture(tv, 'tv-area');
 
   // Explicit exit keeps the same confirmed resources and stops automatic login.
-  await wizard.getByTestId('sheet-disconnect').tap();
+  await wizard.getByTestId('sheet-open-session').tap();
+  await wizard.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await wizard.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await wizard.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
   await wizard.waitForFunction('navigator.serviceWorker.controller !== null');
@@ -548,6 +564,7 @@ try {
   await wizard.locator('button.card').filter({ hasText: reserve.name }).waitFor();
   // The earlier download opens independently, without replacing the newer local character.
   await loadHero(wizard, saved, mage.name);
+  await wizard.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   await hp.getByText('11', { exact: true }).waitFor();
   await wizard.locator('.bottomnav').getByText('Магия').tap();
   assert.equal(await wizard.locator('.slots .slot.used').count(), 2);
@@ -559,6 +576,7 @@ try {
   const transfer = observe(replacement);
   await replacement.goto(origin + '/sheet/?code=' + code);
   await loadHero(replacement, saved, mage.name);
+  await openSession(replacement);
   await replacement.getByTestId('sheet-recover').tap();
   const pin = await replacement.getByTestId('sheet-pin').innerText();
   assert.match(pin, /^\d{6}$/);
@@ -579,7 +597,7 @@ try {
   checkProjection(transfer.received, hiddenId, imported.characterId);
   await capture(replacement, 'transfer-360');
   await replacement.reload();
-  await replacement.locator('.bottomnav').getByText('Бой').tap();
+  await replacement.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   await replacement.getByTestId('sheet-connected').waitFor();
   assert.equal(transfer.sent.filter(c => c.type === 'join').length, 0);
 
@@ -622,6 +640,7 @@ try {
   assert.equal(owned.notes, mage.notes);
   assert.equal(owned.slotsUsed.reduce((sum: number, n: number) => sum + n, 0), 4);
   assert(!Object.hasOwn(owned, 'turn'));
+  await replacement.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   const restoredHP = replacement.locator('.card').filter({ has: replacement.getByRole('heading', { name: 'Хиты', exact: true }) });
   await restoredHP.getByPlaceholder('Число').fill('1');
   await restoredHP.getByRole('button', { name: 'Лечение', exact: true }).tap();

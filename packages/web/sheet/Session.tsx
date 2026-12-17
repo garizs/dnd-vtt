@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import type { Character } from '@sheet/rules/character';
 import { contextualRollMode } from '@sheet/rules/rollcontext';
 import { useStore, useCurrent, installTableSession, commitTableResources } from '@sheet/state/store';
-import { TableProvider, type TableCombatProps, type TableInvitationProps } from '@sheet/table/bridge';
+import { TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
@@ -57,12 +57,10 @@ export const useSession = () => useContext(Context)!;
 
 function Invitation({ enter, inCombat }: TableInvitationProps) {
   const { bound, view, disabled, enterCombat, focusInitiative } = useSession();
-  const [entered, setEntered] = useState(false);
   useLayoutEffect(() => {
     enterCombat.current = enter;
     return () => { enterCombat.current = null; };
   }, [enterCombat, enter]);
-  useEffect(() => { setEntered(false); }, [view?.locationId, !!view?.initiative, bound]);
   if (inCombat || !bound || !view || disabled) return null;
   if (focusInitiative && view.self) {
     const result = view.initiativeCall?.entries[view.self];
@@ -74,10 +72,10 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
       </button>
     </div>;
   }
-  if (!view.initiative || entered) return null;
+  if (!view.initiative) return null;
   return <div className="session-banner">
-    <span role="status"><b>{msg('Начался бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative?.round}</small></span>
-    <button className="primary" data-testid="sheet-enter" onClick={() => { setEntered(true); enter(); }}>{msg('Вступить в бой')}</button>
+    <span role="status"><b>{msg('Идёт бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative.round}</small></span>
+    <button className="primary" data-testid="sheet-enter" onClick={enter}>{msg('Вернуться в бой')}</button>
   </div>;
 }
 
@@ -137,8 +135,7 @@ function Join({ c, sheet }: TableCombatProps) {
     setSubmit('join');
     connect(target);
   }
-  return <details className="session-card" open={!!invite || active || undefined}>
-    <summary>{msg('Подключиться к столу')}</summary>
+  return <div className="session-card">
     <p>{msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
     {profile && <div className="session-profile">
       <div className="session-name">
@@ -168,7 +165,7 @@ function Join({ c, sheet }: TableCombatProps) {
       onClick={() => { setSubmit('recover'); connect(target!); }}>{msg('Продолжить с другого телефона')}</button>
     {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
       onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? msg('Изменить адрес') : msg('Отмена')}</button>}
-  </details>;
+  </div>;
 }
 
 function resourceSummary(c: Character) {
@@ -179,33 +176,61 @@ function resourceSummary(c: Character) {
     c.concentration && msg('Концентрация'), c.toggles.rage && msg('Ярость')].filter(Boolean).join(' · ');
 }
 
-function Combat(props: TableCombatProps) {
-  const session = useSession();
-  const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict, canSave } = session;
+function SessionDialog({ close, showMap, c, sheet }: TableSessionProps) {
+  const { view, bound, error, leave, busy, waiting, pin, canSave } = useSession();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const box = dialog.current!;
+    box.showModal();
+    return () => box.close();
+  }, []);
   const [confirm, setConfirm] = useState(false);
   const disconnect = useRef<HTMLButtonElement>(null);
   function cancelExit() {
     setConfirm(false);
     disconnect.current?.focus();
   }
+  const storageError = useStore(s => s.storageError);
+  return <dialog className="sheet-session-dialog" ref={dialog} aria-labelledby="sheet-session-title" data-testid="sheet-session"
+    onCancel={e => {
+      if (e.target !== e.currentTarget) return;
+      e.preventDefault();
+      if (confirm) cancelExit(); else close();
+    }}>
+    <div className="session-heading">
+      <h2 id="sheet-session-title">{bound ? msg('За столом') : waiting || pin || view ? msg('Игровой стол') : msg('Подключиться к столу')}</h2>
+      <button className="ghost" data-testid="sheet-close-session" aria-label={msg('Закрыть')} onClick={close}>✕</button>
+    </div>
+    {!bound ? <Join key={c.id} c={c} sheet={sheet} /> : <section className="session-card">
+      <div className="session-name"><strong>{c.name}</strong></div>
+      <p>{view?.locationName ?? msg('Подключение сохранено.')}</p>
+      {error && <p role="alert">{error}</p>}
+      {!confirm && <button className="primary" data-testid="sheet-show-map" onClick={showMap}>
+        {view?.initiative ? msg('Вернуться в бой') : msg('Открыть карту')}
+      </button>}
+      <button ref={disconnect} aria-expanded={confirm} data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>
+        {msg('Отключиться')}
+      </button>
+      {confirm && <div className="session-leave" role="group" aria-label={msg('Выход из сессии')}>
+        <p>{storageError ?? (!canSave ? msg('При выходе останется последняя сохранённая версия героя.')
+          : msg('Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.'))}</p>
+        {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>{msg('Сохранить и выйти')}</button>}
+        {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>{msg('Выйти без новых изменений')}</button>}
+        <button onClick={cancelExit}>{msg('Отмена')}</button>
+      </div>}
+    </section>}
+  </dialog>;
+}
+
+function Combat(props: TableCombatProps) {
+  const session = useSession();
+  const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict } = session;
   const selected = useStore(s => s.rollMode);
   const set = useStore(s => s.setRollMode);
-  const storageError = useStore(s => s.storageError);
-  if (!bound || !view) return <Join key={props.c.id} {...props} />;
+  if (!bound || !view) return null;
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
-    <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b>
-      <button ref={disconnect} aria-expanded={confirm} data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}
-        onKeyDown={e => { if (confirm && e.key === 'Escape') cancelExit(); }}>{msg('Отключиться')}</button>
-    </div>
-    {confirm && <div className="session-leave" role="group" aria-label={msg('Выход из сессии')}
-      onKeyDown={e => { if (e.key === 'Escape') cancelExit(); }}>
-      <p>{storageError ?? (!canSave ? msg('При выходе останется последняя сохранённая версия героя.')
-        : msg('Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.'))}</p>
-      {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>{msg('Сохранить и выйти')}</button>}
-      {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>{msg('Выйти без новых изменений')}</button>}
-      <button onClick={cancelExit}>{msg('Отмена')}</button>
-    </div>}
+    <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b></div>
     {error && <p role="alert">{error}</p>}
     {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
     {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
@@ -297,7 +322,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const confirmed = candidate?.sheet?.characterId === hero ? candidate : undefined;
   const local = useStore(s => s.chars[hero]);
   const storageError = useStore(s => s.storageError);
-  // Join unmounts when the player changes tabs. Keep the exact immutable
+  // Join unmounts when the player closes the dialog. Keep the exact immutable
   // version behind the outgoing profile until its private view is applied.
   const [submitted, setSubmitted] = useState<Character>();
   const send: Send = (command, done) => {
@@ -419,7 +444,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     {bound && <Abilities key={'acts-' + hero} />}
     <PlayerSignals view={bound ? view : undefined} status={status}>
       <TableProvider value={{
-        Combat, Invitation, focusInitiative,
+        Combat, Session: SessionDialog, Invitation, focusInitiative,
+        fighting: bound && !!confirmed?.initiative,
+        status: !active ? undefined : waiting || pin ? 'waiting' : !ready ? 'offline'
+          : !bound || proposed || diverged ? 'attention' : view?.paused ? 'paused' : 'connected',
         ...(bound ? { Turn, Spell, project: (c: Character) => !proposed && !diverged && current?.id === c.id ? current : c } : {}),
       }}>{children}</TableProvider>
     </PlayerSignals>

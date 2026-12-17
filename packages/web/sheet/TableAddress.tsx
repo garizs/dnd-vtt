@@ -104,6 +104,9 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
     }, { once: true });
     window.addEventListener('pagehide', stop, { signal });
     window.addEventListener('keydown', event => {
+      // The scanner is nested in the connection dialog. Escape closes only
+      // the top layer, even if the browser dispatches cancel after keydown.
+      if (event.key === 'Escape') event.preventDefault();
       if (event.key === 'Escape' || event.key === 'Control' || event.ctrlKey) stop();
     }, { signal });
     document.addEventListener('visibilitychange', stop, { signal });

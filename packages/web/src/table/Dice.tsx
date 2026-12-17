@@ -1,10 +1,11 @@
 import { msg } from './i18n.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dices, Eye, LockKeyhole, PenLine } from 'lucide-react';
 import { formulaLimit, parseFormula, physicalLimit, type Roll, type RollMode } from '@vtt/shared/table/dice.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Editor.tsx';
+import { DisplayImpacts } from './DisplayImpacts.tsx';
 import './dice.css';
 
 type Props = { view: View; send: Send; disabled: boolean; error: string };
@@ -143,22 +144,51 @@ export function Dice({ view, send, disabled, error }: Props) {
   </>;
 }
 
-// The TV and the server run on the GM's computer. Reopening a scene must
-// neither replay an old result nor restart its timer on unrelated updates.
+// Only animate confirmed faces. The server has already chosen the retained
+// d20, modifiers and total. A physical result never goes through this path.
+function RolledFaces({ roll }: { roll: Extract<Roll, { kind: 'digital' }> }) {
+  const terms = parseFormula(roll.formula)?.terms;
+  const faces = roll.groups.flatMap((group, i) => group.values.map((value, j) => ({
+    value, sides: terms?.[i]?.sides, sign: j === 0 ? group.sign : 0, dropped: group.dropped === j,
+  })));
+  // Bound the area of the map used by exceptional rolls (up to 50 dice).
+  const shown = faces.slice(0, 8);
+  return <div className="tv-faces" data-testid="tv-faces">
+    {shown.map(({ value, sides, sign, dropped }, i) => <span className="tv-term" key={i}>
+      {sign < 0 ? '−' : sign && i > 0 ? '+' : null}
+      {sides ? <span className="tv-face" data-die={sides} data-dropped={dropped || undefined}
+        style={{ '--order': i } as CSSProperties}>
+        {dropped ? <s title={msg('Не учитывается')}>{value}</s> : value}
+      </span> : <span className="tv-modifier">{value}</span>}
+    </span>)}
+    {faces.length > shown.length && <span className="tv-more">{msg('ещё ')}{faces.length - shown.length}</span>}
+  </div>;
+}
+
+// The server sends live events only. A new snapshot can contain the same
+// events, so always use their original deadlines and stable animation keys.
 export function DisplayRoll({ view }: { view: View }) {
   const latest = view.rolls?.[0];
-  const [expired, setExpired] = useState<string>();
-  const until = (latest?.at ?? 0) + 5500;
+  const [, refresh] = useState(0);
+  const now = Date.now();
+  const roll = latest?.visibility === 'public' && latest.at + 5500 > now ? latest : undefined;
+  const impacts = view.impacts?.filter(hit => hit.expiresAt > now) ?? [];
+  const until = Math.min(roll ? roll.at + 5500 : Infinity, ...impacts.map(hit => hit.expiresAt));
   useEffect(() => {
-    if (!latest) return;
-    const timer = window.setTimeout(() => setExpired(latest.id), Math.max(0, until - Date.now()));
+    if (!Number.isFinite(until)) return;
+    const timer = window.setTimeout(() => refresh(n => n + 1), Math.max(0, until - Date.now()) + 1);
     return () => window.clearTimeout(timer);
-  }, [latest?.id, until]);
-  if (!latest || latest.visibility !== 'public' || expired === latest.id || until <= Date.now()) return null;
-  return <div className={'dice-display' + naturalClass(latest)} key={latest.id} data-testid="dice-display" role="status">
-    <strong className="dice-value">{latest.total}</strong>
-    <div><strong>{participant(view, latest)}</strong><small>{description(latest)}</small></div>
-    {latest.kind === 'digital' && (latest.natural === 1 || latest.natural === 20) &&
-      <span className="dice-natural">{msg('На кубе ')}{latest.natural}</span>}
-  </div>;
+  }, [until]);
+  if (!roll && !impacts.length) return null;
+  return <>
+    {roll && <div className={'dice-display' + naturalClass(roll)} key={roll.id}
+      data-testid="dice-display" role="status">
+      <div className="tv-sum"><small>{msg('Итог')}</small><strong className="dice-value">{roll.total}</strong></div>
+      <div className="tv-caption"><strong>{participant(view, roll)}</strong><small>{description(roll)}</small></div>
+      {roll.kind === 'digital' && (roll.natural === 1 || roll.natural === 20) &&
+        <span className="dice-natural">{msg('На кубе ')}{roll.natural}</span>}
+      {roll.kind === 'digital' && <RolledFaces roll={roll} />}
+    </div>}
+    <DisplayImpacts impacts={impacts} roll={roll} tokens={view.tokens} />
+  </>;
 }

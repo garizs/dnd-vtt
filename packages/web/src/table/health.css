@@ -19,6 +19,8 @@ dialog:has(> .health-editor) > header { justify-content: space-between; }
 .health-editor p { margin: 0; font-size: 14px; }
 .health-editor .health-critical { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
 .health-editor .health-critical input { width: 20px; height: 20px; min-height: 0; accent-color: var(--gold); }
+.health-broadcast small { display: block; margin-top: 3px; color: var(--muted); }
+.health-broadcast:has(:checked) { color: var(--gold); }
 .health-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .health-person > svg { color: #f3a497; }
 .health-person strong { overflow-wrap: anywhere; min-width: 0; }

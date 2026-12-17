@@ -1,12 +1,21 @@
-.table-spell {
+.table-spell, .table-spell-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  margin: 12px 0;
   overflow-wrap: anywhere;
 }
 
-.table-spell > button {
+.table-spell { margin: 12px 0; }
+.table-spell-controls > button {
   min-width: 48px;
   min-height: 48px;
+}
+
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 540px) {
+  .sheet:has(.table-spell-controls) { max-height: 100dvh; }
+  .table-spell:has(.table-spell-controls) {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 33%);
+    align-items: start;
+    gap: 14px;
+  }
 }

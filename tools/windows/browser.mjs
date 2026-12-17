@@ -214,11 +214,12 @@ try {
   await player.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
   assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
   await player.getByTestId('sheet-join').tap();
-  await player.getByTestId('lobby-waiting').waitFor();
+  await player.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
   assert.equal(await tv.getByTitle('Мира · C5').count(), 0);
   await gm.getByTestId('lobby-accept').click();
   await player.getByTestId('sheet-connected').waitFor();
+  await player.getByTestId('sheet-session').waitFor({ state: 'hidden' });
   await gm.keyboard.press('Escape');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.getByTitle('Мира · C5').waitFor();
@@ -241,8 +242,11 @@ try {
   await gm.getByTestId('collect-start').click();
   await gm.getByTestId('collect-confirm').click();
   await tv.locator('[data-initiative-role=current]').getByText(hero.name).waitFor();
-  await player.getByTestId('sheet-enter').tap();
   const map = player.getByTestId('table-map');
+  await player.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await map.getByText('Ваш ход').waitFor();
+  await player.locator('.bottomnav').getByText('Магия').tap();
+  await player.getByTestId('sheet-enter').tap();
   await map.getByText('Ваш ход').waitFor();
   await map.getByRole('button', { name: 'Вся карта' }).tap();
   await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();

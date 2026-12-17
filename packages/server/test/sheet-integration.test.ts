@@ -5,14 +5,14 @@ import { ack, connect, database, setup } from './table-fixture.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { buildTag, sameBuild } from '@vtt/shared/table/reconcile.ts';
-import { colors, cols, type Area, type Command } from '@vtt/shared/table/protocol.ts';
+import { colors, cols, defaultGrid, type Area, type Command } from '@vtt/shared/table/protocol.ts';
+import { paintFog } from '@vtt/shared/table/fog.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
 type Cast = Extract<Command, { type: 'cast' }>;
 const sphere: Area = { kind: 'sphere', origin: { x: 13, y: 2 }, size: 15, width: 5, angle: 0 };
 const rejected = (reason: string) => ({ type: 'reject', reason });
 const token = (client: Client, id = client.view.self) => client.view.tokens.find(t => t.id === id)!;
-
 // Synthetic names deliberately coincide. The binding belongs to the seat
 // and the character ID, never to the display name or an uploaded secret.
 function join(code: string, characterId = 'hero-private-a') {
@@ -579,7 +579,10 @@ it('sends the private cast only to the GM and publishes just its area after the 
   const before = [tv.traffic.length, other.traffic.length];
   ack(await player.send(cmd));
   expect(gm.view.casts).toEqual([{ id, operation: cmd.operation, area: sphere, label: cmd.label, level: 2, targets: [],
-    range: 30, save: { ability: 'wis', dc: 15 } }]);
+    range: 30, save: { ability: 'wis', dc: 15 }, snapshot: {
+      caster: { id, name: 'Лия', kind: 'hero', color: colors[0], x: 2, y: 4 }, alternating: false,
+      targets: [{ id: hidden.id, name: hidden.name, x: 13, y: 2, hidden: true }],
+    } }]);
   expect(player.view.sheet).toMatchObject({
     operation: cmd.operation, revision: 1, turnSpells: [{ economy: 'action', level: 2 }],
     concentration: { id: cmd.request.spellId, slot: 2 },
@@ -689,4 +692,153 @@ it('recovers an unobserved result after SQLite restart, deduplicates retries and
   ack(await replacement.send(cmd));
   expect(token(replacement).slots?.revision).toBe(1);
   privateTraffic(restored.tv, cmd.operation, cmd.label, cmd.request.spellId, 'hero-private-a');
+});
+
+// PHB 2014 pp. 191–192, 204–205 / DMG 2014 p. 250. The near edge of
+// the large guard intersects the sphere, even though its anchor is outside.
+it('freezes the complete area roster once, including secret and partially fogged figures, through restart and undo', async () => {
+  const file = database();
+  const { app, gm, tv, player, code } = await setup(file);
+  const claim = join(code);
+  claim.profile.spells[0]!.concentration = false;
+  const { id, key } = ack(await player.send(claim));
+  const peer = await connect(app);
+  ack(await peer.send(join(code, 'observer')));
+  const guard = gm.view.tokens.find(t => t.name === 'Дозорный')!;
+  const wolf = gm.view.tokens.find(t => t.name === 'Волк')!;
+  const hidden = gm.view.tokens.find(t => t.hidden)!;
+  const figure = { size: 'large', side: 'enemy', facing: 90 } as const;
+  ack(await gm.send({ type: 'figure', id: guard.id, figure, revision: 0 }));
+  const context = gm.view.locationId;
+  const mask = paintFog(undefined, defaultGrid, { kind: 'brush', radius: 0, points: [{ x: 10, y: 5 }] }, false);
+  ack(await gm.send({ type: 'fog', context, mask, revision: 0, mapRevision: 0 }));
+  expect(player.view.tokens.map(t => t.id)).not.toContain(guard.id);
+  const rules = (alternating: boolean) => gm.send({
+    type: 'terrain', context, revision: gm.view.terrainRevision!, mapRevision: gm.view.mapRevision!,
+    change: { kind: 'rules', strictness: 'block', alternating },
+  });
+  ack(await rules(true));
+  const area: Area = { ...sphere, origin: { x: 13, y: 4 }, size: 10 };
+  // Forged snapshot data is outside the input schema. Only the server may select hits.
+  const cmd = { ...cast(player), area, label: 'Дребезги', snapshot: { targets: [{ id: 'forged' }] } };
+  const before = [tv, peer].map(c => c.traffic.length);
+  const hp = gm.view.tokens.map(t => t.health);
+  ack(await player.send(cmd));
+  expect([tv, peer].map(c => c.traffic.length)).toEqual(before);
+  expect(gm.view.tokens.map(t => t.health)).toEqual(hp);
+  const snapshot = {
+    caster: { id, name: 'Лия', x: 2, y: 4, kind: 'hero', color: colors[0] }, alternating: true,
+    targets: [
+      { id: guard.id, name: guard.name, x: 10, y: 4, figure, fogged: true },
+      { id: wolf.id, name: wolf.name, x: 12, y: 5 },
+      { id: hidden.id, name: hidden.name, x: 13, y: 2, hidden: true },
+    ],
+  };
+  expect(gm.view.casts?.[0]?.snapshot).toEqual(snapshot);
+  // Remove a target, move another out, move the caster in and change the board.
+  ack(await gm.send({ type: 'remove', id: hidden.id }));
+  ack(await gm.send({ type: 'move', id: wolf.id, from: { x: 12, y: 5 }, at: { x: 6, y: 0 }, relocate: true, turn: null }));
+  ack(await gm.send({ type: 'move', id: id!, from: { x: 2, y: 4 }, at: { x: 12, y: 5 }, relocate: true, turn: null }));
+  ack(await gm.send({ type: 'fog', context, mask: null, revision: gm.view.fogRevision!, mapRevision: 0 }));
+  ack(await gm.send({ type: 'figure', id: guard.id, figure: { ...figure, size: 'medium' }, revision: 1 }));
+  ack(await rules(false));
+  expect(gm.view.casts?.[0]?.snapshot).toEqual(snapshot);
+  for (const client of [player, peer, tv]) privateTraffic(client, hidden.id, hidden.name, cmd.label, '"snapshot"', '"casts"');
+  for (const m of gm.traffic) if (m.type === 'view') expect(m.view.preview?.casts).toBeUndefined();
+  await app.close();
+
+  const next = await setup(file);
+  ack(await next.player.send({ type: 'login', key: key! }));
+  ack(await next.player.send(cmd));
+  expect(next.gm.view.casts).toHaveLength(1);
+  expect(next.gm.view.casts?.[0]?.snapshot).toEqual(snapshot);
+  expect(token(next.player).slots?.revision).toBe(1);
+  const show = { type: 'resolveCast', operation: cmd.operation, context, revision: 0, show: true } as const;
+  ack(await next.gm.send(show));
+  expect(next.gm.view.casts).toEqual([]);
+  for (const viewer of [next.tv, next.player]) expect(viewer.view.area).toEqual(area);
+  ack(await next.gm.send({ type: 'undo', id: next.gm.view.undo!.id }));
+  expect(next.gm.view.casts?.[0]?.snapshot).toEqual(snapshot);
+  expect(next.tv.view.area).toBeUndefined();
+  ack(await next.gm.send({ ...show, show: false }));
+  ack(await next.player.send(cmd));
+  expect(next.gm.view.casts).toEqual([]);
+  expect(token(next.player).slots?.revision).toBe(1);
+  for (const viewer of [next.tv, next.player]) privateTraffic(viewer, hidden.id, hidden.name, cmd.label, '"snapshot"', '"casts"');
+});
+
+it('records each miniature sharing a cell once and distinguishes an empty area from a missing snapshot', async () => {
+  const { gm, player, code } = await setup();
+  const { id } = ack(await player.send(join(code)));
+  const at = { x: 3, y: 5 };
+  ack(await gm.send({
+    type: 'add', at, name: 'Дух', color: colors[1], speed: 30, hidden: false, hp: 8, ac: 10, note: 'Тайна',
+    count: 2, figure: { size: 'tiny', side: 'enemy', facing: 0 },
+  }));
+  const pair = gm.view.tokens.filter(t => t.name.startsWith('Дух'));
+  expect(pair).toHaveLength(2);
+  for (const t of pair) expect(t).toMatchObject(at);
+  const area: Area = { ...sphere, size: 5, origin: at };
+  ack(await player.send({ ...cast(player), area }));
+  const targets = gm.view.casts![0]!.snapshot!.targets;
+  expect(targets.map(t => t.id)).toEqual([id, ...pair.map(t => t.id)]);
+  expect(JSON.stringify(targets)).not.toMatch(/Тайна|health|movement|stats|portrait/);
+  ack(await player.send({ ...cast(player), area: { ...area, origin: { x: 0, y: 0 } } }));
+  expect(gm.view.casts![1]!.snapshot!.targets).toEqual([]);
+  expect(gm.view.casts![0]!.snapshot!.targets).toEqual(targets);
+});
+
+it('keeps the original name and coordinates private when a hidden target is later revealed elsewhere', async () => {
+  const { gm, player, tv, code } = await setup();
+  ack(await player.send(join(code)));
+  const hidden = gm.view.tokens.find(t => t.hidden)!;
+  const cmd = { ...cast(player), area: sphere };
+  ack(await gm.send({ type: 'createScene', name: 'Другая локация', music: null }));
+  ack(await player.send(cmd));
+  expect(gm.view.casts).toBeUndefined();
+  expect(gm.view.live?.locationId).toBe(cmd.context);
+  expect(gm.view.live?.casts).toBeUndefined();
+  ack(await gm.send({ type: 'showScene', id: cmd.context! }));
+  const at = { x: 6, y: 1 };
+  ack(await gm.send({ type: 'move', id: hidden.id, turn: null, from: { x: hidden.x, y: hidden.y }, at, relocate: true }));
+  ack(await gm.send({ type: 'edit', id: hidden.id, name: 'Проводник', speed: 30, color: hidden.color }));
+  for (const viewer of [player, tv]) privateTraffic(viewer, hidden.id, hidden.name);
+  ack(await gm.send({ type: 'hide', id: hidden.id, hidden: false }));
+  expect(gm.view.casts![0]!.snapshot!.targets).toEqual([
+    { id: hidden.id, name: hidden.name, x: hidden.x, y: hidden.y, hidden: true },
+  ]);
+  for (const viewer of [player, tv]) {
+    expect(token(viewer, hidden.id)).toMatchObject({ ...at, name: 'Проводник' });
+    privateTraffic(viewer, '"snapshot"', '"casts"', cmd.label, hidden.name);
+  }
+  for (const msg of gm.traffic) if (msg.type === 'view') {
+    expect(msg.view.preview?.casts).toBeUndefined();
+    expect(msg.view.live?.casts).toBeUndefined();
+  }
+});
+
+it('opens a pre-snapshot SQLite area notice without guessing historical targets or rebilling the caster', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = database();
+  const { app, gm, player, code } = await setup(file);
+  const { key } = ack(await player.send(join(code)));
+  const cmd = { ...cast(player), area: sphere };
+  ack(await player.send(cmd));
+  expect(gm.view.casts![0]!.snapshot!.targets).toHaveLength(1);
+  await app.close();
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("UPDATE journal SET snapshot = json_remove(snapshot, '$.scenes[0].casts[0].snapshot') WHERE action = 'cast'");
+  } finally { db.close(); }
+  const restored = await setup(file);
+  ack(await restored.player.send({ type: 'login', key: key! }));
+  ack(await restored.player.send(cmd));
+  const notice = restored.gm.view.casts![0]!;
+  expect(notice).toMatchObject({ operation: cmd.operation, area: sphere, targets: [] });
+  expect(notice).not.toHaveProperty('snapshot');
+  expect(token(restored.player).slots?.revision).toBe(1);
+  ack(await restored.gm.send({ type: 'resolveCast', operation: cmd.operation, context: cmd.context, show: true, revision: 0 }));
+  expect(restored.gm.view.casts).toEqual([]);
+  expect(restored.tv.view.area).toEqual(sphere);
+  for (const client of [restored.player, restored.tv]) privateTraffic(client, '"casts"', '"snapshot"', cmd.label);
 });

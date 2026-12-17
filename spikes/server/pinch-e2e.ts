@@ -28,7 +28,8 @@ function focused(f: Frame) {
   assert(Math.abs(f.top - Math.max(0, 4.5 * f.height / rows - f.limit / 2)) < 2);
 }
 
-await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display, guest, owner, mira, capture }) => {
+await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display, guest, owner,
+  mira, ivar, guard, wolf, leader, capture }) => {
   const map = sheet.getByTestId('table-map');
   for (const width of [320, 360, 400, 480, 360]) {
     await sheet.setViewportSize({ width, height: 800 });
@@ -47,6 +48,13 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     }
     if (width === 320) await capture(sheet, 'sheet-controls-320');
   }
+  // Keep one distant target and put a visible opponent next to Ivar.
+  const scene = gm.locator('.workspace .board');
+  const size = (await scene.boundingBox())!;
+  await scene.getByTitle('Дозорный · K5').dragTo(scene, {
+    targetPosition: { x: size.width * 3.5 / cols, y: size.height * 5.5 / rows },
+  });
+  await tv.getByTitle('Дозорный · D6').waitFor();
   await gm.locator('.person').getByText('Мира', { exact: true }).click();
   await gm.getByText('Передать ход', { exact: true }).click();
   await map.getByText('Ваш ход', { exact: true }).waitFor();
@@ -136,6 +144,40 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     const targets = dialog.getByTestId('spell-map');
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const selected = targets.locator('.targets [aria-pressed=true]');
+    const piece = (id: string) => targets.locator('.piece[data-id="' + id + '"]');
+    async function marked(id: string, mode: 'single' | 'area') {
+      const mark = piece(id).and(targets.locator(mode === 'single' ? '[data-spell-target=selected]' : '.area-hit'));
+      await mark.waitFor();
+      const result = await mark.evaluate(el => {
+        const frame = el.closest('.scroller')!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const win = el.ownerDocument.defaultView!;
+        const avatar = win.getComputedStyle(el.querySelector('.avatar')!);
+        return {
+          badge: win.getComputedStyle(el, '::after').content,
+          ring: avatar.outlineStyle === 'solid' && parseFloat(avatar.outlineWidth) >= 2,
+          visible: box.left >= frame.left - 1 && box.right <= frame.right + 1
+            && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+        };
+      });
+      assert.match(result.badge, /✓/);
+      assert(result.ring && result.visible, 'Missing target ring or figure outside the viewport ' + id);
+    }
+    async function rotate(width: number, height: number) {
+      const before = await frame(targets);
+      await sheet.setViewportSize({ width, height });
+      await targets.locator('.scroller').scrollIntoViewIfNeeded();
+      const after = await frame(targets);
+      assert(Math.abs(before.width - after.width) < 1, 'Rotation must preserve the map scale');
+      await quiet();
+    }
+    async function checkHits(ids: string[]) {
+      const markedIds = await targets.locator('.piece.area-hit').evaluateAll(items => items.map(el => el.getAttribute('data-id')));
+      assert.deepEqual(markedIds.sort(), [...ids].sort());
+      for (const id of ids) await marked(id, 'area');
+      const html = await targets.locator('.spell-targeting').innerHTML();
+      assert(!html.includes(leader.id) && !html.includes(leader.name));
+    }
     await pinch(targets, 40, 64);
     assert.equal(await selected.count(), 0);
     await targets.getByTitle('Мира · C5').tap();
@@ -143,7 +185,25 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await pinch(targets, 64, 40);
     assert.equal(await selected.count(), 1);
     assert.match(await selected.innerText(), /Мира/);
+    await marked(mira, 'single');
     await capture(sheet, 'target-pinch-360');
+    await piece(mira).tap();
+    assert.equal(await selected.count(), 0);
+    assert.equal(await piece(mira).getAttribute('data-spell-target'), 'available');
+    assert.equal(await piece(wolf).getAttribute('data-spell-target'), 'distant');
+    assert((await frame(targets)).left < 100);
+    await targets.getByRole('button', { name: /Волк/ }).tap();
+    await marked(wolf, 'single');
+    assert.match(await targets.getByTestId('spell-focus').innerText(), /Волк\s*· 50 фт/);
+    await capture(sheet, 'target-list-360');
+    await rotate(800, 360);
+    await marked(wolf, 'single');
+    await capture(sheet, 'target-list-landscape');
+    await rotate(360, 800);
+    await marked(wolf, 'single');
+    await piece(wolf).tap();
+    await targets.getByRole('button', { name: /Мира/ }).tap();
+    await marked(mira, 'single');
     // Aiming normally starts on the first contact. A second finger should
     // turn that contact into a pinch without changing the cone or its angle.
     await targets.getByRole('button', { name: /Конус/ }).tap();
@@ -152,10 +212,36 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     const info = targets.locator('.aim-controls');
     await info.getByRole('slider').fill('35');
     await info.getByText('Угол 35°').waitFor();
+    await checkHits([mira, ivar, guard]);
+    await info.getByRole('button', { name: /Увеличить угол/ }).tap();
+    await info.getByText('Угол 36°').waitFor();
+    await info.getByRole('button', { name: /Уменьшить угол/ }).tap();
+    await info.getByText('Угол 35°').waitFor();
+    await rotate(800, 360);
+    await info.getByText('Угол 35°').waitFor();
+    await checkHits([mira, ivar, guard]);
+    await capture(sheet, 'cone-landscape');
+    await rotate(360, 800);
+    await checkHits([mira, ivar, guard]);
+    await info.getByRole('slider').fill('15');
+    await checkHits([mira, guard]);
+    await targets.locator('.scroller').scrollIntoViewIfNeeded();
+    const start = (await aim.boundingBox())!;
+    const finger = (y: number) => [{ x: start.x + 2 * start.width / cols, y: start.y + y * start.height / rows, id: 1 }];
+    await touch('touchStart', finger(4));
+    await touch('touchMove', finger(5));
+    await touch('touchMove', finger(6));
+    // The preview and the accessible summary must both change before lifting.
+    await targets.getByTestId('spell-hits').filter({ hasText: 'Ивар' }).waitFor();
+    await checkHits([mira, ivar]);
+    await touch('touchEnd', []);
+    await checkHits([mira, ivar]);
+    await info.getByRole('slider').fill('35');
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const initial = await info.innerText();
     await pinch(targets, 40, 64);
     assert.equal(await info.innerText(), initial);
+    await checkHits([mira, ivar, guard]);
     await capture(sheet, 'cone-pinch-360');
     const box = await aim.boundingBox();
     assert(box);
@@ -163,11 +249,11 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await info.getByText('X 4 · Y 5').waitFor();
     await dialog.getByTestId('distance-warning').filter({ hasText: 'Проверьте точку отсчёта' }).waitFor();
     assert(await dialog.getByTestId('sheet-cast').isEnabled(), 'Range hints alone must not reject a cast');
-    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+    await dialog.getByTestId('sheet-cast-cancel').tap();
     await dialog.waitFor({ state: 'detached' });
     await quiet();
   } finally {
     await cdp.detach();
   }
 }, { burningHands: true });
-console.log('Проверены жесты карты в листе и выбор цели без случайного маршрута, пинга и расхода.');
+console.log('Проверены жесты, выбор цели и поворот конуса в обеих ориентациях без ложного расхода.');

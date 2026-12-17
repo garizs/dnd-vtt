@@ -14,19 +14,27 @@ const result = await build({
     resolveId: id => normalizePath(id) === entry ? entry : undefined,
     load: id => id === entry ? `
       import { createRoot } from 'react-dom/client';
-      import { useState } from 'react';
+      import { useLayoutEffect, useRef, useState } from 'react';
       import { TableAddress } from './TableAddress.tsx';
       import './session.css';
       function Join() {
         const [address, setAddress] = useState('');
         const [code, setCode] = useState('');
         const [disabled, setDisabled] = useState(false);
+        const dialog = useRef(null);
+        useLayoutEffect(() => {
+          const box = dialog.current;
+          box.showModal();
+          return () => box.close();
+        }, []);
         window.disable = setDisabled;
-        return <details open className="session-card">
-          <summary>Подключиться к столу</summary>
-          <TableAddress {...{ address, setAddress, setCode, disabled }} />
-          <output>{code}</output>
-        </details>;
+        return <dialog className="sheet-session-dialog" data-testid="sheet-session" ref={dialog}>
+          <div className="session-heading"><h2>Подключиться к столу</h2></div>
+          <div className="session-card">
+            <TableAddress {...{ address, setAddress, setCode, disabled }} />
+            <output>{code}</output>
+          </div>
+        </dialog>;
       }
       const root = createRoot(document.getElementById('root'));
       window.leave = () => root.unmount();
@@ -106,6 +114,7 @@ try {
   assert.deepEqual(issues, []);
   const address = page.getByTestId('sheet-address'), start = page.getByTestId('sheet-scan');
   const stop = page.getByTestId('sheet-scan-stop'), code = page.locator('output');
+  const session = page.getByTestId('sheet-session');
   await start.waitFor();
   assert.equal(await page.evaluate('calls'), 0);
   await start.tap();
@@ -143,12 +152,13 @@ try {
   await stop.tap();
   await page.evaluate('allow(); mock = "blank"');
   await page.waitForFunction('!ready()');
+  const leave = () => page.evaluate('leave()');
   for (const cancel of [
     () => page.keyboard.press('Control'), () => page.keyboard.press('Escape'),
-    () => page.evaluate('document.querySelector("dialog").close()'),
+    () => page.evaluate('document.querySelector(".table-address dialog").close()'),
     () => page.evaluate('document.dispatchEvent(new Event("visibilitychange"))'),
     () => page.evaluate('window.dispatchEvent(new Event("pagehide"))'),
-    () => page.evaluate('disable(true)'), () => page.evaluate('leave()'),
+    () => page.evaluate('disable(true)'), leave,
   ]) {
     await start.tap();
     await page.waitForFunction('ready()');
@@ -156,6 +166,11 @@ try {
     assert(box && box.y >= 0 && box.y + box.height <= 568 && box.height >= 48);
     await cancel();
     await page.waitForFunction('!ready()');
+    if (cancel === leave) {
+      await session.waitFor({ state: 'detached' });
+      continue;
+    }
+    assert(await session.isVisible(), 'Closing the scanner dismissed the connection dialog');
     await page.evaluate('disable(false)');
   }
   assert.equal(await page.evaluate('tracks.every(track => track.readyState === "ended")'), true);

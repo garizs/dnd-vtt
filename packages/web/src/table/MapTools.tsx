@@ -57,12 +57,14 @@ export function useMapImport({ disabled, revision, compare, original }: {
     setLoading(true);
     setFailure('');
     try {
-      // Re-uploading the same file preserves terrain, just like recalibration.
+      // Match the original by private asset id, never by name. Re-uploading
+      // an existing map must not silently re-detect its pitch or reset scale.
       const [map, previous] = await Promise.all([
         file ? uploadMap(file, signal) : original ?? currentMap(signal),
-        file && compare ? original ?? currentMap(signal).catch(() => undefined) : undefined,
+        file && compare ? original ?? currentMap(signal) : undefined,
       ]);
-      if (!signal.aborted) setSource({ ...map, revision, current: !file || map.id === previous?.id });
+      const current = !file || map.id === previous?.id;
+      if (!signal.aborted) setSource({ ...map, revision, current, initial: current ? previous?.initial ?? map.initial : map.initial });
     } catch (reason) {
       if (!signal.aborted) setFailure(reason instanceof Error && reason.message ? reason.message : msg('Не удалось открыть карту.'));
     } finally {
@@ -96,7 +98,7 @@ function SceneMapTools({ view, disabled, send, error }: Props) {
   const loss = terrainLoss(view.terrain);
   const reset = view.blank ? msg('Убрать фон') : ru.resetMap;
   const upload = useMapImport({
-    disabled: disabled || !!view.paused, revision: view.mapRevision, compare: !!view.art && !!loss,
+    disabled: disabled || !!view.paused, revision: view.mapRevision, compare: !!view.art,
   });
   const { source, locked, loading, failure } = upload;
   const notice = view.locationId !== view.activeId ? msg('Игроки увидят карту, когда вы откроете локацию.')

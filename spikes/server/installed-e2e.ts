@@ -31,7 +31,9 @@ const reserve = { v: 1, id: 'other', name: 'Reserve-hero', created: true, raceId
 
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
+  // A modal dialog lives above ordinary screenshot overlays in the top layer.
   await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled', maskColor: '#e7dfd2',
+    style: '[data-testid=sheet-session] input { color: transparent !important; -webkit-text-fill-color: transparent !important; }',
     mask: [page.getByTestId('sheet-address'), page.getByTestId('sheet-code')] });
 }
 
@@ -63,6 +65,7 @@ async function board(gm: Page) {
 
 const saved = async (page: Page) => JSON.parse(await page.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
 const navigate = (page: Page, tab: string) => page.locator('.bottomnav').getByText(tab, { exact: true }).tap();
+const currentTab = (page: Page, tab: string) => page.locator('.bottomnav [aria-current=page]').filter({ hasText: tab }).waitFor();
 const hp = (page: Page, value: number) => page.locator('.card').filter({ has: page.getByRole('heading',
   { name: 'Хиты', exact: true }) }).getByText(String(value), { exact: true }).waitFor();
 const tile = (page: Page) => page.getByTestId('table-map').locator('.tile-layer img[src^="blob:"]').first();
@@ -166,22 +169,32 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
 
     let page = await cold('denied', observe);
     await navigate(page, 'Бой');
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
-    await page.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+    await hp(page, 17);
+    for (const id of ['sheet-address', 'sheet-code', 'sheet-join', 'sheet-recover']) {
+      assert.equal(await page.getByTestId(id).count(), 0, 'Connection form embedded in combat: ' + id);
+    }
+    await navigate(page, 'Магия');
+    await page.getByTestId('sheet-open-session').tap();
+    const session = page.getByTestId('sheet-session');
+    await session.and(page.getByRole('dialog', { name: 'Подключиться к столу' })).waitFor();
+    await session.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+    await session.getByTestId('sheet-address').waitFor();
+    await session.getByTestId('sheet-code').waitFor();
+    await currentTab(page, 'Магия');
     await scanInvitation(tv, page);
     assert(await page.getByTestId('sheet-address').inputValue() === table, 'Wrong table in the TV invitation');
     assert(await page.getByTestId('sheet-code').inputValue() === code, 'Wrong code in the TV invitation');
     assert.equal(sockets.length, 0, 'Scanning should not join a table automatically');
     const denied = page.waitForEvent('websocket').then(socket => socket.waitForEvent('socketerror'));
-    const join = page.getByTestId('sheet-join');
+    const join = session.getByTestId('sheet-join');
     await join.tap();
     await denied;
-    const refused = page.locator('.session-card [role=alert]').filter({ hasText: /локальной сети/ });
+    const refused = session.getByRole('alert').filter({ hasText: /локальной сети/ });
     await refused.waitFor();
     await join.filter({ hasText: 'Повторить подключение' }).waitFor();
     assert(await join.isEnabled());
     assert(await page.getByTestId('sheet-address').isEditable());
-    // Wait for the app's own scroll. The reaction tray covers the bottom edge.
+    // The app must scroll the entire warning into view inside the dialog.
     await page.waitForFunction(el => {
       const { left, width, top, bottom } = el.getBoundingClientRect();
       return [top + 2, bottom - 2].every(y => el.contains(el.ownerDocument.elementFromPoint(left + width / 2, y)));
@@ -193,22 +206,32 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await page.getByTestId('sheet-code').fill(code);
     await permission('granted');
     await join.tap();
-    await page.getByTestId('lobby-waiting').waitFor();
+    await session.getByTestId('lobby-waiting').waitFor();
     assert.equal(tiles.length, 0);
     assert.equal(received.length, 1);
     assert.deepEqual(received[0], { type: 'ack', waiting: { choices: [], recovery: false } });
     await gm.getByTestId('lobby-request').getByText(mage.name, { exact: true }).waitFor();
+    await session.getByTestId('sheet-close-session').tap();
+    await session.waitFor({ state: 'hidden' });
+    await currentTab(page, 'Магия');
+    await page.locator('[data-testid=sheet-open-session][data-status=waiting]').waitFor();
     // Healing is a local edit until the GM accepts this hero. Coming back
     // from another tab must not replace the snapshot submitted with the join.
+    await navigate(page, 'Бой');
     const health = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) });
     await health.getByPlaceholder('Число').fill('1');
     await health.getByRole('button', { name: 'Лечение', exact: true }).tap();
     await hp(page, 18);
     await navigate(page, 'Магия');
-    await navigate(page, 'Бой');
     assert.equal((await saved(page)).chars[id].hp.current, 18);
     await gm.getByTestId('lobby-accept').click();
+    await page.locator('[data-testid=sheet-open-session][data-status=attention]').waitFor();
+    await currentTab(page, 'Магия');
+    assert.equal(await session.count(), 0, 'A dismissed dialog reopened on approval');
+    await page.getByTestId('sheet-open-session').tap();
+    await session.getByTestId('sheet-show-map').tap();
     await page.getByTestId('sheet-connected').waitFor();
+    await session.waitFor({ state: 'hidden' });
     await gm.keyboard.press('Escape');
     await refused.waitFor({ state: 'hidden' });
     async function dispute(phone: Page) {
@@ -233,9 +256,15 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(page, 'Бой');
     await hp(page, 18);
     assert.equal(sockets.length, closed);
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByRole('button', { name: 'К списку' }).tap();
+    await page.getByRole('button', { name: 'За стол · ' + mage.name, exact: true }).tap();
+    await page.getByTestId('sheet-session').locator('.session-profile').getByText('HP 18/20 +2').waitFor();
+    assert.equal((await saved(page)).currentId, id);
+    assert.equal(sockets.length, closed);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();
+    await currentTab(page, 'Бой');
+    await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
     await (await dispute(page)).getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
     await page.getByTestId('sheet-resource-conflict').waitFor({ state: 'hidden' });
     await hp(page, 17);
@@ -266,11 +295,15 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(page, 'Магия');
     await row.locator('.person').click();
     await gm.getByText('Передать ход', { exact: true }).click();
+    const map = page.getByTestId('table-map');
+    await currentTab(page, 'Бой');
+    await map.getByText('Ваш ход').waitFor();
+    assert.equal(await page.getByTestId('sheet-enter').count(), 0);
+    await navigate(page, 'Магия');
     await page.getByTestId('sheet-enter').waitFor();
-    await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
+    await currentTab(page, 'Магия');
     await capture(page, 'invitation-360');
     await page.getByTestId('sheet-enter').tap();
-    const map = page.getByTestId('table-map');
     await map.getByText('Ваш ход').waitFor();
     await map.getByRole('button', { name: 'Вся карта' }).tap();
     await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
@@ -328,8 +361,10 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(reopened, 'Бой');
     await hp(reopened, 14);
     await checkSave(reopened, 14);
+    await navigate(reopened, 'Магия');
     const reconnect = performance.now();
     control.resume();
+    await currentTab(reopened, 'Бой');
     await reopened.getByTestId('sheet-connected').waitFor();
     await tile(reopened).waitFor();
     await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
@@ -352,15 +387,20 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       await navigate(reopened, 'Бой');
     }
     await select(reserve.name);
-    await reopened.getByText('Это место связано с другим героем').waitFor();
     await hp(reopened, 9);
     assert.equal(await reopened.getByTestId('sheet-enter').count(), 0);
     assert.equal(await reopened.getByTestId('table-map').count(), 0);
     assert.equal(await reopened.locator('.session-turn').count(), 0);
+    const restoredSession = reopened.getByTestId('sheet-session');
+    await reopened.getByTestId('sheet-open-session').tap();
+    await restoredSession.getByText('Это место связано с другим героем').waitFor();
+    assert.equal(await restoredSession.getByTestId('sheet-show-map').count(), 0);
+    await restoredSession.getByTestId('sheet-close-session').tap();
     await select(mage.name);
     await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
     await checkSave(reopened, 11);
-    await reopened.getByTestId('sheet-disconnect').tap();
+    await reopened.getByTestId('sheet-open-session').tap();
+    await restoredSession.getByTestId('sheet-disconnect').tap();
     await reopened.getByRole('button', { name: 'Сохранить и выйти' }).tap();
     await reopened.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
     const attempts = sockets.length;

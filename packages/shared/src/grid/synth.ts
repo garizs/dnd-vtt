@@ -23,6 +23,8 @@ export interface SynthOptions {
   noise?: number;
   /** Grid drawn only inside this rectangle (fractions of the size). */
   gridRegion?: { x0: number; y0: number; x1: number; y1: number };
+  /** Single-axis control images (fences, ruled paper) are not square grids. */
+  lines?: 'vertical' | 'horizontal' | 'both';
   /** Add 8×8 block offsets like a low-quality JPEG. */
   jpegBlocks?: number;
   seed?: number;
@@ -106,9 +108,11 @@ export function synthMap(o: SynthOptions): GrayImage {
     const ink = o.darkLines === false ? 1 : 0;
     const reg = o.gridRegion ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
     const covX = new Float32Array(w);
-    for (let x = 0; x < w; x++) covX[x] = lineCoverage(x, cellPx, o.offsetX ?? 0, lw);
+    if (o.lines !== 'horizontal') {
+      for (let x = 0; x < w; x++) covX[x] = lineCoverage(x, cellPx, o.offsetX ?? 0, lw);
+    }
     for (let y = Math.floor(reg.y0 * h); y < Math.floor(reg.y1 * h); y++) {
-      const cy = lineCoverage(y, cellPx, o.offsetY ?? 0, lw);
+      const cy = o.lines === 'vertical' ? 0 : lineCoverage(y, cellPx, o.offsetY ?? 0, lw);
       for (let x = Math.floor(reg.x0 * w); x < Math.floor(reg.x1 * w); x++) {
         const c = Math.max(covX[x]!, cy) * alpha;
         const i = y * w + x;

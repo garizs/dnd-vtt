@@ -149,6 +149,22 @@ it('clips fractional UVTT origins once and distinguishes old saves from delibera
   expect(clean.gm.view.terrain?.walls).toEqual(expected);
 });
 
+it('reopens an old map at its original 5 ft step and retains a printed scale across SQLite restarts', async () => {
+  const path = database();
+  const old = await table(path);
+  const asset = await upload(old, png);
+  ack(await old.gm.send(calibrate(old.gm, asset.id)));
+  await old.app.close();
+  const session = await setup(path);
+  expect(session.gm.view.grid).toStrictEqual(grid);
+  const scaled = { ...grid, cellPx: 40, cols: 32, rows: 18, printedFeet: 10, opacity: 0 };
+  ack(await session.gm.send({ ...calibrate(session.gm, asset.id), grid: scaled }));
+  await session.app.close();
+  const restored = await setup(path);
+  expect(restored.gm.view.grid).toStrictEqual(scaled);
+  expect((await get(restored.app, current, restored.key)).json().initial).toStrictEqual(scaled);
+});
+
 it('keeps UVTT geometry in SQLite and restores the selected map, grid and player seat', async () => {
   const path = database();
   const session = await table(path);
@@ -162,6 +178,7 @@ it('keeps UVTT geometry in SQLite and restores the selected map, grid and player
   expect(JSON.stringify(asset)).not.toContain('FF86AACC');
   const wrongGrid = { ...grid, cellPx: 40, rows: grid.rows * 2, cols: grid.cols * 2 };
   expect(await gm.send({ ...calibrate(gm, asset.id), grid: wrongGrid })).toMatchObject({ reason: 'invalid' });
+  expect(await gm.send({ ...calibrate(gm, asset.id), grid: { ...grid, printedFeet: 10 } })).toMatchObject({ reason: 'invalid' });
   ack(await gm.send(calibrate(gm, asset.id)));
   const before = await readTile(app, first.key!, tile(session.player.view.art!.id));
   denied(await get(app, current));

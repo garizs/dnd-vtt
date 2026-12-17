@@ -47,9 +47,11 @@ async function joinSheet(sheet: Page, origin: string, code: string, options: Opt
   await sheet.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
-  await sheet.locator('.session-profile').getByText('Инициатива +2', { exact: true }).waitFor();
-  await sheet.getByTestId('sheet-join').tap();
+  const session = sheet.getByTestId('sheet-session');
+  await session.locator('.session-profile').getByText('Инициатива +2', { exact: true }).waitFor();
+  await session.getByTestId('sheet-join').tap();
   await sheet.getByTestId('sheet-connected').waitFor();
+  await session.waitFor({ state: 'hidden' });
 }
 
 async function connect(browser: Browser, origin: string, key: string, errors: Error[], folder: string, options: Options) {

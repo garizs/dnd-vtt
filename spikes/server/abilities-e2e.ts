@@ -149,7 +149,7 @@ try {
 
   // Reconnect in the middle of the bonus strikes. The first strike stays spent.
   await phone.reload();
-  await phone.getByRole('button', { name: 'Открыть стол' }).tap();
+  await phone.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   await map.getByText('Ваш ход').waitFor();
   await counters.filter({ hasText: 'осталось 1' }).waitFor();
   assert.equal(confirmed().acts?.pool?.left, 1);
@@ -180,7 +180,8 @@ try {
   assert.deepEqual(acts[2]?.request, { kind: 'abilities', cards: [{ id: flurry.id }] });
 
   // Save to this device, then export from the disconnected sheet after a reload.
-  await phone.getByTestId('sheet-disconnect').tap();
+  await phone.getByTestId('sheet-open-session').tap();
+  await phone.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await phone.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await phone.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
   await phone.reload();

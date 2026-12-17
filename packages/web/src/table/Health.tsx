@@ -55,8 +55,8 @@ function HealthValue({ health }: { health: Health }) {
   </span>;
 }
 
-export function HealthDialog({ token, gm, bound, send, disabled, error, close, initial }: {
-  bound: boolean;
+export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error, close, initial }: {
+  bound: boolean; onScreen: boolean;
   token: Token; gm: boolean; send: Send; disabled: boolean; error: string; close: () => void; initial?: Initial;
 }) {
   const [editing, setEditing] = useState(() => draft(token, initial?.digit));
@@ -65,6 +65,7 @@ export function HealthDialog({ token, gm, bound, send, disabled, error, close, i
   const [amount, setAmount] = useState(token.health?.max ? initial?.digit ?? '' : '');
   const [confirmClear, setConfirmClear] = useState(false);
   const [critical, setCritical] = useState(false);
+  const [broadcast, setBroadcast] = useState(false);
   const amountInput = useRef<HTMLInputElement>(null);
   const maxInput = useRef<HTMLInputElement>(null);
   const conflict = token.id !== editing.id || (token.healthRevision ?? 0) !== editing.revision;
@@ -79,6 +80,8 @@ export function HealthDialog({ token, gm, bound, send, disabled, error, close, i
   const change = manual ? manualChange : quickChange;
   const preview = change ? changeHealth(editing.health, change) : undefined;
   const atZero = bound && editing.health?.current === 0;
+  const canBroadcast = gm && onScreen && !manual && kind === 'damage' && !conflict;
+  useEffect(() => { if (!canBroadcast) setBroadcast(false); }, [canBroadcast]);
 
   useEffect(() => {
     const input = manual ? maxInput.current : amountInput.current;
@@ -89,7 +92,8 @@ export function HealthDialog({ token, gm, bound, send, disabled, error, close, i
   function submit(next: HealthChange | undefined) {
     if (locked || !next) return;
     const change = atZero && critical && next.kind === 'damage' ? { ...next, critical: true as const } : next;
-    send({ type: 'health', id: editing.id, revision: editing.revision, change }, close);
+    const showDamage = canBroadcast && broadcast && next.kind === 'damage' ? true : undefined;
+    send({ type: 'health', id: editing.id, revision: editing.revision, change, showDamage }, close);
   }
 
   function save(event: FormEvent) {
@@ -121,6 +125,7 @@ export function HealthDialog({ token, gm, bound, send, disabled, error, close, i
 
   function reload() {
     setCritical(false);
+    setBroadcast(false);
     setEditing(draft(token));
     setManual(!token.health?.max);
     setConfirmClear(false);
@@ -189,6 +194,13 @@ export function HealthDialog({ token, gm, bound, send, disabled, error, close, i
         <HealthValue health={preview} />
         {editing.health && editing.health.temp > 0 && preview.temp === 0 && <small>{msg('Временных HP не останется')}</small>}
       </div>}
+      {canBroadcast && <label className="health-critical health-broadcast">
+        <input type="checkbox" checked={broadcast} disabled={locked} data-testid="health-broadcast"
+          onChange={event => setBroadcast(event.target.checked)} />
+        <span>{msg('Показать этот урон на ТВ')}
+          <small>{msg('Зрители увидят, сколько обычных и временных HP списано.')}</small>
+        </span>
+      </label>}
       {error && <small role="alert" data-testid="health-error">{error}</small>}
       <button type="submit" className="primary wide health-save" data-testid="health-apply" disabled={locked || !change}>
         {manual ? <Heart /> : kind === 'damage' ? <Minus /> : kind === 'heal' ? <Plus /> : <Shield />}{action}

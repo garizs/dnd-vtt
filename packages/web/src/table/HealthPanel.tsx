@@ -7,7 +7,7 @@ import type { Send } from './connection.ts';
 import { HealthDialog } from './Health.tsx';
 
 type Edit = { id: string; initial?: { digit: string; heal: boolean } };
-type Undo = { id: string; revision: number; change: HealthChange };
+type Undo = { id: string; revision: number; change: HealthChange; broadcast?: boolean };
 
 export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: boolean, error: string) {
   const [edit, setEdit] = useState<Edit>();
@@ -33,6 +33,7 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
     send(cmd, id => {
       setUndo(previous?.max === 0 ? undefined : {
         id: target.id, revision: cmd.revision + 1,
+        broadcast: cmd.showDamage,
         change: previous ? { kind: 'set', ...previous } : { kind: 'clear' },
       });
       done?.(id);
@@ -40,12 +41,14 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
   };
   const open = (token: Token, initial?: Edit['initial']) => setEdit({ id: token.id, initial });
   const dialog = target && !view.paused && <HealthDialog key={target.id} token={target} gm={gm}
+    onScreen={gm && !view.curtain && view.activeId === view.locationId && !!view.preview?.tokens.some(t => t.id === target.id)}
     bound={bound(target.id)} initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
   // Reverting HP alone can leave a sheet's saves, concentration or rage
   // changed. Only the matching server snapshot can restore them together.
-  const revert = updated && undo && (bound(undo.id)
+  // The same ticket also retracts a public number on screens that saw it.
+  const revert = updated && undo && (bound(undo.id) || undo.broadcast
     ? view.undo?.healthTarget === undo.id ? { type: 'undo' as const, id: view.undo.id } : undefined
-    : { type: 'health' as const, ...undo });
+    : { type: 'health' as const, id: undo.id, revision: undo.revision, change: undo.change });
   const undoButton = updated && revert && <button type="button" className="plain hp-undo" disabled={disabled}
     data-testid="health-undo" title={msg('Отменить последнее изменение HP · ') + updated.name}
     onClick={() => send(revert, () => setUndo(undefined))}>

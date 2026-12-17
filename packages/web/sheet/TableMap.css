@@ -53,7 +53,7 @@
 /* The sheet itself scrolls vertically. Allow page scrolling at map edges. */
 .phone .scroller, .phone:has(.initiative-phone) .scroller {
   max-width: 100%;
-  max-height: min(38dvh, 432px);
+  max-height: var(--combat-board-height, min(38dvh, 432px));
   overscroll-behavior: auto;
   touch-action: pan-x pan-y;
   overflow-anchor: none;
@@ -65,9 +65,116 @@
 .phone .scroller.pan .area-aim { pointer-events: none; }
 .phone footer { margin-block: -6px; gap: 6px; }
 .phone footer button { gap: 4px; padding: 5px; }
+/* Keep the path and its confirmation together on short screens. */
+:host([data-testid=table-map]) .phone:has(.route-preview) > :is(footer, .meter) { order: 1; }
+:host([data-testid=table-map]) .route-preview {
+  scroll-margin-bottom: var(--combat-preview-margin, calc(116px + env(safe-area-inset-bottom)));
+}
+.phone:not(.spell-targeting) { container-type: inline-size; }
+@container (max-width: 450px) {
+  .phone footer :is(.ruler-open, .enemy-list-open) span { display: none; }
+  .phone footer > span { gap: 3px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  @container (min-width: 248px) {
+    .phone .initiative-phone {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 10px;
+      padding: 0;
+      min-height: 48px;
+      border-bottom: 0;
+    }
+    .phone .initiative-phone header { display: grid; gap: 0; font-size: 13px; }
+    .phone .initiative-phone .initiative-pair { gap: 6px; }
+    .phone .initiative-phone .initiative-person { gap: 5px; }
+    .phone .initiative-phone .avatar { width: 28px; }
+    .phone .initiative-phone strong { font-size: 14px; }
+  }
+  @container (min-width: 248px) and (max-width: 379px) {
+    .phone .initiative-phone { grid-template-columns: 66px minmax(0, 1fr); gap: 4px; line-height: 1.15; }
+    .phone .initiative-phone header, .phone .initiative-phone strong { font-size: 13px; }
+    .phone .initiative-phone .initiative-you-next { font-size: 11px; }
+    .phone .initiative-phone .avatar, .phone .initiative-phone button svg { display: none; }
+    .phone .initiative-phone .initiative-pair button { width: 100%; padding: 4px; line-height: 1.15; }
+  }
+}
 .modes { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
-.targets { display: flex; gap: 6px; flex-wrap: wrap; max-height: 166px; overflow: auto; padding: 4px; }
-.targets button { flex: auto; min-width: 0; font-size: 13px; }
+.targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr));
+  gap: 6px;
+  max-height: 166px;
+  overflow: auto;
+  padding: 4px;
+}
+.phone .targets button { min-width: 0; padding: 5px 4px; gap: 4px; font-size: 13px; text-align: start; }
+.targets small { display: block; font-size: 12px; color: inherit; font-weight: 400; }
+.targets small strong { color: var(--warn); }
+.targets button svg { width: 16px; }
+.phone.spell-targeting .scroller { max-height: min(42dvh, 432px); }
+.spell-targeting footer > span { gap: 2px; }
+.spell-targeting .phone-location { min-width: 0; }
+.spell-targeting [role=status] .phone-location { color: var(--accent-text); font-weight: 600; }
+.spell-targeting .area-summary { color: var(--text); font-weight: 600; }
+/* The original avatar border and side shape retain the participant's colour
+   and allegiance under the targeting ring. The badge cannot take a tap. */
+.spell-targeting .piece[data-spell-target] { cursor: crosshair; }
+.spell-targeting .piece[data-spell-target=available] .avatar {
+  outline: clamp(1px, 3cqw, 2px) solid #9cfff2;
+  outline-offset: 1px;
+}
+.spell-targeting .piece[data-spell-target=distant] .avatar {
+  outline: clamp(1px, 3cqw, 2px) dashed #e8ded0;
+  outline-offset: 1px;
+}
+.spell-targeting .piece[data-spell-target=selected] { --target-colour: #4fffd7; }
+.spell-targeting .piece.area-hit { --target-colour: #ffb55c; }
+.spell-targeting .piece:is([data-spell-target=selected],.area-hit) .avatar {
+  outline: clamp(2px, 6cqw, 5px) solid var(--target-colour);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 clamp(4px, 10cqw, 8px) #121819;
+}
+.spell-targeting .piece[data-spell-target=selected] > .hero-symbol[data-flip] { left: auto; right: 0; }
+.spell-targeting .piece[data-spell-target=selected]::after,
+.spell-targeting .piece.area-hit[data-span]::after {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: none;
+  pointer-events: none;
+  background: var(--target-colour);
+  color: #091c1e;
+  width: clamp(10px, 38cqw, 25px);
+  aspect-ratio: 1;
+  font: 900 clamp(8px, 29cqw, 18px)/1 system-ui, sans-serif;
+  border: 0;
+  box-shadow: 0 0 0 1px #091c1e;
+  border-radius: 50%;
+}
+@media (hover: hover) {
+  .spell-targeting .piece[data-spell-target]:hover { z-index: 4; }
+  .spell-targeting .piece[data-spell-target]:hover .tag { display: block; }
+  .spell-targeting .piece[data-spell-target]:hover .avatar { outline-color: white; }
+}
 .aim-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 14px; }
 .aim-controls label { flex: 1; min-width: 96px; }
-.aim-controls input { padding: 4px; }
+.aim-controls input { padding: 4px; width: 100%; min-height: 48px; }
+.aim-angle {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  gap: 2px 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.aim-angle span { grid-column: 1 / -1; text-align: center; }
+.aim-angle input { min-width: 0; margin: 0; }
+.aim-angle button { font-size: 20px; padding-block: 0; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .phone.spell-targeting { gap: 5px; }
+  .phone.spell-targeting .scroller { max-height: min(53dvh, 300px); }
+  .phone.spell-targeting > p { font-size: 13px; }
+}

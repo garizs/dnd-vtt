@@ -8,6 +8,7 @@ import {
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
 import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { addRoll, visibleRolls } from './dice.ts';
+import { DisplayEvents, type DisplayEvent } from './display-events.ts';
 import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import { openGames } from './campaigns.ts';
@@ -27,11 +28,13 @@ import { enemyFor } from '@vtt/shared/table/reveal.ts';
 import { srdDossier } from './srd/dossier.ts';
 import { applySlots } from '@vtt/shared/table/slots.ts';
 import { applySpell } from '@vtt/shared/table/casting.ts';
+import { areaCells } from '@vtt/shared/table/areas.ts';
+import type { Area, CastPosition, CastSnapshot } from '@vtt/shared/table/protocol.ts';
 import { applyAct } from '@vtt/shared/table/abilities.ts';
 import { buildTag, profileMovement, sameBuild, updateBuild } from '@vtt/shared/table/reconcile.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { fillFog, revealedCells, validateFog, visibleToken } from '@vtt/shared/table/fog.ts';
-import { canPlace, contains, fullyVisible } from '@vtt/shared/table/footprint.ts';
+import { canPlace, contains, footprint, fullyVisible } from '@vtt/shared/table/footprint.ts';
 import { deployment, resizeTemplate, setFigure } from './figures.ts';
 import { defaultGrid, inBounds, command, maxAxis, maxHeroes, recoveryLifetime, type Command, type Token, type View, type Response } from '@vtt/shared/table/protocol.ts';
 
@@ -53,6 +56,26 @@ function completeLegacyCard(saved: HeroProfile, incoming: HeroProfile) {
   saved.passivePerception = incoming.passivePerception;
   if (incoming.size !== undefined) saved.size ??= incoming.size;
   if (incoming.darkvision !== undefined) saved.darkvision ??= incoming.darkvision;
+}
+
+// PHB 2014 pp. 191–192, 204–205 / DMG 2014 p. 250. Capture geometric
+// overlap against the complete roster once per accepted operation. Fog is
+// a label for the GM, never a filter. The GM determines spell-specific effects.
+function castSnapshot(scene: Scene, caster: Token, area: Area, alternating = false): CastSnapshot {
+  const grid = scene.grid ?? defaultGrid;
+  const open = revealedCells(scene.fog, grid);
+  const covered = new Set(areaCells(area, grid).map(c => c.y * grid.cols + c.x));
+  function position(t: Token): CastPosition {
+    return {
+      id: t.id, name: t.name, x: t.x, y: t.y, figure: t.figure && { ...t.figure },
+      hidden: t.hidden || undefined, fogged: !fullyVisible(t, grid, open) || undefined,
+    };
+  }
+  const targets = scene.tokens.filter(t => footprint(t).some(c => covered.has(c.y * grid.cols + c.x)));
+  return {
+    caster: { ...position(caster), kind: caster.kind, color: caster.color },
+    alternating, targets: targets.map(position),
+  };
 }
 
 function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string | undefined, preview = false): View {
@@ -109,7 +132,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
     camera: seat.role === 'play' ? undefined : scene.camera,
     cameraRevision: gm ? scene.cameraRevision ?? 0 : undefined,
-    rolls: visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat)
+    rolls: seat.role === 'display' ? undefined : visibleRolls(open ? campaign.rolls?.filter(r => !r.authorId || visible.has(r.authorId)) : campaign.rolls, seat)
       ?.map(r => !gm && r.targetId && !visible.has(r.targetId) ? { ...r, targetId: undefined } : r),
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
@@ -194,7 +217,7 @@ export function registerTable(app: FastifyInstance, file: string,
   // Only the GM drags figures. Phones preview locally, then confirm a move.
   // Keep the reservation on its owning connection, never in SQLite or public views.
   type Drag = { scene: string; hero: string; until: number };
-  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag }>();
+  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag; events?: DisplayEvents }>();
   const attempts = new Map<string, { since: number; count: number }>();
   const lobby = createLobby(send);
   const signals = createSignals(publish);
@@ -235,7 +258,7 @@ export function registerTable(app: FastifyInstance, file: string,
     return undefined;
   }
 
-  function publish(trail?: View['trail']) {
+  function publish(trail?: View['trail'], event?: DisplayEvent) {
     lobby.refresh(campaign);
     const signal = signals.current(campaign);
     const seats = [...clients.values()].map(c => c.seat);
@@ -300,14 +323,18 @@ export function registerTable(app: FastifyInstance, file: string,
         view.displays = seats.filter(s => s.role === 'display').length;
         view.online = [...new Set(seats.flatMap(s => s.role === 'play' && scene.tokens.some(t => t.id === s.id) ? [s.id] : []))];
       }
-      const snapshot = JSON.stringify({ type: 'view', view } satisfies Response);
-      // Compare only persistent projections. A private edit must not send
-      // a public frame merely to remove an old trail. A round trip may
-      // also create a new trail with no change to the token's position.
       const display = seat.role === 'display' ? view : seat.role === 'gm' ? view.live ?? view.preview : undefined;
+      let newImpact = false;
+      if (display?.locationId === campaign.activeId && !campaign.curtain && !campaign.presentation) {
+        if (client.events?.scene !== campaign.activeId) client.events = new DisplayEvents(campaign.activeId);
+        newImpact = client.events.project(display, event, undo?.ticket.id);
+      } else delete client.events;
+      // Neither an expired impact nor an old trail may cause a public
+      // frame on the next private edit. Only compare stable projections.
+      const snapshot = JSON.stringify({ type: 'view', view } satisfies Response);
       const showTrail = trail && display?.locationId === campaign.activeId
         && display.tokens.some(t => t.id === trail.token);
-      if (client.previous === snapshot && !showTrail) continue;
+      if (client.previous === snapshot && !showTrail && !newImpact) continue;
       client.previous = snapshot;
       // Only transfer artwork referenced by this seat's projection, once per connection.
       const extra = view.live ? [view.live.map, ...view.live.tokens.map(t => t.portrait)] : [];
@@ -316,8 +343,9 @@ export function registerTable(app: FastifyInstance, file: string,
         send(socket, { type: 'image', hash, data: String(read.get(hash)!.data) });
         sent.add(hash);
       }
-      if (showTrail) {
-        display.trail = trail;
+      if (display && (showTrail || client.events?.impacts.size)) {
+        if (showTrail) display.trail = trail;
+        if (client.events?.impacts.size) display.impacts = [...client.events.impacts.values()];
         send(socket, { type: 'view', view });
       } else socket.send(snapshot);
     }
@@ -404,7 +432,7 @@ export function registerTable(app: FastifyInstance, file: string,
       campaign = restored;
       undo = undefined;
       send(socket, { type: 'ack' });
-      return publish();
+      return publish(undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 });
     }
     if (cmd.type === 'decide' && !cmd.accept) {
       if (seat?.role !== 'gm') return reject('access');
@@ -417,6 +445,7 @@ export function registerTable(app: FastifyInstance, file: string,
     const draft = draftCampaign(campaign);
     const next = currentScene(draft, seat?.role === 'gm');
     let trail: View['trail'];
+    let event: DisplayEvent | undefined;
     const moved = (move: CompletedMove) => { trail = displayTrail(campaign, scene, move); };
     let key: string | undefined;
     let id: string | undefined;
@@ -497,12 +526,14 @@ export function registerTable(app: FastifyInstance, file: string,
         const reason = addRoll(draft, seat, cmd);
         if (reason) return reject(reason);
         id = draft.rolls![0]!.id;
+        if (cmd.visibility === 'public') event = { kind: 'roll', roll: draft.rolls![0]! };
       } else if (cmd.type === 'resolveCast') {
         if (!cmd.context) return reject('sceneChanged');
         const notice = next.casts?.find(c => c.operation === cmd.operation);
         if (!notice) return reject('stale');
         if (cmd.show) {
           if (!notice.area || cmd.revision !== (next.areaRevision ?? 0)) return reject('stale');
+          // Publish just the template, never the private snapshot or notice.
           next.area = notice.area;
           next.areaRevision = cmd.revision + 1;
         }
@@ -823,6 +854,7 @@ export function registerTable(app: FastifyInstance, file: string,
             next.casts ??= [];
             next.casts.push({
               id: cmd.id, operation: cmd.operation, label: cmd.label, targets: cmd.targets, area: cmd.area, level,
+              snapshot: cmd.area && castSnapshot(next, token, cmd.area, draft.alternating),
               range: cmd.range, attack: spell.attack ?? undefined, save: spell.save ?? undefined,
             });
             break;
@@ -857,6 +889,7 @@ export function registerTable(app: FastifyInstance, file: string,
             break;
           }
           case 'health': {
+            if (cmd.showDamage && (seat.role !== 'gm' || cmd.change.kind !== 'damage')) return reject('access');
             if (draft.sheets?.[token.id] && cmd.change.kind === 'clear') return reject('access');
             if (seat.role === 'play' && draft.sheets?.[token.id] && cmd.change.kind === 'set'
                 && cmd.change.max !== token.health?.max) return reject('access');
@@ -887,6 +920,14 @@ export function registerTable(app: FastifyInstance, file: string,
                 } else p.deathSaves ??= { ok: 0, fail: 0 };
               } else delete p.deathSaves;
               if (!health.current || !token.health?.current) binding.revision++;
+            }
+            // PHB 2014 pp. 196–198. Share actual losses only: temporary HP
+            // absorb damage first, overkill cannot take ordinary HP below 0.
+            if (cmd.showDamage && health && token.health && scene.id === campaign.activeId) {
+              event = { kind: 'damage', impact: {
+                id: randomUUID(), token: token.id, expiresAt: Date.now() + 3200,
+                lost: token.health.current - health.current, absorbed: token.health.temp - health.temp,
+              } };
             }
             token.health = health;
             token.healthRevision = cmd.revision + 1;
@@ -1040,7 +1081,7 @@ export function registerTable(app: FastifyInstance, file: string,
     recoveries.delete(socket);
     if (!clients.has(socket)) clients.set(socket, { seat, sent: new Set() });
     send(socket, { type: 'ack', key, id });
-    publish(trail);
+    publish(trail, event);
   }
 
   for (const path of ['/gm', '/play', '/display', '/j/:code']) {

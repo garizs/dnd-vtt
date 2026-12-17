@@ -7,7 +7,7 @@
  * harmonic suppression (½, ⅓ with ≥ 85 % of the peak) → rejection of JPEG periods 8/16 px →
  * subpixel refinement over harmonics → phase by comb filter.
  */
-import { divisorCandidates, hintFromFilename, type FilenameHint } from './filename.ts';
+import { divisorCandidates, hintFromFilename, MIN_PRINTED_CELL_PX, type FilenameHint } from './filename.ts';
 
 export interface GrayImage {
   /** Luminance 0..1, row-major. */
@@ -41,14 +41,14 @@ export interface ImageEstimate {
   cellPx: number;
   offsetX: number;
   offsetY: number;
-  /** comb(peak) − median(autocorrelation), autocorrelation normalized to A(0) = 1. */
+  /** Peak above background, limited by the weaker axis. Autocorrelation normalized to A(0) = 1. */
   confidence: number;
 }
 
 /** Below this the map is treated as a map without a grid (ТЗ, раздел 4, шаг 5). */
 export const CONFIDENCE_MIN = 0.25;
-/** Cell size range in original pixels (ТЗ, раздел 4, шаг 3). */
-export const CELL_MIN_PX = 30;
+/** Search range for visible printed lines, in original pixels. */
+export const CELL_MIN_PX = MIN_PRINTED_CELL_PX;
 export const CELL_MAX_PX = 400;
 /** Analysis size (ТЗ, раздел 4, шаг 4). */
 export const ANALYSIS_MAX_SIDE = 4096;
@@ -191,6 +191,33 @@ function combMean(a: Float64Array, period: number): number {
   return s / k;
 }
 
+// A search over short lags favours an integer even when the real step differs
+// by a fraction of a pixel. Fit lag = k × step to the centres of successive
+// peaks all the way across each axis. A distant peak better constrains drift.
+function fitPeriod(a: Float64Array, initial: number, scale: number) {
+  let step = initial;
+  let xy = 0, xx = 0;
+  // Refine once, then align again. The first fit can bring more distant
+  // peaks into range. Never let a noisy first peak move the entire train.
+  for (let pass = 0; pass < 2; pass++) {
+    xy = xx = 0;
+    for (let k = 1; k * step < a.length - 3; k++) {
+      const predicted = k * step;
+      const m = Math.round(predicted);
+      const i = a[m - 1]! > a[m]! ? m - 1 : a[m + 1]! > a[m]! ? m + 1 : m;
+      const left = a[i - 1]!, peak = a[i]!, right = a[i + 1]!;
+      const curvature = 2 * peak - left - right;
+      if (peak < 0.15 || peak < left || peak < right || curvature <= 0) continue;
+      const centre = i + (right - left) / (2 * curvature);
+      const weight = peak ** 2;
+      xy += weight * k * centre;
+      xx += weight * k * k;
+    }
+    if (xx) step = xy / xx;
+  }
+  return { xy: xy * scale, xx: xx * scale ** 2 };
+}
+
 function weightedMean(list: Float64Array[], weights: number[], len: number): Float64Array {
   const out = new Float64Array(len);
   const total = weights.reduce((x, y) => x + y, 0) || 1;
@@ -233,7 +260,17 @@ export function phaseOf(profile: Float64Array, period: number): number {
   let hi = 0;
   while (lo < n / 2 && scores[(bestI - lo - 1 + n) % n]! >= top) lo++;
   while (hi < n / 2 && scores[(bestI + hi + 1) % n]! >= top) hi++;
-  return mod((bestI + (hi - lo) / 2) * STEP, period);
+  // A high-contrast line can have two bright shoulders in the filter
+  // response. Centre their positive mass instead of choosing either side.
+  const middle = bestI + (hi - lo) / 2;
+  const radius = Math.min(n / 3, 4 / STEP);
+  let moment = 0, mass = 0;
+  for (let i = Math.ceil(middle - radius); i <= middle + radius; i++) {
+    const weight = Math.max(0, scores[(i + n) % n]!);
+    moment += weight * (i - middle);
+    mass += weight;
+  }
+  return mod((middle + (mass ? moment / mass : 0)) * STEP, period);
 }
 
 interface Analysis {
@@ -242,10 +279,11 @@ interface Analysis {
   colProfile: Float64Array;
   rowProfile: Float64Array;
   scale: number;
+  scaleY: number;
 }
 
-/** Image analysis. `scale` = analysis width / original width. */
-export function analyzeImage(img: GrayImage, scale: number): Analysis {
+/** Preview dimensions round independently. Correct both scales in the original coordinate system. */
+export function analyzeImage(img: GrayImage, scale: number, scaleY = scale): Analysis {
   const { cols, rows } = lineProfiles(img);
   const colsD = cols.map((p) => detrend(p));
   const rowsD = rows.map((p) => detrend(p));
@@ -259,8 +297,8 @@ export function analyzeImage(img: GrayImage, scale: number): Analysis {
   const wx = ax.map((a) => bandConfidence(a, minLag, maxLag) ** 2 + 1e-9);
   const wy = ay.map((a) => bandConfidence(a, minLag, maxLag) ** 2 + 1e-9);
   const len = Math.min(lenX, lenY);
-  const axm = weightedMean(ax, wx, len + 1);
-  const aym = weightedMean(ay, wy, len + 1);
+  const axm = weightedMean(ax, wx, lenX + 1);
+  const aym = weightedMean(ay, wy, lenY + 1);
   const a = new Float64Array(len + 1);
   for (let l = 0; l <= len; l++) a[l] = (axm[l]! + aym[l]!) / 2;
 
@@ -274,6 +312,7 @@ export function analyzeImage(img: GrayImage, scale: number): Analysis {
     colProfile,
     rowProfile,
     scale,
+    scaleY,
   };
   if (maxLag <= minLag + 2) return empty;
 
@@ -332,19 +371,31 @@ export function analyzeImage(img: GrayImage, scale: number): Analysis {
       best = p;
     }
   }
-  const confidence = Math.max(0, Math.min(1, bestScore - med));
-  const toOrig = (v: number) => (v + 0.5) / scale;
-  const cellPx = best / scale;
+  // A JPEG harmonic can be stronger than any one block peak on a noisy
+  // image. Compare whole trains of peaks in both source and preview pixels.
+  for (const block of [8, 16, 8 * scale, 16 * scale]) {
+    const multiple = Math.round(best / block);
+    if (block >= 4 && multiple >= 2 && Math.abs(best - multiple * block) < 0.6
+        && combMean(a, block) >= 0.75 * bestScore) return empty;
+  }
+  // Parallel stripes alone do not establish a square grid.
+  const vertical = combMean(axm, best);
+  const horizontal = combMean(aym, best * scaleY / scale);
+  const support = Math.sqrt(Math.max(0, vertical) * Math.max(0, horizontal));
+  const confidence = Math.max(0, Math.min(1, bestScore - med, support, 1.5 * Math.min(vertical, horizontal)));
+  const x = fitPeriod(axm, best, scale);
+  const y = fitPeriod(aym, best * scaleY / scale, scaleY);
+  const cellPx = x.xx + y.xx > 0 ? (x.xy + y.xy) / (x.xx + y.xx) : best / scale;
   return {
     estimate: {
       cellPx,
-      offsetX: mod(toOrig(phaseOf(colProfile, best)), cellPx),
-      offsetY: mod(toOrig(phaseOf(rowProfile, best)), cellPx),
+      ...rephase(empty, cellPx),
       confidence,
     },
     colProfile,
     rowProfile,
     scale,
+    scaleY,
   };
 }
 
@@ -353,11 +404,11 @@ function mod(v: number, m: number): number {
 }
 
 function rephase(an: Analysis, cellPx: number): { offsetX: number; offsetY: number } {
-  const p = cellPx * an.scale;
-  const toOrig = (v: number) => (v + 0.5) / an.scale;
+  const phase = (profile: Float64Array, scale: number) =>
+    mod((phaseOf(profile, cellPx * scale) + 0.5) / scale, cellPx);
   return {
-    offsetX: mod(toOrig(phaseOf(an.colProfile, p)), cellPx),
-    offsetY: mod(toOrig(phaseOf(an.rowProfile, p)), cellPx),
+    offsetX: phase(an.colProfile, an.scale),
+    offsetY: phase(an.rowProfile, an.scaleY),
   };
 }
 
@@ -374,11 +425,13 @@ export interface DetectInput {
 export function detectGrid(input: DetectInput): GridGuess {
   const { name, width: W, height: H } = input;
   const notes: string[] = [];
-  const an = analyzeImage(input.gray, input.gray.width / W);
+  const an = analyzeImage(input.gray, input.gray.width / W, input.gray.height / H);
   const img = an.estimate;
   const hint = hintFromFilename(name, W, H);
-  const divisors = divisorCandidates(W, H, CELL_MIN_PX, CELL_MAX_PX);
   const imageOk = img.confidence >= CONFIDENCE_MIN;
+  // With no visible lines keep the established 30–400 px fallback (ТЗ §4).
+  const divisors = imageOk ? divisorCandidates(W, H, CELL_MIN_PX, CELL_MAX_PX) : divisorCandidates(W, H);
+  const drift = (pitch: number) => Math.abs(pitch - img.cellPx) * Math.max(W, H) / pitch;
 
   const finish = (cellPx: number, method: GridMethod, confidence: number, snapped: boolean, off?: { offsetX: number; offsetY: number }): GridGuess => {
     const o = off ?? (imageOk ? rephase(an, cellPx) : { offsetX: 0, offsetY: 0 });
@@ -401,16 +454,22 @@ export function detectGrid(input: DetectInput): GridGuess {
     if (imageOk && Math.abs(img.cellPx - hint.cellPx) / hint.cellPx > 0.02) notes.push(`изображение даёт ${img.cellPx.toFixed(1)} px, имя файла — ${hint.cellPx.toFixed(1)} px`);
     return finish(hint.cellPx, 'filename', 1, false);
   }
-  if (hint?.source === 'px-token' && (!imageOk || Math.abs(img.cellPx - hint.cellPx) / hint.cellPx <= 0.02)) {
-    return finish(hint.cellPx, 'filename', imageOk ? 1 : 0.5, false);
+  if (hint?.source === 'px-token') {
+    if (!imageOk || drift(hint.cellPx) <= 0.5) {
+      return finish(hint.cellPx, 'filename', imageOk ? img.confidence : 0.5, false);
+    }
+    notes.push(`размер из имени файла дал бы смещение на ${drift(hint.cellPx).toFixed(1)} px у края`);
   }
   if (imageOk) {
-    // Snap only when the estimate is already within 0.3 %: a fractional grid on a map whose
-    // size happens to divide by a nearby integer must keep its fractional size.
+    // Even 0.3% can displace the last line by many pixels. A matching
+    // divisor is only useful if the change stays below half a pixel there.
     const near = divisors
-      .filter((d) => Math.abs(d - img.cellPx) / d <= 0.003)
+      .filter((d) => Math.abs(d - img.cellPx) / d <= 0.003 && drift(d) <= 0.5)
       .sort((a, b) => Math.abs(a - img.cellPx) - Math.abs(b - img.cellPx))[0];
     if (near !== undefined) return finish(near, 'image', img.confidence, true);
+    // Margins prevent a true integer step from dividing the whole raster.
+    const integer = Math.round(img.cellPx);
+    if (drift(integer) <= 0.1) return finish(integer, 'image', img.confidence, false);
     return finish(img.cellPx, 'image', img.confidence, false, { offsetX: img.offsetX, offsetY: img.offsetY });
   }
   if (divisors.length) {

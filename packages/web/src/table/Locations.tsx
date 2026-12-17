@@ -211,7 +211,7 @@ function LocationForm({
   const loss = selected ? terrainLoss(view.terrain) : '';
   const revision = location ? view.mapRevision : 0;
   const original = useArtwork(tiled ? tiled.id + '/' + revision : undefined);
-  const upload = useMapImport({ disabled, revision, compare: !!tiled && !!loss, original });
+  const upload = useMapImport({ disabled, revision, compare: !!tiled, original });
   const { loading, failure, source, locked } = upload;
   const stale = !!map && revision !== map.revision;
   const live = !!location && location.id === activeId && !view.curtain;

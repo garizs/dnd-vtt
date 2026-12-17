@@ -126,19 +126,21 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
       }));
       assert.equal(page.url(), pageUrl);
     }
-    await fight();
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-open-session').tap();
+    await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
     await page.getByTestId('sheet-address').fill(table);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();
     await checkMap();
+    await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+    await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
     await damage();
     await verifySave();
     await page.reload();
     await fight();
     await checkMap();
     await verifySave();
-    console.log('Отдельная сборка листа · вход из «Боя», карта, HP того же героя и переподключение проверены.');
+    console.log('Отдельная сборка листа · вход из шапки, переход в «Бой», карта, HP того же героя и переподключение проверены.');
   } finally { await context.close(); }
 }
 

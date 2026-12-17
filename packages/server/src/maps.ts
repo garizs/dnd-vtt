@@ -89,6 +89,8 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
 export function validGrid(maps: MapTiles, asset: string, grid: Grid) {
   const info = maps.info(asset);
   if (!info) return false;
+  // UVTT geometry and walls already share a scale fixed by the file.
+  if (info.uvtt && grid.printedFeet !== undefined && grid.printedFeet !== info.uvtt.grid.feetPerCell) return false;
   const aligned = fitGrid(info, info.uvtt ? { ...grid, ...info.uvtt.grid } : grid);
   return !!aligned && aligned.rows === grid.rows && aligned.cols === grid.cols && aligned.cellPx === grid.cellPx
     && aligned.offsetX === grid.offsetX && aligned.offsetY === grid.offsetY;

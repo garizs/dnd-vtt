@@ -27,36 +27,21 @@
   overflow-y: auto; overscroll-behavior: contain;
 }
 .dice-history:empty { margin: 0; }
-.dice-result, .dice-display { display: flex; align-items: center; gap: 15px; font-variant-numeric: tabular-nums; }
-.dice-result { padding: 10px 6px; border-top: 1px solid var(--edge); }
+.dice-result { display: flex; align-items: center; gap: 15px; font-variant-numeric: tabular-nums;
+  padding: 10px 6px; border-top: 1px solid var(--edge); }
 .dice-value { min-width: 2em; font-size: 26px; line-height: 1; text-align: center; }
 .dice-result:first-child .dice-value { color: var(--gold); }
-.dice-result > div, .dice-display > div { min-width: 0; }
+.dice-result > div { min-width: 0; }
 .dice-author { display: flex; align-items: center; gap: 8px; }
-.dice-author > strong, .dice-display > div > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dice-author > strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dice-author small { display: flex; align-items: center; gap: 4px; color: var(--gold); font-size: 12px; }
 .dice-author svg { width: 12px; height: 12px; }
 .dice-result > div > small { overflow-wrap: anywhere; font-size: 13px; }
 .dice-breakdown { color: #e4eae5; font-size: 14px; overflow-wrap: anywhere; }
 .dice-breakdown s { color: #ffb4a5; text-decoration-thickness: 2px; }
 
-.dice-display {
-  position: absolute; z-index: 4; bottom: 2.25vw; left: 2.25vw; max-width: 65vw;
-  pointer-events: none; background: #111d1ff5; border: 1px solid #9e8355; border-radius: .85vw;
-  padding: 1vw 1.8vw; gap: 1.5vw; color: var(--gold); font-size: 2.1vw;
-  box-shadow: 0 .5vw 2vw #0007;
-}
-.dice-display .dice-value { font-size: 4.2vw; min-width: 1.3em; }
-.dice-display > div > * { display: block; }
-.dice-display small { font-size: 1.75vw; color: #c6d1d0; }
 .natural-high:is(.dice-result, .dice-display) .dice-value { color: #9fefcc; }
 .natural-low:is(.dice-result, .dice-display) .dice-value { color: #ffb4a5; }
-@media (prefers-reduced-motion: no-preference) {
-  .dice-display { animation: dice-show .2s ease-out; }
-  .dice-display:is(.natural-high,.natural-low) .dice-value { animation: dice-face .55s ease-out; }
-}
-@keyframes dice-show { from { opacity: 0; transform: translateY(.5vw); } }
-@keyframes dice-face { 50% { transform: scale(1.24); text-shadow: 0 0 1.2vw currentColor; } }
 @media (max-width: 380px), (max-height: 700px) {
   .dice-form { gap: 8px; }
   .dice-form .dice-options button { padding-inline: 3px; font-size: 12px; }

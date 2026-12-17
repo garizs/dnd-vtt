@@ -78,7 +78,7 @@ async function loadSheet(sheet: Page, code: string) {
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
   assert.equal(await sheet.getByTestId('sheet-code').inputValue(), code);
   await sheet.getByTestId('sheet-join').tap();
-  await waiting(sheet).waitFor();
+  await sheet.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   assert.equal(await sheet.getByTestId('lobby-choice').count(), 0);
 }
 
@@ -141,6 +141,16 @@ try {
 
   await loadSheet(sheet, code);
   await request(mage.name).locator('img').waitFor();
+  const session = sheet.getByTestId('sheet-session');
+  await session.getByTestId('lobby-withdraw').tap();
+  await request(mage.name).waitFor({ state: 'detached' });
+  await session.getByTestId('sheet-join').tap();
+  await session.getByTestId('lobby-waiting').waitFor();
+  await request(mage.name).getByTestId('lobby-reject').click();
+  await session.getByRole('alert').filter({ hasText: /Мастер отклонил заявку/ }).waitFor();
+  await session.getByTestId('sheet-join').tap();
+  await session.getByTestId('lobby-waiting').waitFor();
+  await request(mage.name).locator('img').waitFor();
   await quick(code, 'Быстрый игрок');
   await waiting(phone).waitFor();
   const applicant = request('Быстрый игрок');
@@ -167,6 +177,8 @@ try {
   unseated(owner.received);
   await request(mage.name).getByTestId('lobby-accept').click();
   await sheet.getByTestId('sheet-connected').waitFor();
+  await session.waitFor({ state: 'hidden' });
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
   const id = owner.latest().self, character = owner.latest().sheet?.characterId;
   assert(id && character);
   assert.equal(owner.sent.find(c => c.type === 'join')?.profile?.characterId, character);
@@ -191,7 +203,7 @@ try {
   await phone.reload();
   await hero.filter({ hasText: second.name }).waitFor();
   await sheet.reload();
-  await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
+  await sheet.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   await sheet.getByTestId('sheet-connected').waitFor();
   assert.deepEqual(guest.sent.slice(beforeReload[0]).map(c => c.type), ['login']);
   assert.deepEqual(owner.sent.slice(beforeReload[1]).map(c => c.type), ['login']);
@@ -217,6 +229,8 @@ try {
   await sheet.getByTestId('sheet-connected').waitFor({ state: 'detached' });
   assert(owner.received.slice(lost).some(f => f.type === 'reject' && f.reason === 'login'));
   assert.equal(await sheet.getByTestId('table-map').count(), 0);
+  await sheet.getByTestId('sheet-open-session').tap();
+  await session.getByRole('alert').filter({ hasText: /Место больше недоступно/ }).waitFor();
   assert(master.latest().tokens.some(t => t.id === id && coord(t) === coord(mira)));
   unseated(guest.received.slice(off));
 
@@ -238,8 +252,8 @@ try {
   await waiting(phone).waitFor({ state: 'detached' });
   await request('Резервная заявка').waitFor({ state: 'detached' });
   assert(guest.received.slice(off).some(f => f.type === 'reject' && f.reason === 'code'));
-  await sheet.getByTestId('sheet-code').fill(replacement);
-  await sheet.getByTestId('sheet-join').tap();
+  await session.getByTestId('sheet-code').fill(replacement);
+  await session.getByTestId('sheet-join').tap();
   await waiting(sheet).getByText(/передаст/).waitFor();
   await request(mage.name).getByTestId('lobby-accept').click();
   const confirm = request(mage.name).getByTestId('lobby-confirm');

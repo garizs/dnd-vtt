@@ -56,8 +56,7 @@ await withOfflinePwa(dist, async ({ address, origin, warm, cold, url }) => {
     await warm.getByRole('button', { name: 'Скрыть', exact: true }).tap();
     const page = await cold('granted');
     page.on('pageerror', e => errors.push(e));
-    await page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(new URL(table).host);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();

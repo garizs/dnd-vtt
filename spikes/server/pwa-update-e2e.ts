@@ -44,6 +44,7 @@ async function createHero(page: Page) {
   await page.getByLabel('Сколько хитов').fill('3');
   await page.getByRole('button', { name: 'Урон', exact: true }).tap();
   assert.equal(await joinTable(page).count(), 0);
+  assert.equal(await page.getByTestId('sheet-open-session').count(), 0);
   const { count, selected, hero } = await saved(page);
   assert(count === 1 && selected && selected === hero.id && hero.name === name && hero.story.history === note);
   // Human fighter 1, CON 11, 10 HP before damage (PHB 2014 pp. 31, 71, 196).
@@ -71,7 +72,12 @@ try {
       await tab(page, 'Лор');
       await page.getByText(note, { exact: true }).waitFor();
       await tab(page, 'Бой');
-      await joinTable(page).tap();
+      assert.equal(await joinTable(page).count(), 0);
+      assert.equal(await page.getByTestId('sheet-code').count(), 0);
+      await page.getByTestId('sheet-open-session').tap();
+      await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
+      await page.getByTestId('sheet-address').waitFor();
+      await page.getByTestId('sheet-code').waitFor();
       await page.locator('.session-profile').getByText('HP 7/10', { exact: true }).waitFor();
       const { count, selected, hero } = await saved(page);
       assert(count === 1 && selected === original.id && hero.id === original.id);

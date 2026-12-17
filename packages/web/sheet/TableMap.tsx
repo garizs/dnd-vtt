@@ -1,10 +1,10 @@
 import { msg } from '../src/table/i18n.ts';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Maximize, Minimize, Swords } from 'lucide-react';
+import { Check, Maximize, Minimize, Swords } from 'lucide-react';
 import { areaCells } from '@vtt/shared/table/areas.ts';
-import { contains, fullyVisible } from '@vtt/shared/table/footprint.ts';
-import { revealedCells } from '@vtt/shared/table/fog.ts';
+import { contains } from '@vtt/shared/table/footprint.ts';
+import type { SpellRange } from '@vtt/shared/table/casting.ts';
 import { feetPerCell, planMove } from '@vtt/shared/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { Board } from '../src/table/Board.tsx';
@@ -17,6 +17,7 @@ import { Meter, MovePreview } from '../src/table/Movement.tsx';
 import { PendingMove } from '../src/table/Opportunities.tsx';
 import { ru } from '../src/table/ru.ts';
 import { useMapZoom } from './useMapZoom.ts';
+import { targetDistance, visibleSpellTokens } from './spellTargets.ts';
 import styles from './TableMap.css?inline';
 
 type MapProps = { view: View; images: Map<string, string>; disabled: boolean };
@@ -26,6 +27,7 @@ type SpellProps = MapProps & {
   value: SpellSelection;
   onChange: (value: SpellSelection) => void;
   aoe?: { type: string; size: number } | null;
+  range?: SpellRange;
 };
 
 // The two apps use global rules for buttons, avatars, etc. Keep React context
@@ -38,16 +40,18 @@ function MapContainer({ spell, children }: { spell?: boolean; children: ReactNod
   return <div ref={attach} data-testid={spell ? 'spell-map' : 'table-map'}>
     {root && createPortal(<>
       <style>{styles}</style>
-      <section className="phone" aria-label={spell ? msg('Цели заклинания') : msg('Карта и очередь')}>{children}</section>
+      <section className={spell ? 'phone spell-targeting' : 'phone'} aria-label={spell ? msg('Цели заклинания') : msg('Карта и очередь')}>{children}</section>
     </>, root)}
   </div>;
 }
 
 type MapBoardProps = ComponentProps<typeof Board> & {
   me: Token; hint: string; onArrow?: (dx: number, dy: number) => Cell;
+  focusTarget?: Token;
+  previewArea?: (area?: Area) => void;
 };
 
-function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
+function MapBoard({ me, hint, onArrow, focusTarget, previewArea, ...board }: MapBoardProps) {
   const { view, placement } = board;
   const grid = view.grid ?? defaultGrid;
   const { scroller, zoom, toggleZoom, pinching } = useMapZoom(grid.cols, grid.rows);
@@ -55,20 +59,62 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
   const title = view.locationName ?? (view.map || view.art ? ru.custom : ru.scene);
   useEffect(() => { setPan(false); }, [placement?.preview?.kind]);
 
+  // Board normally re-centres on the hero when its viewport changes. On the
+  // separate targeting map keep the latest visible choice in frame instead.
+  const origin = useRef<Cell | undefined>(undefined);
+  useLayoutEffect(() => { origin.current = placement?.preview?.origin; });
+  const focusId = focusTarget?.id;
+  const aiming = !!placement;
+  useLayoutEffect(() => {
+    const frame = scroller.current!;
+    if (!zoom || (!focusId && !aiming)) return;
+    function reveal() {
+      if (frame.hasAttribute('data-map-gesture')) return;
+      const rect = frame.getBoundingClientRect();
+      const piece = focusId && frame.querySelector<HTMLElement>('.piece[data-id="' + CSS.escape(focusId) + '"]');
+      if (piece) {
+        const box = piece.getBoundingClientRect();
+        if (box.left >= rect.left && box.right <= rect.left + frame.clientWidth &&
+          box.top >= rect.top && box.bottom <= rect.top + frame.clientHeight) return;
+        frame.scrollBy(box.left + box.width / 2 - rect.left - frame.clientWidth / 2,
+          box.top + box.height / 2 - rect.top - frame.clientHeight / 2);
+      } else if (origin.current) {
+        const map = frame.querySelector('.board')!.getBoundingClientRect();
+        // After a rotation show the intersection and the visible hits together.
+        // Looking at the rendered pieces also accounts for tiny and large figures.
+        let left = map.left + origin.current.x * map.width / grid.cols;
+        let top = map.top + origin.current.y * map.height / grid.rows;
+        let right = left, bottom = top;
+        for (const hit of frame.querySelectorAll('.piece.area-hit')) {
+          const box = hit.getBoundingClientRect();
+          left = Math.min(left, box.left);
+          top = Math.min(top, box.top);
+          right = Math.max(right, box.right);
+          bottom = Math.max(bottom, box.bottom);
+        }
+        frame.scrollBy((left + right - frame.clientWidth) / 2 - rect.left,
+          (top + bottom - frame.clientHeight) / 2 - rect.top);
+      }
+    }
+    if (focusId) reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [zoom, focusId, aiming, grid.cols, grid.rows, scroller]);
+
   // AimArea starts on pointerdown. The first finger may instead be the
   // beginning of a pinch. Preview drags locally and commit only a solo lift.
   const touch = useRef<{ id: number; area?: Area } | null>(null);
-  const [draft, setDraft] = useState<Area>();
   function endAim(commit: boolean) {
     const area = touch.current?.area;
     touch.current = null;
-    setDraft(undefined);
+    previewArea?.();
     if (commit && area) placement?.change({
       x: String(area.origin.x), y: String(area.origin.y), angle: String(area.angle),
     });
   }
   const aim: AreaPlacement | undefined = placement && {
-    ...placement, ...(draft ? { preview: draft, cells: areaCells(draft, grid) } : {}),
+    ...placement,
     change(fields) {
       if (pinching.current) return;
       if (!touch.current || !placement.preview) return placement.change(fields);
@@ -79,7 +125,7 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
         ...(angle != null ? { angle: Number(angle) } : {}),
       };
       // A first contact alone must not move the visible template.
-      if (previous) setDraft(next);
+      if (previous) previewArea?.(next);
       touch.current.area = next;
     },
   };
@@ -124,7 +170,10 @@ function MapBoard({ me, hint, onArrow, ...board }: MapBoardProps) {
       <Board {...board} placement={aim} zoom={zoom} />
     </div>
     <footer>
-      <span><span className="phone-location">{board.selected === me.id ? msg('Вы') : title}</span> · {coord(me)}</span>
+      {focusTarget ? <span role="status" data-testid="spell-focus">
+        <span className="phone-location">{focusTarget.name}</span>
+        {msg` · ${targetDistance(me, focusTarget, undefined, view.alternating).feet} фт`}
+      </span> : <span><span className="phone-location">{board.selected === me.id ? msg('Вы') : title}</span> · {coord(me)}</span>}
       {board.signals?.controls}
       {board.signals && <EnemyList key={view.locationId} view={view} images={board.images} />}
       {placement && zoom && <button type="button" title={msg("Сдвигать карту, сохраняя область")} aria-pressed={pan}
@@ -190,16 +239,15 @@ export function TableMap(props: TableProps) {
 const shapeNames = { sphere: msg('Сфера'), cylinder: msg('Цилиндр'), cube: msg('Куб'), line: msg('Линия'), cone: msg('Конус') };
 
 /** The spell card owns this draft. No network commands, even while dragging. */
-export function SpellMap({ view, images, disabled, aoe, value, onChange }: SpellProps) {
-  const me = view.tokens.find(token => token.id === view.self);
+export function SpellMap({ view, images, disabled, aoe, range, value, onChange }: SpellProps) {
   const { area: template, targets } = value;
   const grid = view.grid ?? defaultGrid;
-  const tokens = useMemo(() => {
-    const open = revealedCells(view.fog, grid);
-    return view.tokens.filter(token => !token.hidden && fullyVisible(token, grid, open));
-  }, [view.tokens, view.fog, grid]);
+  const tokens = useMemo(() => visibleSpellTokens(view), [view]);
+  const me = tokens.find(token => token.id === view.self);
   const visible = targets.filter(id => tokens.some(token => token.id === id));
-  const cells = useMemo(() => template ? areaCells(template, grid) : [], [template, grid]);
+  const [draft, setDraft] = useState<Area>();
+  const preview = template && !disabled ? draft ?? template : template;
+  const cells = useMemo(() => preview ? areaCells(preview, grid) : [], [preview, grid]);
   if (view.paused || !me) return <p role="status">{ru.paused}</p>;
 
   // Template metadata comes from the chosen spell. The sheet has no width
@@ -207,12 +255,12 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
   const preset = aoe && area.safeParse({
     kind: aoe.type, size: aoe.size, width: feetPerCell, angle: 0, origin: { x: me.x, y: me.y },
   }).data;
-  const directed = template && template.kind !== 'sphere' && template.kind !== 'cylinder';
+  const directed = preview && preview.kind !== 'sphere' && preview.kind !== 'cylinder';
   function aim(fields: Partial<Area>) {
     if (template && !disabled) onChange({ targets: [], area: { ...template, ...fields } });
   }
-  const placement: AreaPlacement | undefined = template && {
-    grid, preview: template, cells, directed: !!directed,
+  const placement: AreaPlacement | undefined = preview && {
+    grid, preview, cells, directed: !!directed,
     change: ({ x, y, angle }) => {
       aim({
         ...(x != null && y != null ? { origin: { x: Number(x), y: Number(y) } } : {}),
@@ -221,6 +269,8 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
     },
   };
   const hits = areaTargets(tokens, cells);
+  const focusTarget = tokens.find(t => t.id === visible.at(-1));
+  const distance = (t: Token) => targetDistance(me, t, range, view.alternating);
   function toggle(id: string) {
     // Keep a missing target in the draft until the player acknowledges it.
     // The spell card blocks submission, even if the last target disappears.
@@ -231,8 +281,8 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
     const matches = tokens.filter(t => (id === undefined || t.id === id) && contains(t, cell));
     if (matches.length === 1) toggle(matches[0]!.id);
   }
-  const hint = !template ? msg('Выберите цели на карте или в списке.')
-    : msg('Укажите пересечение линий сетки касанием или стрелками.') + (directed ? msg(' Потяните, чтобы задать направление.') : '');
+  const hint = !template ? msg('Коснитесь фигуры для выбора. Повторное касание снимет выбор.')
+    : msg('Укажите начало на сетке касанием или стрелками.') + (directed ? msg(' Потяните для поворота.') : '');
   return <MapContainer spell>
     {preset && <div className="modes" role="group" aria-label={msg("Выбор целей")}>
       <button type="button" disabled={disabled} aria-pressed={!template}
@@ -243,37 +293,58 @@ export function SpellMap({ view, images, disabled, aoe, value, onChange }: Spell
       </button>
     </div>}
     <p>{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
-    {!!visible.length && <style>{visible.map(id => '.piece[data-id="' + CSS.escape(id) + '"]').join(',') +
-      '{box-shadow:inset 0 0 0 3px #ffe7a0;background:#fdd06855}'}</style>}
     <MapBoard view={{ ...view, tokens, area: undefined }} images={images} me={me} placement={placement}
+      focusTarget={focusTarget} previewArea={setDraft}
+      getTargetState={template ? undefined : t => visible.includes(t.id) ? 'selected' : distance(t).distant ? 'distant' : 'available'}
       hint={hint} target={!disabled && !template ? select : undefined}
       onArrow={!disabled && template ? (dx, dy) => {
         const origin = offset(template.origin, dx, dy, view, true);
         aim({ origin });
         return origin;
       } : undefined} />
-    {template ? <>
+    {preview ? <>
+      <p role="status" className="area-summary" data-testid="spell-hits">{hits.length
+        ? msg('В области · ') + hits.map(t => t.name).join(', ') : msg('В области нет видимых фигур')}</p>
       <div className="aim-controls">
-        <span aria-live="polite">X {template.origin.x} · Y {template.origin.y}</span>
-        {directed && <label>{msg('Угол ')}{template.angle}°
-          <input type="range" min="0" max="359" value={template.angle} disabled={disabled}
+        <span aria-live="polite">X {preview.origin.x} · Y {preview.origin.y}</span>
+        {directed && <div className="aim-angle">
+          <span>{msg('Угол ')}{preview.angle}°</span>
+          <button type="button" aria-label={msg("Уменьшить угол на один градус")} disabled={disabled}
+            onClick={() => aim({ angle: (preview.angle + 359) % 360 })}>−</button>
+          <input type="range" min="0" max="359" value={preview.angle} disabled={disabled}
+            aria-label={msg("Угол")} aria-valuetext={preview.angle + '°'}
             onChange={e => aim({ angle: e.target.valueAsNumber })} />
-        </label>}
-        {template.kind === 'line' && <label>{msg('Ширина, фт')}
-          <input type="number" min="1" max="999" required defaultValue={template.width} disabled={disabled}
+          <button type="button" aria-label={msg("Увеличить угол на один градус")} disabled={disabled}
+            onClick={() => aim({ angle: (preview.angle + 1) % 360 })}>+</button>
+        </div>}
+        {preview.kind === 'line' && <label>{msg('Ширина, фт')}
+          <input type="number" min="1" max="999" required defaultValue={preview.width} disabled={disabled}
             onChange={e => { if (e.target.validity.valid) aim({ width: e.target.valueAsNumber }); }}
-            onBlur={e => { e.target.value = String(template.width); }} />
+            onBlur={e => { e.target.value = String(preview.width); }} />
         </label>}
       </div>
-      <p role="status">{hits.length ? msg('В области · ') + hits.map(t => t.name).join(', ') : msg('В области никого нет')}</p>
     </> : <>
       {visible.length !== targets.length && <>
         <p role="alert">{msg('Часть выбранных целей больше не видна. Проверьте выбор перед применением.')}</p>
         <button type="button" disabled={disabled} onClick={() => onChange({ targets: visible })}>{msg('Убрать недоступные цели')}</button>
       </>}
       <div className="targets" role="group" aria-label={msg("Видимые участники")}>
-        {tokens.map(token => <button type="button" key={token.id} aria-pressed={visible.includes(token.id)}
-          disabled={disabled} onClick={() => toggle(token.id)}>{token.name} · {coord(token)}</button>)}
+        {tokens.map(token => {
+          const { feet, distant } = distance(token);
+          const selected = visible.includes(token.id);
+          return <button type="button" key={token.id} aria-pressed={selected}
+            disabled={disabled} onClick={event => {
+              toggle(token.id);
+              if (!selected) event.currentTarget.closest('.spell-targeting')?.querySelector('.scroller')
+                ?.scrollIntoView({ block: 'nearest' });
+            }}>
+            {selected && <Check aria-hidden="true" />}
+            <span>{token.name} · {coord(token)}
+              <small>{feet} {ru.feet}{distant && <strong>{' · '}{range === 'self' ? msg('На себя')
+                : range === 'touch' ? msg('Касание') : msg('Вне дальности')}</strong>}</small>
+            </span>
+          </button>;
+        })}
       </div>
     </>}
   </MapContainer>;

@@ -65,8 +65,7 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
       if (frame.type === 'view') { code = frame.view.invite?.slice(-4); break; }
     }
     assert(code);
-    await page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
-    await page.getByText('Подключиться к столу', { exact: true }).tap();
+    await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(table);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();

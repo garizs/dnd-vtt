@@ -66,13 +66,15 @@ await rehearseTable('initiative-call-e2e', async ({
 
   // A reconnect must serve the same private result, even after other rolls arrived.
   await sheet.reload();
-  await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
+  await sheet.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
   assert.equal(await sheet.getByTestId('player-score-value').innerText(), String(result.total));
   assert.equal(owner.latest().self, mira);
   assert.equal(owner.latest().initiativeCall?.id, call.id);
   assert.deepEqual(owner.latest().initiativeCall?.entries, { [mira]: result });
   assert.equal(await sheet.getByTestId('player-score-roll').count(), 0);
   await capture(sheet, 'sheet-resume-360');
+  await sheet.locator('.bottomnav').getByText('Магия').tap();
+  await invitation.waitFor();
   await gm.getByTestId('collect-start').click();
   await gm.getByTestId('collect-confirm').waitFor();
   await gm.locator('.collect-missing').getByText(/Волк/).waitFor();
@@ -80,6 +82,7 @@ await rehearseTable('initiative-call-e2e', async ({
     assert(client.views.length > 0 && client.views.every(v => !v.initiative && !v.turn));
   }
   await gm.getByTestId('collect-confirm').click();
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
 
   const map = sheet.getByTestId('table-map');
   const expectedScores = { [ivar]: 24, [mira]: result.total, [guard]: 1 };
@@ -120,15 +123,28 @@ await rehearseTable('initiative-call-e2e', async ({
   await checkSpent(phone, 'action', true);
   await phone.getByRole('button', { name: 'Завершить ход' }).tap();
   await checkTurn(guard, delayed, 1);
-  for (const id of [wolf, mira]) {
-    await gm.getByRole('button', { name: 'Следующий ход' }).click();
-    await checkTurn(id, delayed, id === wolf ? 1 : 2);
-  }
+  const next = gm.getByRole('button', { name: 'Следующий ход' });
+  await next.click();
+  await checkTurn(wolf, delayed, 1);
+  // A turn (even our own in the next round) must not interrupt an explicit tab choice.
+  await sheet.locator('.bottomnav').getByText('Магия').tap();
+  await sheet.getByTestId('sheet-enter').waitFor();
+  await next.click();
+  await sheet.locator('.session-banner').getByText(/раунд 2/).waitFor();
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
+  await sheet.getByTestId('sheet-enter').tap();
+  await checkTurn(mira, delayed, 2);
   await map.getByRole('button', { name: 'Завершить ход' }).tap();
   await checkTurn(ivar, delayed, 2);
   await checkSpent(phone, 'action', false);
   await checkSpent(phone, 'reaction', false);
   assert(await gm.getByTestId('delay-open').isEnabled());
+
+  await gm.getByTitle('Завершить бой').click();
+  await gm.getByRole('dialog', { name: 'Завершить бой' }).getByRole('button', { name: 'Завершить бой', exact: true }).click();
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
+  assert.equal(await sheet.getByTestId('sheet-enter').count(), 0);
+  assert.equal(owner.latest().initiative, undefined);
 
   for (const client of [owner, guest]) {
     assert.equal(client.sent.filter(c => c.type === 'join').length, 1);
