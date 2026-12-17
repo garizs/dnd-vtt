@@ -32,6 +32,7 @@ import './session.css';
 const invite = new URLSearchParams(location.search).get('code')?.match(/^\d{4}$/)?.[0] ?? '';
 const resumeKey = installedSheet ? 'sheet.remote.connected.v1' : 'sheet.connected.v1';
 const addressKey = 'sheet.remote.address.v1';
+const accessEnded = msg('Место больше недоступно. На этом устройстве управление героем отключено. Если вы сменили телефон, продолжайте игру на новом.');
 function savedAddress() {
   if (!installedSheet) return '';
   try { return parseAddress(localStorage.getItem(addressKey) ?? '')?.origin ?? ''; }
@@ -69,11 +70,19 @@ function GameImport() {
 }
 
 function Invitation({ enter, inCombat }: TableInvitationProps) {
-  const { bound, view, disabled, enterCombat, focusInitiative, error } = useSession();
+  const { bound, view, disabled, enterCombat, focusInitiative, error, leave } = useSession();
+  const ended = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (error === accessEnded) ended.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   useLayoutEffect(() => {
     enterCombat.current = enter;
     return () => { enterCombat.current = null; };
   }, [enterCombat, enter]);
+  if (error === accessEnded) return <div className="session-banner" data-testid="sheet-access-ended" ref={ended}>
+    <span role="alert">{error}</span>
+    <button onClick={() => leave(false)}>{msg('Понятно')}</button>
+  </div>;
   if (view?.sessionFinished && !view.sessionResult && !view.sheet) {
     return <div className="session-banner" data-testid="game-result-waiting" role="status">{error}</div>;
   }
@@ -103,7 +112,10 @@ function Join({ c, sheet, game, replacing }: {
   const [address, setAddress] = useState(endpoint);
   const target = installedSheet ? parseAddress(address)?.origin : '';
   const [code, setCode] = useState(invite);
-  const [nickname, setNickname] = useState(c.name.trim().slice(0, 32));
+  const [nickname, setNickname] = useState(() => {
+    const known = !game && !installedSheet ? savedSeats().find(row => row.characterId === c.id) : undefined;
+    return known?.nickname ?? c.name.trim().slice(0, 32);
+  });
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
   const [submit, setSubmit] = useState<'join' | 'recover'>();
   const [importError, setImportError] = useState('');
@@ -476,7 +488,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     view?.paused ? msg('Мастер приостановил показ стола.') :
     active && status === 'offline' ? installedSheet && !confirmed
       ? error || msg('Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.')
-      : readOnlyWarning : error);
+      : readOnlyWarning :
+    active && status === 'guest' && error === ru.login && !view && local?.id === selected?.id ? accessEnded : error);
   useLayoutEffect(() => {
     if (!bound || !local) return;
     return installTableSession({

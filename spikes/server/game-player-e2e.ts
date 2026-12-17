@@ -152,8 +152,33 @@ try {
   assert.equal(recovered.money.gp, 35);
   assert.equal(recovered.xp, 150);
   assert.deepEqual(recovered.inventory, created.character.inventory);
+  // Losing the seat is visible immediately, even without opening the
+  // connection dialog. The old phone only knows its own previous nickname.
+  const replacement = await phone();
+  await replacement.goto(origin + '/sheet/?code=' + view!.invite!.slice(-4));
+  await replacement.getByTestId('game-return').tap();
+  await replacement.getByTestId('sheet-nickname').fill('Играю здесь');
+  await replacement.getByTestId('return-confirm').tap();
+  await replacement.getByTestId('return-verification').waitFor();
+  await until(() => view.lobby?.requests.length);
+  await send({ type: 'decide', request: view!.lobby!.requests[0]!.request, accept: true, hero: id });
+  await replacement.getByTestId('sheet-connected').waitFor();
+  const ended = secondPhone.getByTestId('sheet-access-ended');
+  await ended.waitFor();
+  assert.match(await ended.innerText(), /управление героем отключено/);
+  assert.doesNotMatch(await ended.innerText(), /заявк|Войдите|Играю здесь/);
+  assert.equal(await secondPhone.getByTestId('table-map').count(), 0);
+  await capture(secondPhone, '03b-seat-ended');
+  await secondPhone.getByTestId('sheet-open-session').tap();
+  assert.equal(await secondPhone.getByTestId('sheet-nickname').inputValue(), 'Играю здесь');
+  await secondPhone.getByTestId('sheet-close-session').tap();
+  await ended.getByRole('button', { name: 'Понятно' }).tap();
+  await ended.waitFor({ state: 'hidden' });
+  assert.equal(view!.lobby!.requests.length, 0);
   await send({ type: 'revoke', id });
-  await secondPhone.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+  await replacement.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+  await replacement.getByTestId('sheet-access-ended').waitFor();
+  await replacement.close();
   const guest = await phone();
   await guest.goto(origin + '/sheet/?code=' + view!.invite!.slice(-4));
   await guest.getByTestId('game-borrow').tap();
