@@ -4,8 +4,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
-const [sheetArg, outputArg, decisionsArg] = process.argv.slice(2);
-if (!outputArg) throw Error('node tools/i18n/interface-review.mjs <dnd-sheet> <report.json> [decisions.json]');
+const [sheetArg, outputArg, decisionsArg, strict] = process.argv.slice(2);
+if (!outputArg || (strict && strict !== '--strict')) {
+  throw Error('node tools/i18n/interface-review.mjs <dnd-sheet> <report.json> [decisions.json] [--strict]');
+}
 const vtt = resolve(import.meta.dirname, '../..');
 const sheet = resolve(sheetArg);
 const { parseSync } = createRequire(join(vtt, 'packages/web/package.json'))('vite');
@@ -17,7 +19,10 @@ const table = [player, gm, display];
 const rows = [];
 const files = [];
 const seen = new Map();
-const decisions = decisionsArg ? JSON.parse(readFileSync(decisionsArg, 'utf8')) : {};
+const decisionFile = decisionsArg ? JSON.parse(readFileSync(decisionsArg, 'utf8')) : {};
+const compactDecisions = decisionFile.version === 1;
+const decisions = compactDecisions
+  ? Object.fromEntries(decisionFile.fields.map(([id, reason]) => [id, decisionFile.reasons[reason]])) : decisionFile;
 const attributes = new Set(['alt', 'title', 'placeholder', 'aria-label', 'aria-description', 'aria-valuetext',
   'label', 'description', 'caption', 'data-hint', 'hint', 'summary', 'empty', 'status', 'error', 'message', 'support']);
 const nonTextAttr = /^(?:altKey|aria-(?:hidden|live|expanded|current|selected|controls|pressed|describedby|haspopup|invalid)|className|data-(?!hint$).+|id|role|name|type|key|href|src|srcSet|viewBox|fill|stroke|d|transform|pattern|autoComplete|autoCapitalize|inputMode|accept|lang|htmlFor|target|rel|on[A-Z].+)$/;
@@ -32,6 +37,7 @@ const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { enco
 function roles(repo, file, section) {
   if (repo === 'dnd-sheet') return [personal, player];
   if (file.startsWith('packages/web/sheet/')) return [player];
+  if (/^tools\/windows\/showcase\.(?:mjs|html)$/.test(file)) return ['показ 1.0'];
   if (file.startsWith('packages/desktop/') || file.startsWith('tools/windows/')) return [gm];
   if (/\/Display[A-Z][\w-]*\.[tj]sx?$/.test(file) || (file.endsWith('/App.tsx') && section === 'Display')) return [display];
   if (/\/(?:About|Bestiary|Broadcast|Campaigns|CampaignBackups|Calibration|CreatureFields|Library|MapTools|MapUpload|Relief|Soundtrack|Terrain)\.[tj]sx?$/.test(file) ||
@@ -48,7 +54,7 @@ function add(source, section, field, value, offset, kind, basis) {
   const occurrence = (seen.get(signature) ?? 0) + 1;
   seen.set(signature, occurrence);
   const id = `${signature}:${occurrence}`;
-  const decision = decisions[id];
+  const decision = decisions[compactDecisions ? hash(id) : id];
   if (decision && (!['проверено', 'исключено'].includes(decision.status) || !decision.reviewer || !decision.basis)) {
     throw Error('Неполное решение для ' + id);
   }
@@ -126,8 +132,10 @@ function scanCode(source) {
 function scanHtml(source) {
   for (const match of source.code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
     if (!match[1].trim()) continue;
+    // The show generator substitutes the verified capture data into this slot.
+    const script = match[1].replace('/* assembled */', '{}'.padEnd('/* assembled */'.length));
     scanCode({ ...source, parserName: 'embedded.js', fullCode: source.fullCode ?? source.code,
-      offset: (source.offset ?? 0) + match.index + match[0].indexOf('>') + 1, code: match[1] });
+      offset: (source.offset ?? 0) + match.index + match[0].indexOf('>') + 1, code: script });
   }
   const html = source.code.replace(/<!--[\s\S]*?-->|<(?:style|script)\b[^>]*>[\s\S]*?<\/(?:style|script)>/gi,
     match => match.replace(/[^\n]/g, ' '));
@@ -146,7 +154,7 @@ function selected(repo, file) {
   if (/\.(?:test|d)\.tsx?$|(?:e2e|\.test)\.mjs$|^packages\/desktop\/src\/verify\.mjs$/.test(file)) return false;
   if (repo === 'dnd-sheet') return /^(?:index\.html|vite\.config\.ts)$/.test(file) ||
     /^src\/(?!data\/(?:gen|acts)\/|table\/vtt\/).+\.(?:[tj]sx?|css)$/.test(file);
-  return /^(?:packages\/(?:web\/(?:src|sheet)\/|server\/src\/(?!srd\/)|shared\/src\/|desktop\/src\/).+\.(?:[tj]sx?|[cm]js|css)|packages\/web\/(?:sheet\/index\.html|table\.html|vite\.sheet\.config\.ts)|packages\/server\/src\/srd\/dossier\.ts|tools\/windows\/Запуск\.txt)$/.test(file);
+  return /^(?:packages\/(?:web\/(?:src|sheet)\/|server\/src\/(?!srd\/)|shared\/src\/|desktop\/src\/).+\.(?:[tj]sx?|[cm]js|css)|packages\/web\/(?:sheet\/index\.html|table\.html|vite\.sheet\.config\.ts)|packages\/server\/src\/srd\/dossier\.ts|tools\/windows\/(?:Запуск\.txt|showcase\.(?:mjs|html)))$/.test(file);
 }
 
 for (const [repo, root] of [['dnd-vtt', vtt], ['dnd-sheet', sheet]]) {
@@ -171,9 +179,9 @@ for (const row of rows) {
   for (const domain of ['всего', ...row.roles]) (summary[domain] ??= totals())[row.status]++;
   (byKind[row.kind] ??= totals())[row.status]++;
 }
-const ids = new Set(rows.map(row => row.id));
+const ids = new Set(rows.map(row => compactDecisions ? hash(row.id) : row.id));
 const staleDecisions = Object.keys(decisions).filter(id => !ids.has(id));
 const revisions = { 'dnd-vtt': git(vtt, 'rev-parse', 'HEAD'), 'dnd-sheet': git(sheet, 'rev-parse', 'HEAD') };
 writeFileSync(outputArg, JSON.stringify({ revisions, files, summary, byKind, staleDecisions, rows }, null, 2) + '\n');
 console.log(JSON.stringify({ summary, byKind, staleDecisions: staleDecisions.length }, null, 2));
-if (staleDecisions.length) process.exitCode = 1;
+if (staleDecisions.length || (strict && summary['всего']?.['осталось'])) process.exitCode = 1;

@@ -62,8 +62,10 @@ function merge(manifestPath, reportPath, inputPath, outputPath, ...replyPaths) {
   const decisions = json(inputPath);
   const resolved = new Set();
   for (const reply of replyPaths) {
-    const reviewer = basename(reply, '.tsv');
-    const lines = readFileSync(reply, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+    const override = /^([A-Za-z0-9_.-]+)=(.*)$/.exec(reply);
+    const file = override?.[2] ?? reply;
+    const reviewer = override?.[1] ?? basename(file, '.tsv');
+    const lines = readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
     for (const line of lines) {
       if (!line.trim() || line === 'key\tstatus\tbasis') continue;
       const [id, status, basis, extra] = line.split('\t');
@@ -85,9 +87,35 @@ function merge(manifestPath, reportPath, inputPath, outputPath, ...replyPaths) {
   console.log(JSON.stringify({ decided: resolved.size, remaining: groups.size - resolved.size }, null, 2));
 }
 
+function compact(reportPath, inputPath, outputPath) {
+  const report = json(reportPath);
+  const input = json(inputPath);
+  const reasons = [];
+  const reasonIndex = new Map();
+  const fields = [];
+  for (const row of report.rows) {
+    const decision = input[row.id];
+    if (!decision) continue;
+    const key = JSON.stringify(decision);
+    if (!reasonIndex.has(key)) {
+      reasonIndex.set(key, reasons.length);
+      reasons.push(decision);
+    }
+    fields.push([sha(row.id), reasonIndex.get(key)]);
+  }
+  fields.sort(([a], [b]) => a.localeCompare(b));
+  const columns = fields.map(([id, reason]) => `    ["${id}",${reason}]`);
+  const cited = reasons.map(reason => '    ' + JSON.stringify(reason));
+  writeFileSync(outputPath, '{\n  "version": 1,\n  "reasons": [\n' + cited.join(',\n') + '\n  ]' +
+    ',\n  "fields": [\n' + columns.join(',\n') + '\n  ]\n}\n');
+  console.log(JSON.stringify({ fields: fields.length, retired: Object.keys(input).length - fields.length }, null, 2));
+}
+
 if (command === 'split' && args.length >= 2) split(...args);
 else if (command === 'context' && args.length === 3) context(...args);
 else if (command === 'merge' && args.length >= 5) merge(...args);
+else if (command === 'compact' && args.length === 3) compact(...args);
 else throw Error('interface-slices.mjs split <report.json> <directory> [count]\n' +
   'interface-slices.mjs context <manifest.json> <key> <dnd-sheet>\n' +
-  'interface-slices.mjs merge <manifest.json> <report.json> <current-decisions.json> <output-decisions.json> <reviewer.tsv>...');
+  'interface-slices.mjs merge <manifest.json> <report.json> <current-decisions.json> <output-decisions.json> [reviewer=]<filename.tsv>...\n' +
+  'interface-slices.mjs compact <report.json> <full-decisions.json> <compact-decisions.json>');
