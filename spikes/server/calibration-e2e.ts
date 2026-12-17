@@ -1,5 +1,6 @@
 /** pnpm --filter @vtt/spikes exec node server/calibration-e2e.ts (already built table client). */
 import { strict as assert } from 'node:assert';
+import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -7,26 +8,49 @@ import Fastify from 'fastify';
 import { chromium, type Page } from 'playwright';
 import sharp from 'sharp';
 import { registerTable } from '@vtt/server/table.ts';
+import { synthMap } from '@vtt/shared/grid/synth.ts';
 import type { Response, View } from '@vtt/shared/table/protocol.ts';
-import { DATA, ensureDir, WEB_DIST } from './paths.ts';
+import { args, DATA, ensureDir, WEB_DIST } from './paths.ts';
 
-const folder = ensureDir(resolve(DATA, 'calibration-e2e'));
+const target = args().shots;
+const folder = ensureDir(typeof target === 'string' ? resolve(target) : resolve(DATA, 'calibration-e2e'));
 const width = 1138, height = 862;
 
 // 40 × 30 whole printed cells with a margin at every edge.
-// Neither the filename nor the image dimensions give away the 28 px pitch.
-async function unlabelled() {
+// A conflicting filename deliberately supplies the wrong 30 px pitch.
+async function mislabelled() {
   const vertical = Array.from({ length: 41 }, (_, i) => 'M' + (7 + 28 * i) + ' 0v' + height).join('');
   const horizontal = Array.from({ length: 31 }, (_, i) => 'M0 ' + (11 + 28 * i) + 'h' + width).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
     <rect width="100%" height="100%" fill="#57726a"/>
     <path d="${vertical}${horizontal}" stroke="#101a1a" stroke-width="2"/>
   </svg>`;
-  return { name: 'Площадь.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer() };
+  return { name: 'Площадь 30px.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer() };
+}
+
+// The same 28 px grid, but only the corners have legible intersections.
+// The map dimensions alone suggest a 30 px divisor. No worker mocks.
+const sparseSize = { width: 1080, height: 840 };
+async function sparse() {
+  const { width, height } = sparseSize;
+  const { data } = synthMap({ width, height, cellPx: 0, texture: .5, noise: .04, seed: 7 });
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!(x < 130 && y < 130 || x > 930 && y > 700)) continue;
+    const gx = (x + 28 - 7) % 28, gy = (y + 28 - 11) % 28;
+    if (gx === 0 || gx === 27 || gy === 0 || gy === 27) data[y * width + x]! *= .3;
+  }
+  const pixels = Buffer.from(data.map(v => Math.round(v * 255)));
+  const buffer = await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer();
+  return { name: 'Лес.png', mimeType: 'image/png', buffer };
 }
 
 async function drag(gm: Page, x: number, y: number, dx: number, dy: number) {
-  const box = await gm.getByTestId('calibration-preview').boundingBox();
+  const preview = gm.getByTestId('calibration-preview');
+  const box = await preview.boundingBox();
+  const { width, height } = await preview.evaluate(el => {
+    const { width, height } = (el as SVGSVGElement).viewBox.baseVal;
+    return { width, height };
+  });
   assert(box);
   const at = (px: number, py: number) => gm.mouse.move(box.x + box.width * px / width, box.y + box.height * py / height);
   await at(x, y);
@@ -36,7 +60,7 @@ async function drag(gm: Page, x: number, y: number, dx: number, dy: number) {
 }
 
 async function inspect(gm: Page, latest: () => View) {
-  const file = await unlabelled();
+  const file = await mislabelled();
   const editor = gm.getByTestId('calibration');
   const capture = async (name: string) => {
     const modal = gm.locator('dialog:has(> .calibration)');
@@ -45,6 +69,16 @@ async function inspect(gm: Page, latest: () => View) {
   };
   const input = (id: string) => gm.getByTestId('calibration-' + id);
   const value = async (id: string) => Number(await input(id).inputValue());
+  const alignment = async () => ({ cellPx: await value('cell'), x: await value('x'), y: await value('y') });
+  function compareEdges(actual: Awaited<ReturnType<typeof alignment>>, size: typeof sparseSize) {
+    const delta = (first: number, origin: number, length: number) => {
+      const intervals = Math.floor((length - origin) / 28);
+      return [first - origin, first - origin + intervals * (actual.cellPx - 28)];
+    };
+    const errors = { x: delta(actual.x, 7, size.width), y: delta(actual.y, 11, size.height) };
+    for (const diff of [...errors.x, ...errors.y]) assert(Math.abs(diff) < .5, JSON.stringify({ actual, errors }));
+    return { ...actual, errors };
+  }
   const near = async (id: string, target: number, tolerance: number) => {
     const actual = await value(id);
     assert(Math.abs(actual - target) <= tolerance, `${id}: ${actual}, ожидалось ${target} ± ${tolerance}`);
@@ -56,6 +90,8 @@ async function inspect(gm: Page, latest: () => View) {
   await gm.getByTestId('location-new').click();
   await gm.getByTestId('location-map-file').setInputFiles(file);
   await editor.getByText('Сетка найдена на изображении').waitFor();
+  await editor.getByText(/размер из имени файла дал бы смещение/i).waitFor();
+  const automatic = compareEdges(await alignment(), { width, height });
   await near('cell', 28, 0.1);
   await near('x', 7, 1);
   await near('y', 11, 1);
@@ -156,6 +192,46 @@ async function inspect(gm: Page, latest: () => View) {
   assert(!await input('cell').isEditable());
   await gm.keyboard.press('Escape');
   assert.equal(latest().grid?.cols, 40);
+
+  await gm.getByTestId('map-file').setInputFiles(await sparse());
+  await editor.getByText(/Шаг приблизительный/).waitFor();
+  const initial = await alignment();
+  assert.equal(initial.cellPx, 30);
+  assert.equal(await input('scale-10').getAttribute('aria-pressed'), 'true');
+  await input('near').click();
+  await capture('weak-near-30');
+  const measures = [];
+  for (const count of [1, 3]) {
+    await input('tool-' + count).click();
+    await drag(gm, 7, 11, count * 28, count * 28);
+    measures.push(compareEdges(await alignment(), sparseSize));
+  }
+  await capture('manual-near-28');
+  await input('far').click();
+  await capture('manual-far-28');
+  // No reset or numeric correction here. Save the result of the gesture.
+  await accept.click();
+  await gm.locator('.board > .grid[viewBox="0 0 76 59"]').first().waitFor();
+  const saved = latest().grid!;
+  assert.deepEqual([saved.printedFeet, saved.cols, saved.rows], [10, 76, 59]);
+  const server = compareEdges({ cellPx: saved.cellPx * 2, x: saved.offsetX, y: saved.offsetY }, sparseSize);
+  assert.deepEqual(server, measures.at(-1));
+  await gm.reload();
+  await gm.getByTestId('map-calibrate').click();
+  await editor.getByText('Сохранённая сетка').waitFor();
+  const reopened = compareEdges(await alignment(), sparseSize);
+  assert.deepEqual(reopened, server);
+  const line = await input('lines').getAttribute('d');
+  assert(line?.includes('M' + (reopened.x + saved.cellPx * 76) + ' ' + reopened.y + 'v'));
+  assert(line?.includes('M' + reopened.x + ' ' + (reopened.y + saved.cellPx * 58) + 'h'));
+  await input('near').click();
+  await capture('reopened-near');
+  await input('far').click();
+  await capture('reopened-far');
+  await writeFile(resolve(folder, 'calibration.json'), JSON.stringify({
+    automatic: { filename: file.name, width, height, ...automatic },
+    manual: { ...sparseSize, initial, measures, server, reopened, saved },
+  }, null, 2) + '\n');
 }
 
 const app = Fastify();

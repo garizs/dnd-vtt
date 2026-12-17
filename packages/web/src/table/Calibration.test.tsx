@@ -25,7 +25,7 @@ it('allows adjustment of saved and newly detected artwork without losing the ori
   const html = render({ width: 1600, height: 900, initial: defaultGrid });
   expect(html).toContain('Поле 16 × 9');
   expect(html).toMatch(/data-testid="calibration-scale-5"[^>]+aria-pressed="true"/);
-  for (const id of ['tool-1', 'tool-3', 'tool-shift', 'tool-stretch', 'far', 'overview']) {
+  for (const id of ['tool-1', 'tool-3', 'tool-shift', 'tool-stretch', 'near', 'far', 'overview']) {
     expect(html).toContain('data-testid="calibration-' + id + '"');
   }
   const custom = render({ initial: { ...saved, printedFeet: 7.5 } });

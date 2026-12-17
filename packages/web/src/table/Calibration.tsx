@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { Check, Grid2X2, Maximize, MoveDownRight, RotateCcw, TriangleAlert, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Grid2X2, Maximize, MoveDownRight, MoveUpLeft, RotateCcw, TriangleAlert, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GridGuess } from '@vtt/shared/grid/detect.ts';
 import { adjustAlignment, measureSquare, printedStep, scaleGrid, suggestAlignment, suggestedFeet, type Alignment } from '@vtt/shared/table/calibration.ts';
 import { feetPerCell } from '@vtt/shared/table/distance.ts';
@@ -60,8 +60,8 @@ function fields({ cellPx, offsetX, offsetY }: Alignment) {
 const captions = {
   filename: msg('Размер из имени файла'),
   image: msg('Сетка найдена на изображении'),
-  divisor: msg('Линии не найдены. Проверьте размер клетки.'),
-  none: msg('Разметьте участок или задайте размер клетки.'),
+  divisor: msg('Шаг приблизительный. Измерьте по пересечениям 1 × 1 или 3 × 3 клетки.'),
+  none: msg('Измерьте по пересечениям 1 × 1 или 3 × 3 клетки либо введите шаг.'),
 };
 
 // Printed scale presets from docs/terrain.md. The game step stays fixed at
@@ -277,6 +277,9 @@ function Preview({ source, grid, print, locked, change }: {
       <span title={name}>{name}</span><small>{width} × {height} px</small>
       <button type="button" className="icon" data-testid="calibration-overview" disabled={zoom === 1}
         title={msg('Вся карта')} aria-label={msg('Вся карта')} onClick={() => zoomTo(1)}><Maximize /></button>
+      <button type="button" className="icon" data-testid="calibration-near"
+        title={msg('Ближний край')} aria-label={msg('Ближний край')}
+        onClick={() => setCamera({ zoom: Math.max(4, zoom), x: 0, y: 0 })}><MoveUpLeft /></button>
       <button type="button" className="calibration-far" data-testid="calibration-far"
         onClick={() => setCamera({ zoom: Math.max(4, zoom), x: 1, y: 1 })}><MoveDownRight />{msg('Дальний край')}</button>
       <button type="button" className="icon" aria-label={msg("Уменьшить карту")} disabled={zoom === 1}
