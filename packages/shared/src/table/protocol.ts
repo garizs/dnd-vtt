@@ -81,6 +81,11 @@ export const exampleSpeed = 30;
 export const maxGroup = 12;
 export const maxHeroes = 8;
 export const recoveryLifetime = 120_000;
+export const nickname = z.string().trim().min(1).max(32).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+const sheetSource = z.strictObject({
+  nickname, exportedAt: z.int().nonnegative(), character: z.string().min(1).max(1024 * 1024),
+});
+const proof = z.strictObject({ hero: z.uuid(), characterId: profileId, key: z.string().regex(/^[a-f0-9]{48}$/) });
 const look = z.object({
   speed: z.int().min(0).max(999),
   name: z.string().trim().min(1).max(32),
@@ -145,14 +150,18 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('recover'), profile: heroProfile.optional() }),
   z.object({ type: z.literal('cancelRecovery') }),
   z.object({ type: z.literal('transfer'), id, pin: z.string().regex(/^\d{6}$/) }),
-  z.object({ type: z.literal('updateProfile'), id, revision, healthRevision: revision, slotRevision: revision, profile: heroProfile }),
+  z.object({ type: z.literal('updateProfile'), id, revision, healthRevision: revision, slotRevision: revision,
+    profile: heroProfile, character: sheetSource.shape.character.optional() }),
   z.object({ type: z.literal('reward'), id, revision, xp: balance, gp: balance }),
   z.object({
     type: z.literal('inventory'), id, revision, inventory, money, profile: heroProfile.optional(),
     healthRevision: revision.optional(), slotRevision: revision.optional(),
   }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
-  look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional() }),
+  look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional(),
+    source: sheetSource.optional() }),
+  z.object({ type: z.literal('returnHero'), code: z.string().regex(/^\d{4}$/), nickname,
+    borrow: z.boolean().optional(), proof: proof.optional() }),
   look.extend({ type: z.literal('addHero'), at: cell, reach }),
   look.extend({
     type: z.literal('add'), ...stats.shape, reach, hp: z.int().min(1).max(healthLimit).nullable(), at: cell,
@@ -229,7 +238,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('finishSession') }),
   z.object({ type: z.literal('withdraw') }),
   z.object({ type: z.literal('chooseHero'), hero: id.nullable() }),
-  z.object({ type: z.literal('decide'), request: id, accept: z.boolean() }),
+  z.object({ type: z.literal('decide'), request: id, accept: z.boolean(), hero: id.optional() }),
   z.object({ type: z.literal('revoke'), id }),
   z.object({ type: z.literal('reseat'), id, hero: id }),
   z.object({ type: z.literal('map'), image: jpeg.max(3_500_000).nullable() }),
@@ -314,6 +323,7 @@ export interface View {
   lighting?: Lighting;
   lightingRevision?: number;
   heroSight?: Record<string, string[]>;
+  heroMasks?: Record<string, { sightMask?: string; brightMask?: string }>;
   terrainSource?: boolean;
   fogRevision?: number;
   /** GM only. Never include in the TV preview or public projection. */
@@ -379,10 +389,15 @@ export interface View {
   /** Private reference for the GM, keyed by the token ID on this scene. */
   heroCards?: Record<string, Pick<HeroProfile, 'level' | 'ac' | 'initiative' | 'size' | 'passivePerception'
     | 'darkvision' | 'money' | 'xp'> & { revision?: number }>;
-  lobby?: { moderated: boolean; requests: Applicant[]; sheetHeroes: string[] };
+  lobby?: { moderated: boolean; requests: Applicant[]; sheetHeroes: string[];
+    nicknames?: Record<string, string>; reserved?: string[] };
 }
 export interface Applicant {
   request: string;
+  nickname?: string;
+  verification?: string;
+  candidates?: { id: string; characterId: string }[];
+  borrow?: boolean;
   name: string;
   color: string;
   portrait?: string | null;
@@ -392,12 +407,24 @@ export interface Applicant {
   recovery?: boolean;
 }
 export interface WaitingRoom {
+  verification?: string;
   choices: { id: string; name: string; color: string }[];
   hero?: string;
   recovery?: boolean;
 }
+/** Sent once to the newly authorized player. Never attached to a board or a public token. */
+export interface Admission {
+  nickname: string;
+  characterId: string;
+  transferId?: string;
+  name: string;
+  campaign: string;
+  character?: string;
+  exportedAt: number;
+  portrait?: string;
+}
 export type Response =
-  | { type: 'ack'; drag?: true; key?: string; id?: string; pin?: string; waiting?: WaitingRoom }
+  | { type: 'ack'; drag?: true; key?: string; id?: string; pin?: string; waiting?: WaitingRoom; admission?: Admission }
   | { type: 'reject'; reason: 'invalid' | 'fit' | 'paused' | 'dragging' | 'pending' | 'range' | 'blocked' | 'stale' | 'access' | 'occupied' | 'full' | 'login' | 'code' | 'pin' | 'save' | 'duplicateHero' | 'duplicateScene' | 'sceneChanged' | 'party' | 'differentBuild' | 'spendingConflict' }
   | { type: 'image'; hash: string; data: string }
   | { type: 'view'; view: View };

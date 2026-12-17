@@ -2,7 +2,9 @@ import { msg } from './i18n.ts';
 import { modeFromPath } from '../mode.ts';
 import { createCombatFeeds } from './DisplayFeed.ts';
 import { useEffect, useRef, useState } from 'react';
-import type { Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import type { Admission, Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import { operationId } from '../../sheet/operation.ts';
+import { saveAdmission } from './saved-seats.ts';
 import type { CalibrationSource } from './Calibration.tsx';
 import { loadPlayerSeat, playerSeatKey, savePlayerSeat } from './player-seat.ts';
 import { ru } from './ru.ts';
@@ -127,6 +129,7 @@ export async function getTile(view: View, level: number, col: number, row: numbe
 
 export function useTable(enabled = true, character = '', endpoint = '', attempt = 0) {
   const [view, setView] = useState<View>();
+  const [admission, setAdmission] = useState<Admission>();
   const [pin, setPin] = useState<string>();
   const [waiting, setWaiting] = useState<WaitingRoom>();
   const [status, setStatus] = useState<'connecting' | 'offline' | 'ready' | 'guest'>('connecting');
@@ -152,6 +155,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
   // React may batch two clicks before "busy" has rendered. Reserve the socket synchronously.
   const sending = useRef(false);
   useEffect(() => {
+    setAdmission(undefined);
     if (!enabled || (installedSheet && !endpoint)) {
       setView(undefined);
       setPin(undefined);
@@ -169,9 +173,13 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     // another visit cannot change the credential sent through this socket.
     const seat = mode === 'play' ? playerSeatKey(sheet ? character : undefined, installedSheet ? origin : undefined) : undefined;
     let credential = seat ? '' : key;
-    const restored = seat ? loadPlayerSeat(seat).then(saved => { credential = saved; }) : undefined;
+    // A return by nickname starts without a selected local sheet. Never
+    // silently log in to the last seat instead of submitting that request.
+    const returning = sheet && !installedSheet && !character;
+    const restored = seat && !returning ? loadPlayerSeat(seat).then(saved => { credential = saved; }) : undefined;
     function remember(value: string) {
       credential = value;
+      if (returning) return;
       if (seat) void savePlayerSeat(seat, value);
       else rememberWindow(value);
     }
@@ -304,6 +312,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             if (message.reason === 'login') {
               connected = false;
               remember('');
+              setAdmission(undefined);
               setView(undefined);
               setStatus('guest');
               images.current.clear();
@@ -326,6 +335,10 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             awaitingApproval = !!message.waiting;
             setWaiting(message.waiting);
             if (message.key) remember(message.key);
+            if (message.admission && message.key && message.id && sheet && !installedSheet) {
+              saveAdmission(message.id, message.key, message.admission);
+              if (returning) setAdmission(message.admission);
+            }
             const onSuccess = after.current;
             after.current = undefined;
             setBusy(false);
@@ -401,7 +414,11 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     after.current = onSuccess;
     expectReply.current?.();
     // A click on the former board may arrive just after the party changes location.
-    socket.current.send(JSON.stringify({ ...cmd, context: view?.locationId }));
+    // The server commits this identifier with the state change. A repeated
+    // frame after a lost reply must carry the same identifier.
+    const requestId = status !== 'ready' ? undefined
+      : cmd.type === 'act' || cmd.type === 'cast' ? cmd.operation : operationId();
+    socket.current.send(JSON.stringify({ ...cmd, context: view?.locationId, requestId }));
   };
-  return { view, status, send, busy, error, setError, images: images.current, pin, waiting };
+  return { view, status, send, busy, error, setError, images: images.current, pin, waiting, admission };
 }
