@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
@@ -204,8 +205,12 @@ async function mark() {
 async function apply() {
   const count = () => master.sent.filter(c => c.type === 'terrain' && c.change.kind === 'relief').length;
   const old = count();
+  const revision = master.latest().terrainRevision;
   await field('apply').click();
   await field('editor').waitFor({ state: 'detached' });
+  const until = performance.now() + 8000;
+  while (master.latest().terrainRevision === revision && performance.now() < until) await delay(20);
+  assert.notEqual(master.latest().terrainRevision, revision);
   assert.equal(count(), old + 1);
   const relief = master.latest().terrain?.relief;
   assert(relief);
