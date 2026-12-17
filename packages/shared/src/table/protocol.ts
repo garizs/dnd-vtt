@@ -295,7 +295,7 @@ export type DisplayImpact = { id: string; token: string; expiresAt: number } & (
   { lost: number; absorbed: number } | { corrected: true }
 );
 export interface View {
-  campaign?: { id: string; name: string; rules: string; version: number };
+  campaign?: { id: string; name: string; rules: string; version: number; backups?: boolean };
   campaigns?: { id: string; name: string }[];
   marks?: (MapMark | PublicMark)[];
   markRevision?: number;
@@ -349,6 +349,8 @@ export interface View {
   mapRevision?: number;
   grid?: Grid;
   undo?: { id: string; label: string; healthTarget?: string };
+  /** GM only. An independent edit can coexist with a reversible combat result. */
+  combatUndo?: string;
   rolls?: Roll[];
   area?: Area;
   areaRevision?: number;
