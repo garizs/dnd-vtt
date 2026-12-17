@@ -6,7 +6,7 @@ export const DATA = resolve(import.meta.dirname, '../../.data');
 export const CERT_DIR = resolve(DATA, 'cert');
 export const TILES_DIR = resolve(DATA, 'tiles');
 export const REPORTS_DIR = resolve(DATA, 'reports');
-export const WEB_DIST = resolve(import.meta.dirname, '../dist-web');
+export const WEB_DIST = process.env.VTT_WEB_DIST ? resolve(process.env.VTT_WEB_DIST) : resolve(import.meta.dirname, '../dist-web');
 
 export function ensureDir(p: string): string {
   mkdirSync(p, { recursive: true });
