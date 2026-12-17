@@ -75,6 +75,7 @@ if (!attr?.includes('creativecommons.org/licenses/by/4.0')) throw Error('Про�
 files.set('www/NOTICE.txt', Buffer.from([
   attr, 'Материалы SRD переведены, сокращены и адаптированы для листа персонажа и бестиария. В статблоках нормализована типографика и выделены игровые характеристики.',
   'Русский перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM) https://rules.omnisgm.com — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. Для бестиария адаптированы формулировки и терминология, исправлены расхождения с исходником. Источник https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1',
+  'В описаниях доспехов и вместимости контейнеров использован перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM), CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/. Текст сверен с оригиналом и адаптирован к терминологии листа. Источник — https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1/ru',
   read(join(sheet, 'sources/srd/LICENSE.md')), 'Node.js ' + process.version,
   read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
 ].join('\n\n').replaceAll('\r\n', '\n')));

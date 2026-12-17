@@ -4,13 +4,14 @@ import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown, ChevronRight, Download, Pencil, Plus, Upload } from 'lucide-react';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { campaignAction } from './connection.ts';
+import { BackupPanel, BackupSummary, useBackups } from './CampaignBackups.tsx';
 import { Modal } from './Editor.tsx';
 import './campaigns.css';
 
 type Props = { view: View; disabled: boolean };
 type Campaign = NonNullable<View['campaign']>;
 type Action = Parameters<typeof campaignAction>[1];
-type Screen = { kind: 'list' } | { kind: 'create' } | { kind: 'edit'; version: number }
+type Screen = { kind: 'list' } | { kind: 'copies'; version: number } | { kind: 'create' } | { kind: 'edit'; version: number }
   | { kind: 'select'; id: string; name: string; version: number };
 
 const edition = 'D&D 5e · 2014';
@@ -25,18 +26,23 @@ export function Campaigns({ view, disabled }: Props) {
     if (open) return () => trigger.current?.focus();
   }, [open]);
   const current = view.campaign;
+  const copies = useBackups(current?.backups && !disabled ? current.version : undefined, open);
+  const warning = copies.error || copies.data?.warning;
   if (!current || !view.campaigns) return null;
   return <>
     <button type="button" className="campaign-trigger" data-testid="campaign-open" ref={trigger}
-      aria-label={msg('Кампании · ') + current.name} aria-haspopup="dialog" title={msg('Кампании · ') + current.name}
+      aria-label={msg('Кампании · ') + current.name} aria-haspopup="dialog" title={warning || msg('Кампании · ') + current.name}
       disabled={disabled} onClick={() => setOpen(true)}>
-      <BookOpen /><span>{current.name}</span><ChevronDown />
+      <BookOpen /><span>{current.name}</span>{warning && <strong className="backup-issue" role="alert"
+        aria-label={msg('Проверьте резервные копии')}>!</strong>}<ChevronDown />
     </button>
-    {open && createPortal(<CampaignDialog {...{ current, view, disabled }} close={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<CampaignDialog {...{ current, view, disabled, copies }} close={() => { if (!copies.writing) setOpen(false); }} />, document.body)}
   </>;
 }
 
-function CampaignDialog({ current, view, disabled, close }: Props & { current: Campaign; close: () => void }) {
+function CampaignDialog({ current, view, disabled, close, copies }: Props & {
+  current: Campaign; close: () => void; copies: ReturnType<typeof useBackups>;
+}) {
   const [screen, setScreen] = useState<Screen>({ kind: 'list' });
   const [name, setName] = useState('');
   const [rules, setRules] = useState('');
@@ -78,8 +84,8 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
       setBusy(false);
     }
   }
-  const title = { list: msg('Кампании'), create: msg('Новая кампания'), edit: msg('Настройки кампании'), select: msg('Сменить кампанию?') };
-  const back = <button type="button" disabled={busy} ref={first} onClick={() => show({ kind: 'list' })}>{msg('Назад')}</button>;
+  const title = { copies: msg('Резервные копии'), list: msg('Кампании'), create: msg('Новая кампания'), edit: msg('Настройки кампании'), select: msg('Сменить кампанию?') };
+  const back = <button type="button" disabled={busy || copies.writing} ref={first} onClick={() => show({ kind: 'list' })}>{msg('Назад')}</button>;
   return <Modal title={title[screen.kind]} close={() => { if (!busy) close(); }}>
     <div className="campaigns">
       {screen.kind === 'list' ? <>
@@ -88,6 +94,7 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
           <button type="button" ref={first} disabled={blocked} data-testid="campaign-edit"
             onClick={() => show({ kind: 'edit', version: current.version })}><Pencil />{msg('Настройки')}</button>
         </section>
+        <p className="campaign-location-hint">{msg('Для другой карты в этой игре откройте «Локации». В новой кампании свой набор локаций и героев.')}</p>
         <div className="campaign-actions">
           <button type="button" className="primary" disabled={blocked} data-testid="campaign-create"
             onClick={() => show({ kind: 'create' })}><Plus />{msg('Новая кампания')}</button>
@@ -98,6 +105,8 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
             <span>{c.name}</span><ChevronRight />
           </button>)}
         </section>}
+        {current.backups && <BackupSummary copies={copies} disabled={blocked}
+          show={() => show({ kind: 'copies', version: current.version })} />}
         <section className="campaign-archive">
           <h3>{msg('Архив кампании')}</h3>
           <p>{msg('ZIP содержит файлы и секреты мастера. Храните его у себя. При импорте появится отдельная копия. В ней нужно заново привязать телефоны.')}</p>
@@ -121,6 +130,9 @@ function CampaignDialog({ current, view, disabled, close }: Props & { current: C
             <small>{msg('до 256 МиБ')}</small>
           </div>
         </section>
+      </> : screen.kind === 'copies' ? <>
+        <div className="campaign-actions">{back}<h3>{current.name}</h3></div>
+        {!stale && <BackupPanel copies={copies} disabled={blocked} />}
       </> : screen.kind === 'select' ? <>
         <h3>{screen.name}</h3>
         {warning}

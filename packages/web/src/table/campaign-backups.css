@@ -1,0 +1,21 @@
+.campaign-location-hint, .backup-summary small, .backup-panel small { color: #bfcccc; }
+.campaigns .backup-summary, .campaigns .backup-panel, .campaigns .backup-points,
+.campaigns .backup-done, .campaigns .backup-panel form {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+}
+.campaigns .backup-summary, .campaigns .backup-points { border-top: 1px solid var(--edge); padding-top: 14px; }
+.backup-summary button span { flex: 1; text-align: left; }
+.campaigns .backup-summary small { padding-left: 4px; }
+.backup-issue { border-radius: 50%; color: #231911; background: var(--gold); min-width: 20px; line-height: 20px; }
+.backup-panel p { line-height: 1.45; }
+.campaigns .backup-path { user-select: all; overflow-wrap: anywhere; font-family: monospace; padding: 8px; background: #171f21; border-radius: 6px; }
+.campaigns .backup-folder[open] .backup-path { margin: 6px auto 10px; }
+.backup-folder summary { cursor: pointer; padding-block: 6px; }
+.backup-folder svg { width: 16px; height: 16px; vertical-align: middle; margin-right: 8px; }
+.backup-panel .backup-points select {
+  display: block; width: 100%; min-height: 42px; border: 1px solid #435455;
+  border-radius: 8px; padding: 8px 10px; background: #222f30; color: inherit;
+  font: inherit; font-variant-numeric: tabular-nums;
+}
+.backup-panel .backup-points select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.backup-done { padding: 12px; border-radius: 8px; background: #1f3330; }

@@ -62,6 +62,27 @@ export async function libraryFetch(path: string, init: RequestInit = {}) {
   return fetch(path, { ...init, headers, cache: 'no-store', redirect: 'error' });
 }
 
+export type BackupAction = { kind: 'copy' } | { kind: 'folder'; path: string } | { kind: 'restore'; id: string };
+export type BackupInfo = {
+  folder: string; bytes: number; busy: boolean; pending: boolean; warning?: string; restored?: string;
+  points: { id: string; version: number; time: string; bytes: number }[];
+};
+
+export async function campaignBackups(version: number, action?: BackupAction, signal?: AbortSignal): Promise<BackupInfo> {
+  if (mode !== 'gm' || !key) throw Error(msg('Откройте окно мастера на компьютере со столом.'));
+  const headers = new Headers({ Authorization: 'Bearer ' + key, 'If-Match': String(version) });
+  if (action) headers.set('Content-Type', 'application/json');
+  const response = await fetch('/api/table/campaigns/backups', {
+    method: action ? 'POST' : 'GET', headers, cache: 'no-store', redirect: 'error',
+    body: action && JSON.stringify(action), signal: signal ?? AbortSignal.timeout(90_000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(data?.points)) {
+    throw Error(data?.message || msg('Не удалось проверить копии. Откройте стол на компьютере мастера.'));
+  }
+  return data;
+}
+
 type CampaignAction = { kind: 'create' | 'edit'; name: string; rules: string } | { kind: 'select'; id: string }
   | { kind: 'import'; file: File } | { kind: 'export' };
 
