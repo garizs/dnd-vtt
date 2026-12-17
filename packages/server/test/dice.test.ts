@@ -108,10 +108,12 @@ it('keeps each private feed off the wire for all other seats, including at capac
   expect(resumed.gm.view.rolls).toEqual(gm.view.rolls);
   expect(resumed.player.view.rolls).toEqual(player.view.rolls);
   expect(rejoined.view.rolls?.[0]).toMatchObject({ authorId: bob.id, total: 6789 });
+  // The dice token alone can occur in a UUID. Check the complete private
+  // formula in any field as well as the physical totals in the roll feed.
   expect(JSON.stringify([other.traffic, rejoined.traffic, tv.traffic, resumed.tv.traffic]))
-    .not.toMatch(/1d789|"total":812\d/);
+    .not.toMatch(/1d789\+222|"total":812\d/);
   expect(JSON.stringify([player.traffic, resumed.player.traffic, tv.traffic, resumed.tv.traffic]))
-    .not.toMatch(/1d789|"total":6789/);
+    .not.toMatch(/1d789\+222|"total":6789/);
 });
 
 it('prevents public GM rolls during staging and never publishes secret rolls on reveal', async () => {
