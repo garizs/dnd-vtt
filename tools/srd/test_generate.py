@@ -4,6 +4,7 @@ import re
 import unittest
 
 from generate import catalogue, pymupdf, render, source, verified
+from translate import check_pair
 
 
 class Bestiary(unittest.TestCase):
@@ -94,6 +95,23 @@ class Bestiary(unittest.TestCase):
         self.assertEqual(m["basilisk"]["attacks"][0]["damage"], "2d6+3")  # SRD p. 265
         self.assertIn("poison damage", m["basilisk"]["text"])
         self.assertEqual(m["frog"]["attacks"], [])  # SRD p. 372
+
+
+class TranslationValidation(unittest.TestCase):
+    def test_signed_formulas_units_and_bounds(self):
+        # SRD p. 261. A number along with the translated unit and lower bound.
+        source = 'The target is at least 1 mile away, takes 6 (1d12 - 1) acid damage, and is stunned for 1 minute.'
+        ru = 'Цель находится не менее чем в 1 миле, получает 6 (1d12 - 1) урона кислотой и ошеломлена на 1 минуту.'
+        self.assertEqual(check_pair(source, ru, check_rules=True), [])
+        for old, new, expected in (
+            ('- 1', '+ 1', 'numeric tokens'),
+            ('1 миле', '1 футе', 'distance (miles)'),
+            ('1 минуту', '1 час', 'time (minutes)'),
+            ('не менее чем в', 'ровно в', 'lower bound'),
+            ('ошеломлена', 'оглохла', 'stunned'),
+        ):
+            with self.subTest(new=new):
+                self.assertTrue(any(expected in issue for issue in check_pair(source, ru.replace(old, new), True)))
 
 
 if __name__ == "__main__":

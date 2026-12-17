@@ -135,7 +135,7 @@ passive Perception|пассивная Внимательность
 rat form only|только в облике крысы
 or|или
 while deafened|в состоянии «Оглох»
-XP|опыта
+XP|ед. опыта
 """)
 
 PROTECTIONS = glossary("""

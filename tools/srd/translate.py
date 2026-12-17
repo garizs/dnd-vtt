@@ -108,16 +108,18 @@ def identity(text, m, monster_types):
 def header(line):
     name = next(key for key in FIELD_NAMES if line.startswith(key + ' '))
     value = line[len(name) + 1:]
+    separator = ' '
     if name == 'Languages':
         value = substitute(value, LANGUAGES)
         value = value.replace(' но не говорит', ', но не говорит')
     elif name.startswith(('Damage', 'Condition')):
+        separator = ' — '
         value = '; '.join(PROTECTIONS[clause] if clause in PROTECTIONS else
                           ', '.join(PROTECTIONS[item] for item in clause.split(', '))
                           for clause in value.split('; '))
     else:
         value = substitute(value, COMMON_FIELDS)
-    return FIELD_NAMES[name] + ' ' + value
+    return FIELD_NAMES[name] + separator + value
 
 
 ATTACK_TYPES = {
@@ -194,6 +196,42 @@ CONDITION_EN = re.compile(r"\b(?:if|unless|only|instead|without|until|while|othe
 CONDITION_RU = re.compile(r'\b(?:если|иначе|только|лишь|вместо|без|пока|до|кроме|'
                           r'при|когда|находясь|вне|будучи|меньше|больше|ниже|не|'
                           r'преуспе\w*|успе(?:х|ш)\w*|провал\w*)\b', re.I)
+RULE_TERMS = (
+    ('advantage', r'(?<!Martial )\badvantage\b', r'преимуществ'),
+    ('disadvantage', r'\bdisadvantage\b', r'помех'),
+    ('bonus action', r'\bbonus actions?\b', r'бонусн\w+ действи'),
+    ('reaction', r'\breactions?\b', r'реакци'),
+    ('saving throw', r'\bsaving throws?\b', r'спасброс'),
+    ('half damage', r'\bhalf (?:as much|the damage|damage)', r'половин|вдвое'),
+    ('spell concentration', r'\bconcentrat\w*\b', r'концентрац'),
+    ('material components', r'\bmaterial components\b', r'материальн\w+ компонент'),
+    ('difficulty class', r'\bDC\b', r'\bСл\b'),
+    ('immune', r'\bimmun(?:ity|e)\b', r'иммун|устойчив|неуязв|невосприимч|не действует'),
+    ('grappled', r'\bgrappl\w*\b', r'схва|захват|захвачен|удерж'),
+    ('restrained', r'\brestrained\b', r'опута|скован|обездвиж|сдерж|удерж|связан'),
+    ('paralyzed', r'\bparaly[zs]\w*\b', r'парали'),
+    ('stunned', r'\bstunned\b', r'ошелом'),
+    ('poisoned', r'\bpoisoned\b', r'отрав|яд'),
+    ('charmed', r'\bcharm(?:ed|s)?\b', r'очаров'),
+    ('frightened', r'\bfrightened\b', r'испуг|страх|устраш|напуган'),
+    ('incapacitated', r'\bincapacitated\b', r'дееспособ'),
+    ('blinded', r'\bblinded\b', r'ослеп|слеп'),
+    ('deafened', r'\bdeafened\b', r'оглох|глух|лишает\w* слух'),
+    ('prone', r'\bprone\b', r'л[её]ж|с ног|падает ничком'),
+    ('invisible', r'\binvisible\b', r'невидим'),
+    ('exhaustion', r'\bexhaustion\b', r'истощ'),
+    ('petrified', r'\bpetrified\b', r'камен'),
+    ('unconscious', r'\bunconscious\b', r'без сознани|теря\w* сознани|потер\w* сознани|бессозн'),
+    ('lower bound', r'\bat least\b', r'хотя бы|не менее|или более|и более|как минимум|по крайней мере|не реже'),
+    ('upper bound', r'\bup to (?=\d|its speed\b)', r'\bдо\b|не больш|не более|не дольше|в пределах'),
+    ('exception', r'\bexcept(?:ions?)?\b', r'за исключен|кроме|исключен|помимо|если не|только'),
+    ('exception condition', r'\bunless\b', r'если|пока|кроме|когда|только в случае|без \w+ согласия'),
+    ('exclusive condition', r'\bonly\b', r'\bтолько\b|\bлишь\b|единствен|огранич|одновременно|нельзя|не действ'),
+    ('long rest', r'\blong rest\b', r'продолжительн\w+ отдых'),
+    ('short rest', r'\bshort (?:or long )?rest\b', r'коротк\w+.{0,35}\bотдых'),
+    ('negative permission', r"\b(?:can't|cannot)\b",
+     r'\bне\b|невозмож|лиш[её]н|лишае|запрещ|нельзя|без возможности|доступен только'),
+)
 
 
 def numbers(line):
@@ -213,7 +251,7 @@ def frequencies(line):
     return re.findall(r'(\d+)(?:/(?:day|день)| раз(?:а)? в день)\b', line, re.I)
 
 
-def check_pair(source, translated):
+def check_pair(source, translated, check_rules=False):
     issues = []
     if numbers(source) != numbers(translated):
         issues.append(f'numeric tokens {numbers(source)} ≠ {numbers(translated)}')
@@ -222,6 +260,10 @@ def check_pair(source, translated):
             issues.append(f'{label}: {measure(source, en)} ≠ {measure(translated, ru)}')
     if frequencies(source) != frequencies(translated):
         issues.append(f'uses per day: {frequencies(source)} ≠ {frequencies(translated)}')
+    if check_rules:
+        for label, en, ru in RULE_TERMS:
+            if re.search(en, source, re.I) and not re.search(ru, translated, re.I):
+                issues.append(f'missing term: {label}')
     if any(word != 'd' for word in LATIN.findall(translated)):
         issues.append('Latin text in Russian card')
     if bool(source.strip()) != bool(translated.strip()):
@@ -276,7 +318,8 @@ def catalogue(translation, audit):
         for index, (source, ru) in enumerate(zip(heading, lines), 1):
             audit.append(source_record(m, index, source, ru, ''))
         for index, (source, ru) in enumerate(zip(heading + body, lines, strict=True), 1):
-            if found := check_pair(source, ru):
+            check_rules = index > len(heading) and source not in HEADINGS and not SPELLS.match(source)
+            if found := check_pair(source, ru, check_rules):
                 errors.append(f'{m["id"]} (p. {m["page"]}, line {index}): {", ".join(found)}')
         if len(attack_names) != len(m['attacks']):
             raise ValueError(f'{m["id"]}: expected {len(m["attacks"])} attack names, got {len(attack_names)}')
