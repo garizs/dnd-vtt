@@ -42,6 +42,10 @@ async function checkGridDetection(gm) {
   const ready = gm.locator('[data-testid=calibration][aria-busy=false]');
   const result = ready.getByRole('status');
   assert.equal(await result.locator('small').innerText(), 'Сетка найдена на изображении');
+  // No stated scale. Check both the 10 ft default and a one-to-one map.
+  assert.equal(await ready.getByTestId('calibration-scale-10').getAttribute('aria-pressed'), 'true');
+  assert.equal(await result.locator('strong').innerText(), 'Поле 36 × 24');
+  await ready.getByTestId('calibration-scale-5').click();
   assert.equal(await result.locator('strong').innerText(), 'Поле 18 × 12');
   for (const [field, value] of [['cell', 64], ['x', 17], ['y', 23]]) {
     const measured = Number(await ready.getByTestId('calibration-' + field).inputValue());
