@@ -1,15 +1,16 @@
+import { scratch } from './scratch.mjs';
 // Isolated EXE acceptance. Bind loopback only, never probe an existing service.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const out = resolve(import.meta.dirname, '../../../work/windows');
 const exe = resolve(process.argv[2] ?? join(out, 'DndVtt-win-x64.exe'));
-const cwd = mkdtempSync(join(out, 'Проверка порта '));
+const cwd = scratch(out, 'Проверка порта ');
 const preference = join(cwd, 'DndVtt', 'http-port.txt');
 const env = {
   LOCALAPPDATA: cwd, USERPROFILE: cwd, APPDATA: cwd, TEMP: cwd, TMP: cwd,
@@ -52,7 +53,7 @@ async function launch(checkDuplicate = false) {
     assert(response.ok && (await response.json()).ok);
     return origin;
   } finally {
-    if (child.exitCode === null && !child.signalCode) child.stdin.end('\r\n');
+    if (child.exitCode === null && !child.signalCode) child.stdin.end();
     assert.equal(await exit, 0, errors());
   }
 }

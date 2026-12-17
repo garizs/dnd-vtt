@@ -471,7 +471,7 @@ try {
   if (child && exit) {
     const kill = setTimeout(() => child.kill(), 10000);
     try {
-      if (child.exitCode === null) child.stdin.end('\r\n');
+      if (child.exitCode === null) child.stdin.end();
       report.exit = await exit;
       if (report.exit !== 0) problem('serverShutdown');
     } catch { problem('serverShutdown'); }

@@ -1,3 +1,4 @@
+import { scratch } from './scratch.mjs';
 // node tools/windows/recovery.mjs <path-to-trusted-EXE>
 // Test only the packaged runtime. Keep the damaged trees for inspection in
 // a fresh profile under work/windows. No browser or development server.
@@ -6,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
   realpathSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -18,7 +19,7 @@ const exe = resolve(process.argv[2]);
 assert(lstatSync(exe).isFile());
 const work = resolve(import.meta.dirname, '../../../work/windows');
 mkdirSync(work, { recursive: true });
-const cwd = realpathSync(mkdtempSync(join(work, 'recovery-')));
+const cwd = realpathSync(scratch(work, 'recovery-'));
 const home = join(cwd, 'DndVtt');
 const cache = join(home, 'runtime');
 const save = join(home, 'rehearsal.sqlite');
@@ -146,7 +147,7 @@ async function launch(seed = false) {
     }
     return pages;
   } finally {
-    if (child.exitCode === null && !child.signalCode) child.stdin.end('\r\n');
+    if (child.exitCode === null && !child.signalCode) child.stdin.end();
     const [code] = await exit;
     const message = diagnostic.replaceAll(cwd, '[profile]').replace(/https?:\/\/\S+|[a-f0-9]{24,}/gi, '[private]').trim();
     assert.equal(code, 0, 'EXE завершился с ошибкой. ' + message);

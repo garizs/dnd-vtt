@@ -1,9 +1,10 @@
+import { scratch } from './scratch.mjs';
 // Exercise the packaged launcher's real configuration in a disposable profile.
 // All requests go to loopback. The public sheet URL is only an Origin header.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -16,7 +17,7 @@ const WebSocket = createRequire(require.resolve('@fastify/websocket'))('ws');
 const host = '127.0.0.1';
 const origin = 'https://garizs.github.io';
 const out = resolve(import.meta.dirname, '../../../work/windows');
-const cwd = mkdtempSync(join(out, 'https-'));
+const cwd = scratch(out, 'https-');
 const dir = join(cwd, 'DndVtt', 'https');
 mkdirSync(dir, { recursive: true });
 
@@ -132,7 +133,7 @@ async function launch(name, pem, valid) {
       started = true;
       assert(valid, 'При ошибке HTTPS стол запустился по HTTP');
       await verify(new URL(local), child.pid);
-      child.stdin.end('\r\n');
+      child.stdin.end();
     }
     const [code] = await finished;
     assert.equal(code, valid ? 0 : 1, 'Неожиданный результат запуска EXE');

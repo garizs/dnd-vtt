@@ -186,7 +186,7 @@ async function run(dist, source) {
     } finally {
       try { await browser?.close(); }
       finally {
-        if (child.exitCode === null && !child.stdin.destroyed) child.stdin.end('\r\n');
+        if (child.exitCode === null && !child.stdin.destroyed) child.stdin.end();
         assert.equal((await exit)[0], 0);
       }
     }

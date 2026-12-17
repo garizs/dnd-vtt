@@ -1,9 +1,10 @@
+import { scratch } from './scratch.mjs';
 // Run two trusted builds against an isolated profile, then restore the entire
 // pre-update set into another empty profile. Never read the user's app data.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,7 +16,7 @@ const args = process.argv.slice(2);
 assert(args.length === 2, 'Укажите пути к предыдущей и новой сборкам EXE.');
 const [previous, next] = args.map(path => resolve(path));
 assert.notEqual(previous, next);
-const root = mkdtempSync(join(tmpdir(), 'Проверка обновления DndVtt '));
+const root = scratch(tmpdir(), 'Проверка обновления DndVtt ');
 const folder = name => {
   const path = join(root, name);
   mkdirSync(join(path, 'DndVtt'), { recursive: true });
@@ -49,7 +50,7 @@ async function start(dir, exe, run) {
       break;
     }
   } finally {
-    if (launched && child.exitCode === null) child.stdin.end('\r\n');
+    if (launched && child.exitCode === null) child.stdin.end();
     const [code] = await exit;
     assert.equal(code, run ? 0 : 1);
   }

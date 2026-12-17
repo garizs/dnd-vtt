@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { listenForCommands } from './console.mjs';
 import { parseArgs } from 'node:util';
 import { createApp } from '@vtt/server';
 import { lanAddresses } from '@vtt/server/lan.ts';
@@ -63,7 +63,8 @@ export async function run(home, args) {
     if (saved) console.log('Резервная копия перед обновлением', saved);
     console.log(secure ? 'Стол доступен по HTTPS. Приглашение в окне мастера.'
       : lan.length ? 'Игроки могут присоединиться по QR в окне мастера.' : 'Локальный режим. Доступ только с этого ПК.');
-    console.log('M и Enter — заново открыть стол мастера. Enter на пустой строке — сохранить и завершить.');
+    console.log('Копии игры и восстановление — в меню кампании.');
+    console.log('M и Enter — открыть стол мастера. Ctrl+C — сохранить игру и остановить сервер.');
     const show = () => {
       if (test) return;
       const url = launch();
@@ -80,21 +81,7 @@ export async function run(home, args) {
       }, 15_000).unref();
     };
     await new Promise(done => {
-      const lines = createInterface({ input: process.stdin });
-      const stop = () => lines.close();
-      process.once('SIGINT', stop);
-      process.once('SIGTERM', stop);
-      lines.once('SIGINT', stop);
-      lines.once('close', () => {
-        process.stdin.unref?.();
-        process.off('SIGINT', stop);
-        process.off('SIGTERM', stop);
-        done();
-      });
-      lines.on('line', line => {
-        if (/^[mмь]$/iu.test(line.trim())) show();
-        else if (!line.trim()) stop();
-      });
+      listenForCommands(show, done);
       // Only a disposable loopback campaign can send credentials to its test
       // parent. Never put the key in output, a URL returned by HTTP, or a file.
       if (test) process.send({ origin, gm, launch: launch() }, () => process.disconnect());

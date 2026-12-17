@@ -1,8 +1,9 @@
+import { scratch } from './scratch.mjs';
 // A synthetic, offline file round-trip between two origins. Run with Node 26 after building both clients.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -19,7 +20,7 @@ const dist = resolve(process.argv[2] || join(dir, '../../dnd-sheet/dist'));
 const exe = resolve(process.argv[3] || join(dir, 'DndVtt-win-x64.exe'));
 const shots = resolve(process.argv[4] || join(dir, '../journey-shots'));
 mkdirSync(shots, { recursive: true });
-const cwd = mkdtempSync(join(dir, 'journey-'));
+const cwd = scratch(dir, 'journey-');
 const user = join(cwd, 'DndVtt');
 const env = { LOCALAPPDATA: cwd, APPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
   SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32') };
@@ -149,7 +150,7 @@ async function launch() {
   return info;
 }
 async function stop() {
-  if (child && child.exitCode === null && child.signalCode === null) child.stdin.end('\r\n');
+  if (child && child.exitCode === null && child.signalCode === null) child.stdin.end();
   if (ended) assert.equal((await ended)[0], 0);
 }
 async function reopen() {

@@ -1,14 +1,14 @@
+import { scratch } from './scratch.mjs';
 // Interactive acceptance check. Opens two real tabs via the default Windows
 // HTTP handler. No key, launch URL, IPC, --test-browser or browser automation.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const root = resolve(import.meta.dirname, '../../../work/windows');
-const home = mkdtempSync(join(root, 'local-launch-'));
+const home = scratch(root, 'local-launch-');
 const exe = process.argv[2] ? resolve(process.argv[2]) : join(root, 'DndVtt-win-x64.exe');
 const child = spawn(exe, ['--local', '--port', '0'], {
   env: { ...process.env, LOCALAPPDATA: home }, cwd: home, windowsHide: true,
@@ -36,11 +36,11 @@ try {
       if (!line.includes('Вход подтверждён.')) continue;
       console.log('Authorized GM view mounted', ++count, Math.round(performance.now() - started), 'ms');
       if (count === 2) break;
-      child.stdin.write('M\r\n');
+      child.stdin.write('\r\n   \r\n?\r\nM\r\n\r\n');
     }
   } finally { clearTimeout(limit); }
 } finally {
-  child.stdin.end('\r\n');
+  child.stdin.end();
   const [code] = await exit;
   assert.equal(code, 0, 'Сервер не завершился штатно.');
 }

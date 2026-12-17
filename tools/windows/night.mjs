@@ -1,3 +1,4 @@
+import { scratch } from './scratch.mjs';
 // node tools/windows/night.mjs [personal-dist] [exe] [evidence-directory]
 // The EXE, its bundled server and all browsers share only this disposable lab.
 // No test commands are injected. Frames and SQLite are read-only observations.
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,7 +24,7 @@ const dist = resolve(process.argv[2] || join(base, '../../dnd-sheet/dist'));
 const exe = resolve(process.argv[3] || join(base, 'DndVtt-win-x64.exe'));
 const shots = resolve(process.argv[4] || join(base, '../night-shots'));
 mkdirSync(shots, { recursive: true });
-const cwd = mkdtempSync(join(base, 'night-'));
+const cwd = scratch(base, 'night-');
 const user = join(cwd, 'DndVtt');
 const env = {
   LOCALAPPDATA: cwd, APPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
@@ -151,7 +152,7 @@ async function boot() {
   });
 }
 async function stop() {
-  if (child && child.exitCode === null && child.signalCode === null) child.stdin.end('\r\n');
+  if (child && child.exitCode === null && child.signalCode === null) child.stdin.end();
   if (ended) await ended;
 }
 function observe(page, role, owner) {

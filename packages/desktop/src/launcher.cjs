@@ -22,11 +22,11 @@ async function start() {
 
 start().catch(error => {
   console.error(error.code === 'EADDRINUSE'
-    ? 'Стол уже запущен или порт занят. Закройте первое окно клавишей Enter.'
+    ? 'Стол уже запущен или порт занят. В первом окне нажмите M и Enter для входа или Ctrl+C для сохранения и остановки.'
     : 'Не удалось запустить стол. ' + (error.code ?? error.name) + ' ' + error.message);
   process.exitCode = 1;
   if (process.stdin.isTTY) {
-    console.error('Нажмите Enter для выхода.');
+    console.error('Нажмите Enter, чтобы закрыть окно ошибки.');
     process.stdin.once('data', () => process.stdin.pause());
   }
 }).finally(() => lock.close());

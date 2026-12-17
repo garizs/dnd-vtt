@@ -1,6 +1,7 @@
+import { scratch } from './scratch.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -17,7 +18,7 @@ const desktop = join(packages, 'desktop/src');
 const sheet = resolve(packages, '../../dnd-sheet');
 const output = resolve(tools, '../../../work/windows');
 mkdirSync(output, { recursive: true });
-const work = mkdtempSync(join(output, 'build-'));
+const work = scratch(output, 'build-');
 const exe = join(output, 'DndVtt-win-x64.exe');
 const files = new Map();
 const notices = new Map();
@@ -145,7 +146,12 @@ execFileSync(process.execPath, ['--build-sea=' + config], { cwd: work, stdio: 'i
 const bytes = readFileSync(join(work, 'table.exe'));
 check(bytes);
 const hash = createHash('sha256').update(bytes).digest('hex');
-renameSync(join(work, 'table.exe'), exe);
+// A scratch volume can differ from the release volume. Publish the verified
+// bytes beside the destination so the final switch remains atomic.
+const next = exe + '.' + crypto.randomUUID() + '.tmp';
+writeFileSync(next, bytes, { flag: 'wx' });
+try { renameSync(next, exe); }
+catch (error) { unlinkSync(next); throw error; }
 writeFileSync(exe + '.sha256', hash + '  DndVtt-win-x64.exe\n');
 writeFileSync(join(output, 'Запуск.txt'), '\uFEFF' + read(join(tools, 'Запуск.txt')).replace(/\r?\n/g, '\r\n'));
 console.log(exe, hash);

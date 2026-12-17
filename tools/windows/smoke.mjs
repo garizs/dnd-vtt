@@ -1,7 +1,8 @@
+import { scratch } from './scratch.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, lstatSync, mkdtempSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { verifyFile } from '../../packages/desktop/src/backups.mjs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -9,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 
 const out = resolve(import.meta.dirname, '../../../work/windows');
-const cwd = mkdtempSync(join(out, 'Проверка стола '));
+const cwd = scratch(out, 'Проверка стола ');
 const exe = join(cwd, 'Один файл.exe');
 copyFileSync(join(out, 'DndVtt-win-x64.exe'), exe);
 const copyId = lstatSync(exe, { bigint: true }).ino;
@@ -68,7 +69,15 @@ for (let attempt = 0; attempt < 3; attempt++) {
       if (process.argv.includes('--browser')) await pages(origin);
     }
     assert.equal((await fetch(origin + '/sheet/')).status, 200);
-    main.child.stdin.write('\r\n');
+    // Drain any startup messages before looking for the response to this line.
+    const replied = new Promise(resolve => main.lines.on('line', value => {
+      if (value.includes('Неизвестная команда')) resolve(value);
+    }));
+    main.child.stdin.write('\r\n  \r\n\r\nнеизвестно\r\n');
+    const reply = await Promise.race([replied, main.exit.then(() => '')]);
+    assert.match(reply, /Ctrl\+C/);
+    assert.equal((await fetch(origin + '/api/health')).status, 200);
+    main.child.stdin.end();
     assert.equal(await main.exit, 0);
   } finally {
     if (main.child.exitCode === null) main.child.kill();
@@ -84,4 +93,4 @@ assert.equal(copies.length, 1);
 assert(!copies[0].startsWith('partial-'));
 verifyFile(join(backups, copies[0], 'rehearsal.sqlite'));
 if (lstatSync(exe, { bigint: true }).ino === copyId) unlinkSync(exe);
-console.log('OK: isolated EXE, duplicate, Enter, restart' + (process.argv.includes('--browser') ? ', Chromium' : ''));
+console.log('OK: isolated EXE, duplicate, empty Enter and unknown input ignored, EOF, restart' + (process.argv.includes('--browser') ? ', Chromium' : ''));

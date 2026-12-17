@@ -1,9 +1,10 @@
+import { scratch } from './scratch.mjs';
 // Browser acceptance test for the finished portable application. No .data,
 // development server, external requests, browser profiles or real heroes.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { tapCell } from '../../spikes/server/actions-e2e.ts';
@@ -138,7 +139,7 @@ async function checkBestiary(gm) {
 }
 
 const dir = resolve(import.meta.dirname, '../../../work/windows');
-const cwd = mkdtempSync(join(dir, 'browser-'));
+const cwd = scratch(dir, 'browser-');
 process.env.TMP = process.env.TEMP = cwd;
 const { chromium, devices } = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'))('playwright');
 const child = spawn(join(dir, 'DndVtt-win-x64.exe'), ['--test-browser'], {
@@ -328,7 +329,7 @@ try {
 } finally {
   try { await browser?.close(); }
   finally {
-    if (child.exitCode === null) child.stdin.end('\r\n');
+    if (child.exitCode === null) child.stdin.end();
     const [code] = await exit;
     assert.equal(code, 0);
   }

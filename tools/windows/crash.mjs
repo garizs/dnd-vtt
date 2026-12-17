@@ -1,3 +1,4 @@
+import { scratch } from './scratch.mjs';
 // node tools/windows/crash.mjs <path-to-trusted-EXE>
 // A private campaign, one owned player and only the test's loopback listener.
 // No process lookup by name or PID. Only the locally spawned copy can be stopped.
@@ -6,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, unlinkSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,7 +16,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 assert.equal(process.argv.length, 3, 'Укажите путь к проверяемому EXE.');
 const work = resolve(import.meta.dirname, '../../../work/windows');
 mkdirSync(work, { recursive: true });
-const root = realpathSync(mkdtempSync(join(work, 'crash-')));
+const root = realpathSync(scratch(work, 'crash-'));
 const exe = join(root, 'Тест восстановления.exe');
 copyFileSync(resolve(process.argv[2]), exe, constants.COPYFILE_EXCL);
 const fileId = lstatSync(exe, { bigint: true }).ino;
@@ -136,7 +137,7 @@ async function run(mode) {
     if (!forced) {
       player?.close();
       gm?.close();
-      if (child.exitCode === null && child.signalCode === null) child.stdin.end('\r\n');
+      if (child.exitCode === null && child.signalCode === null) child.stdin.end();
     }
     const [code, signal] = await exit;
     if (forced) assert(child.killed && (signal === 'SIGKILL' || (code !== null && code !== 0)));
