@@ -55,6 +55,7 @@ export function Avatar({ token, images, marker, view }: {
 
 type Props = {
   view: View;
+  spellTokens?: Token[];
   images: Map<string, string>;
   selected?: string;
   at?: Cell;
@@ -118,7 +119,10 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view, images, selected, at, select, tokenMenu, target, getTargetState, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view: source, spellTokens, images, selected, at, select, tokenMenu, target, getTargetState, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+  // Tile authorization and reconnects are bound to the exact socket view.
+  // Only the targeting overlay gets a filtered roster and its own template.
+  const view = spellTokens ? { ...source, tokens: spellTokens, area: undefined } : source;
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -306,7 +310,7 @@ export function Board({ view, images, selected, at, select, tokenMenu, target, g
       else if (inspect && from.id && view.tokens.some(t => t.kind === 'mob' && t.id === from.id)) setDetails(from.id);
       else target?.(dest);
     }}>
-    {view.art && view.grid ? <TileLayer view={view} />
+    {source.art && source.grid ? <TileLayer view={source} />
       : view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <GridLines {...grid} />
     <TerrainLayer view={view} placement={terrainPlacement} />

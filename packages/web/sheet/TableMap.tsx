@@ -293,7 +293,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange }
       </button>
     </div>}
     <p>{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
-    <MapBoard view={{ ...view, tokens, area: undefined }} images={images} me={me} placement={placement}
+    <MapBoard view={view} spellTokens={tokens} images={images} me={me} placement={placement}
       focusTarget={focusTarget} previewArea={setDraft}
       getTargetState={template ? undefined : t => visible.includes(t.id) ? 'selected' : distance(t).distant ? 'distant' : 'available'}
       hint={hint} target={!disabled && !template ? select : undefined}

@@ -332,7 +332,18 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await page.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
     await page.locator('[data-spell=magic-missile]').tap();
     await page.getByRole('dialog').getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
-    await page.getByTestId('spell-map').getByRole('button', { name: /Волк/ }).tap();
+    const aim = page.getByTestId('spell-map');
+    await aim.getByRole('button', { name: /Волк/ }).tap();
+    // The targeting board is a separate mount. An imported map must still
+    // decode behind its tokens when the PWA is on a different origin.
+    await aim.locator('.scroller').scrollIntoViewIfNeeded();
+    const art = aim.locator('.tile-layer img[src^="blob:"]').first();
+    await art.waitFor({ timeout: 5000 });
+    assert(await art.evaluate(async el => {
+      const image = el as { decode(): Promise<void>; naturalWidth: number };
+      await image.decode();
+      return image.naturalWidth > 1;
+    }));
     await capture(page, 'spell-360');
     await page.getByTestId('sheet-cast').tap();
     await slots.filter({ hasText: '4/6' }).waitFor();

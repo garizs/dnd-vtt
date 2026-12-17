@@ -55,6 +55,9 @@ async function createHero(page: Page) {
 const previous = await modulePath(before);
 const next = await modulePath(after);
 assert.notEqual(previous, next);
+// A responsive browser tab can still be portrait-only when installed.
+const manifest = JSON.parse(await readFile(join(after, 'manifest.webmanifest'), 'utf8'));
+assert.equal(manifest.orientation ?? 'any', 'any', 'Ориентация листа должна следовать повороту телефона');
 const root = await realpath(tmpdir());
 const temp = await mkdtemp(join(root, 'dnd-pwa-update-'));
 const site = join(temp, 'site');
