@@ -68,7 +68,7 @@ function Preview({ entry }: { entry: LibraryInput | LibrarySummary }) {
     <div className="library-info">
       <strong>{entry.name || labels[entry.kind]}</strong>
       {entry.kind === 'mob' && <small>
-        HP {entry.hp ?? '—'}{msg(' · КД ')}{entry.ac ?? '—'}{msg(' · Скорость ')}{entry.speed}{msg(' фт · Досягаемость ')}{entry.reach}{msg(' фт')}
+        {msg('Хиты')} {entry.hp ?? '—'}{msg(' · КД ')}{entry.ac ?? '—'}{msg(' · Скорость ')}{entry.speed}{msg(' фт · Досягаемость ')}{entry.reach}{msg(' фт')}
       </small>}
       {'preview' in entry && entry.note && <small title={entry.note}>{entry.note}</small>}
     </div>
@@ -198,7 +198,7 @@ function Picker({ kind, editing, disabled, choose, close }: Props & { close: () 
         </label>
         <small>{kind === 'handout' ? msg('Проверьте кадр и добавьте публичную подпись перед показом.')
           : section === 'portrait' ? msg('Поменяется только портрет в редакторе.')
-          : editing ? msg('Шаблон заменит облик и параметры в редакторе. HP и ход участника сохранятся.')
+          : editing ? msg('Шаблон заменит облик и параметры в редакторе. Хиты и ход участника сохранятся.')
           : msg('Шаблон заполнит поля редактора. Количество и видимость группы останутся прежними.')}</small>
         <div className="library-list" aria-label={sections[section]}>
           {rows?.map(entry => <div key={entry.id} className="library-row" data-testid="library-row">

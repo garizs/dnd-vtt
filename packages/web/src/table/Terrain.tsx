@@ -8,6 +8,7 @@ import { fillFog, fogPath, paintFog } from '@vtt/shared/table/fog.ts';
 import { coord, defaultGrid, sameCell, type Cell, type Grid, type View } from '@vtt/shared/table/protocol.ts';
 import { wallPaths, type Strictness, type TerrainChange, type Wall, type WallInk } from '@vtt/shared/table/terrain.ts';
 import type { Send } from './connection.ts';
+import { useReliefTool } from './Relief.tsx';
 import './terrain.css';
 
 const tools = {
@@ -43,6 +44,7 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
   const { terrainRevision: revision, mapRevision, terrainSource, alternating = false, strictness = 'block' } = view;
   const walls = view.terrain?.walls ?? [];
   const blocked = revision == null || mapRevision == null || !!view.paused || !!view.pendingMove;
+  const relief = useReliefTool(view, send, disabled || !!draft);
   const close = () => edit(undefined);
   useEffect(close, [view.locationId, view.activeId, view.curtain, mapRevision, blocked]);
   function open() {
@@ -76,7 +78,8 @@ export function useTerrainTool(view: View, send: Send, disabled: boolean) {
     title={draft ? msg('Закрыть редактор стен · Esc') : msg('Стены и местность · W')} onClick={draft ? close : open}>
     <BrickWall /><span>{msg('Стены')}</span>
   </button>;
-  const actions = { controls, open, close, undo, remove };
+  if (relief.active) return relief.active;
+  const actions = { controls: <>{controls}{!draft && relief.controls}</>, open, close, undo, remove };
   if (!draft || blocked) return { ...actions, panel: undefined, placement: undefined };
 
   const { tool, radius, snap, difficult } = draft;

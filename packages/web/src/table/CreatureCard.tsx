@@ -7,13 +7,14 @@ import { defaultReach, type Token, type View } from '@vtt/shared/table/protocol.
 import { catalog } from './catalog.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Modal.tsx';
+import { SrdStatBlock } from './SrdStatBlock.tsx';
 import './creature-card.css';
 
 type Props = { token: Token; view: View; send: Send; disabled: boolean };
 const signed = (n: number) => n < 0 ? String(n) : '+' + n;
 const speedNames = { fly: msg('Полёт'), climb: msg('Лазанье'), swim: msg('Плавание'), burrow: msg('Копание') };
 
-function Original({ id }: { id: string }) {
+function SrdReference({ id }: { id: string }) {
   const [entry, setEntry] = useState<MonsterDetails>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -22,16 +23,18 @@ function Original({ id }: { id: string }) {
     catalog.get(id).then(value => { if (live) setEntry(value); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [id, failed]);
-  if (failed) return <div role="alert">{msg('Не удалось открыть оригинал из SRD.')}
+  if (failed) return <div role="alert">{msg('Не удалось открыть карточку SRD.')}
     <button type="button" onClick={() => setFailed(false)}>{msg('Повторить')}</button>
   </div>;
-  if (!entry) return <small role="status">{msg('Открываем оригинал…')}</small>;
+  if (!entry) return <small role="status">{msg('Открываем карточку SRD…')}</small>;
   const { summary, text } = entry;
   return <section>
-    <h3>{msg('Оригинал · ')}{summary.english}</h3>
+    <h3>{msg`Карточка SRD · ${summary.name}`}</h3>
     <small>{msg('SRD 5.1 (2014), с. ')}{summary.page}{msg(' · ПО ')}{summary.cr} · CC BY 4.0</small>
     <p>{msg('Здесь приведены исходные значения. Для атаки на карте действуют правки вашей копии. Кнопка урона учитывает первую формулу. Проверьте дополнительные эффекты в описании.')}</p>
-    <div className="creature-source" data-testid="creature-source" lang="en" tabIndex={0}>{text}</div>
+    <div className="creature-source" data-testid="creature-source" tabIndex={0}>
+      <SrdStatBlock text={text} heading="h4" />
+    </div>
   </section>;
 }
 
@@ -48,7 +51,7 @@ function Facts({ token, creature }: { token: Token; creature: Creature }) {
       {(Object.keys(speedNames) as (keyof typeof speedNames)[]).map(k => speeds[k] != null &&
         <div key={k}><dt>{speedNames[k]}</dt><dd>{speeds[k]}{msg(' фт')}</dd></div>)}
     </dl>
-    {srd && <Original key={srd} id={srd} />}
+    {srd && <SrdReference key={srd} id={srd} />}
   </div>;
 }
 

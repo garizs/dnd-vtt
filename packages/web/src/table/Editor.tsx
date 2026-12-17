@@ -206,7 +206,7 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     {mob && <>
       <details open={!at}><summary>{at ? ru.details : msg('КД и заметка')}</summary>
       <div className={at ? 'pair mob-stats' : ''}>
-        {at && <div className="initial-health"><label htmlFor={hpId}>{msg('Максимум HP')}</label><span className="counter">
+        {at && <div className="initial-health"><label htmlFor={hpId}>{msg('Максимум хитов')}</label><span className="counter">
           <button type="button" aria-label={'− ' + ru.hp} onClick={() => setHP(Number(hp) > 1 ? String(Number(hp)-1) : '')}><Minus /></button>
           <input id={hpId} type="number" min="1" max={healthLimit} value={hp} placeholder="—" onChange={e => setHP(e.target.value)} />
           <button type="button" aria-label={'+ ' + ru.hp} onClick={() => setHP(String(Math.min(healthLimit, Number(hp)+1)))}><Plus /></button>

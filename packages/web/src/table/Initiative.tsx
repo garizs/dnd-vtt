@@ -154,7 +154,7 @@ function EndCombat({ view, initiative, images, send, disabled, close }: Props & 
   const blocked = disabled || conflict || !!view.pendingMove || !view.locationId;
   return <Modal title={text.endCombat} close={close}>
     <div className="initiative-editor">
-      <p>{msg('Участники сохранят позиции, HP и отметку «Повержен». Расход движения и действий сбросится.')}</p>
+      <p>{msg('Участники сохранят позиции, хиты и отметку «Повержен». Расход движения и действий сбросится.')}</p>
       {mobs.length > 0 && <div>
         <strong>{msg('Кого убрать с карты?')}</strong>
         <div className="end-combat-list" role="group" aria-label={msg("Убрать с карты")}>

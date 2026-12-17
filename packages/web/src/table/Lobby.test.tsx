@@ -45,3 +45,16 @@ it('never offers the draft as a fallback, releases a handout, or enables control
   expect(buttons).toHaveLength(2);
   for (const button of buttons) expect(button).toContain('disabled');
 });
+
+it('shows only the identified private result after restarting a closed session', () => {
+  const html = render({ sessionResults: [{
+    kind: 'dnd-result', version: 1, characterId: 'hero-private', transferId: 'file-private', name: 'Мира',
+    hp: { current: 5, max: 14, temp: 0 }, slotsUsed: [1, 0, 0, 0, 0, 0, 0, 0, 0], inspiration: false,
+    pactUsed: 0, resources: [], conditions: [], concentration: null,
+    xp: 90, money: { gp: 40, sp: 0, ep: 0, cp: 0, pp: 0 }, inventory: [],
+  }] });
+  expect(html).toContain('Скачать итоги · Мира');
+  expect(html).toContain('Опыт 90 · Золото 40 зм');
+  expect(html).not.toMatch(/lobby-finish|hero-private|file-private/);
+  expect(render({ activeTransfers: 1 })).toContain('lobby-finish');
+});

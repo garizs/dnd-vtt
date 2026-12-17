@@ -14,6 +14,7 @@ import { loadCampaign, migrateHealth, type Campaign } from './locations.ts';
 import { checkPendingMove } from './opportunities.ts';
 import { sourceTerrain } from './terrain.ts';
 import { registerLibrary } from './library.ts';
+import { ReliefLibrary } from './relief-library.ts';
 
 const home = 'home';
 const title = 'Первая кампания';
@@ -246,7 +247,7 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
   }
   app.addHook('onClose', async () => { for (const db of opened.values()) db.close(); });
   return {
-    active, initial, register,
+    active, initial, register, reliefLibrary: new ReliefLibrary(index),
     view: (campaign: Campaign) => ({
       campaign: { id: active.id, name: campaign.name ?? title, rules: campaign.rules ?? '', version },
       campaigns: library,

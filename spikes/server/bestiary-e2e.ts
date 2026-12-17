@@ -36,7 +36,7 @@ await rehearseTable('bestiary-e2e', async ({
   const editor = gm.locator('form.editor');
   const field = (key: string) => editor.getByTestId('creature-' + key);
   const attack = (key: string) => field('attack-' + key).first();
-  const hp = editor.getByLabel('Максимум HP');
+  const hp = editor.getByLabel('Максимум хитов');
   const firstName = editor.getByLabel('Имя', { exact: true });
   const goblin = catalog('row').and(gm.locator('[data-english="Goblin"]'));
   const close = () => gm.keyboard.press('Escape');
@@ -58,8 +58,9 @@ await rehearseTable('bestiary-e2e', async ({
   }
   async function source() {
     await goblin.click();
-    const text = catalog('card').locator('[lang=en]');
-    await text.getByText('Goblin', { exact: true }).waitFor();
+    const text = catalog('card').getByTestId('srd-stat-block');
+    await text.getByText('Действия', { exact: true }).waitFor();
+    assert.equal(await catalog('card').locator('[lang=en]').count(), 0);
     return text.innerText();
   }
   // Goblin, SRD 5.1 (2014) p. 315. Initiative uses Dexterity, PHB 2014 p. 189.
@@ -78,7 +79,7 @@ await rehearseTable('bestiary-e2e', async ({
     assert.equal(await field('initiative').inputValue(), custom ? '6' : '2');
     assert.equal(await field('darkvision').inputValue(), '60');
     assert.equal(await field('attack-name').count(), 2);
-    assert.equal(await attack('name').inputValue(), custom ? spark : 'Scimitar');
+    assert.equal(await attack('name').inputValue(), custom ? spark : 'Скимитар');
     assert.equal(await attack('hit').inputValue(), custom ? '7' : '4');
     assert.equal(await attack('damage').inputValue(), custom ? damage : '1d6+2');
   }
@@ -114,7 +115,9 @@ await rehearseTable('bestiary-e2e', async ({
   assert.equal(await catalog('row').count(), 1);
   await capture(gm, 'gm-search-1366');
   const original = await source();
-  assert.match(original, /Small humanoid/);
+  assert.match(original, /Маленький гуманоид \(гоблиноид\)/);
+  assert.match(original, /Класс Доспеха 15\b[\s\S]*Хиты 7 \(2d6\)/);
+  assert.match(original, /Ловкий побег[\s\S]*«Отход» или «Засада»[\s\S]*Скимитар[\s\S]*Короткий лук/);
   await capture(gm, 'gm-srd-1366');
   await catalog('back').click();
   await goblin.dragTo(board, { targetPosition: await at(7, 3) });
@@ -153,7 +156,8 @@ await rehearseTable('bestiary-e2e', async ({
     'The private attack heading must fit its column');
   await card.getByTestId('creature-open').click();
   const sourceText = gm.getByTestId('creature-source');
-  await sourceText.filter({ hasText: 'Small humanoid' }).waitFor();
+  await sourceText.getByText('Действия', { exact: true }).waitFor();
+  assert.equal(await sourceText.getByTestId('srd-stat-block').innerText(), original);
   await gm.getByRole('dialog').getByText('+6', { exact: true }).waitFor();
   await capture(gm, 'gm-reference-1366');
   await close();
@@ -217,7 +221,7 @@ await rehearseTable('bestiary-e2e', async ({
   await catalog('row').getByText(variant, { exact: true }).waitFor();
   assert.equal(await catalog('row').count(), 1);
   assert.equal(await catalog('row').getAttribute('data-id'), personal.id);
-  await catalog('row').getByText(/HP 31/).waitFor();
+  await catalog('row').getByText(/Хиты 31/).waitFor();
   await capture(gm, 'gm-personal-1366');
   await catalog('close').click();
   await close();
@@ -269,7 +273,7 @@ await rehearseTable('bestiary-e2e', async ({
     for (const secret of secrets) {
       assert(!wire.includes(secret), 'Leaked ' + secret);
     }
-    assert.doesNotMatch(wire, /goblin|Small humanoid|Armor Class|Nimble Escape|"creature"|"attacks"|"darkvision"|"stats"|"rolls"/i);
+    assert.doesNotMatch(wire, /goblin|Маленький гуманоид|Класс Доспеха|Ловкий побег|Скимитар|"creature"|"attacks"|"darkvision"|"stats"|"rolls"/i);
     for (const copy of copies) {
       const shown = client.latest().tokens.find(t => t.id === copy.id);
       assert(shown && shown.name === copy.name);

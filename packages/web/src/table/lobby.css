@@ -19,6 +19,14 @@ dialog > .lobby ~ .invitation { padding-block: .5em; }
 .lobby h3 { margin-top: 8px; font-size: 19px; }
 .lobby h3 small { font: 500 13px system-ui; }
 .lobby small { font-size: 13px; }
+.lobby-summary { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--edge); border-radius: 10px; background: #161b21; }
+.lobby-summary > strong { color: var(--gold); }
+.lobby-result { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.lobby-award { grid-column: 1 / -1; justify-self: start; }
+.lobby-grant { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lobby-grant small { grid-column: 1 / -1; }
+.lobby-grant label { display: grid; gap: 4px; font-size: 13px; }
+.lobby-grant input { min-width: 0; width: 100%; }
 .lobby svg { width: 16px; height: 16px; }
 .lobby button { min-height: 36px; font-size: 13px; padding: 6px 9px; gap: 6px; }
 .lobby-paused { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }

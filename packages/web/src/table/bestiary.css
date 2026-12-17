@@ -56,8 +56,8 @@
 .bestiary-row strong { font-size: 15px; }
 .bestiary-row b { color: var(--gold); background: #383427; font-variant-numeric: tabular-nums; }
 .bestiary-card { padding-right: 6px; overflow-wrap: anywhere; }
-.bestiary-card h2, .bestiary-card h3 { color: var(--gold); margin-block: 10px 5px; }
-.bestiary-card h3 { font-size: 19px; padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
+.bestiary-card h2, .srd-stat-block :is(h3, h4) { color: var(--gold); margin-block: 10px 5px; }
+.srd-stat-block :is(h3, h4) { font-size: 17px; padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
 .bestiary-card p { margin-block: 6px; color: #d4dad6; font-size: 14px; }
 .bestiary-stats {
   display: flex;

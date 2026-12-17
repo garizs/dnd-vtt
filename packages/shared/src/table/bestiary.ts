@@ -16,8 +16,7 @@ const attack = z.strictObject({
   damage: z.string().trim().max(64).refine(value => /^\d{0,4}$/.test(value) || !!parseFormula(value)),
 });
 
-// The original reference is only for consulting the English stat block.
-// The GM can change every value used in play independently of that source.
+// The GM can change every value used in play independently of the SRD card.
 // Walking speed, HP, AC and reach already live on tokens and templates.
 export const creature = z.strictObject({
   srd: monsterId.optional(),

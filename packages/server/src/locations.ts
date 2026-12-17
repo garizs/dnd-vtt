@@ -8,6 +8,7 @@ import type { Collection } from '@vtt/shared/table/collection.ts';
 import type { PendingRoute } from './opportunities.ts';
 import { startingHealth } from '@vtt/shared/table/health.ts';
 import { revealedCells } from '@vtt/shared/table/fog.ts';
+import { spansRelief } from '@vtt/shared/table/relief.ts';
 import { canPlace, fits, footprint, sizeOf, sizeRank, span, tinyCapacity } from '@vtt/shared/table/footprint.ts';
 import { colors, defaultGrid, exampleSpeed, type Cell, type LocationInfo, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import {
@@ -41,7 +42,9 @@ type Board = {
 type Room = {
   alternating?: boolean;
   strictness?: View['strictness'];
-  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string; build?: string }>;
+  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string; build?: string; closed?: true }>;
+  sessionResults?: View['sessionResults'];
+  retiredTransfers?: string[];
   rolls?: View['rolls'];
   edition: '2014';
   owners: Record<string, string>;
@@ -129,7 +132,7 @@ function freshHero(hero: Token): Token {
 
 // Count occupied cells in a single pass over the roster. An incoming
 // phone without a figure has the same placement rules as a medium hero.
-export function spawnCell(scene: Pick<Scene, 'grid' | 'tokens' | 'fog'>, token?: Token) {
+export function spawnCell(scene: Pick<Scene, 'grid' | 'tokens' | 'fog' | 'terrain'>, token?: Token) {
   const { cols, rows } = scene.grid ?? defaultGrid;
   const width = token ? span(token) : 1;
   if (width > cols || width > rows) return;
@@ -148,6 +151,7 @@ export function spawnCell(scene: Pick<Scene, 'grid' | 'tokens' | 'fog'>, token?:
   for (let i = 0; i < cols * rows; i++) {
     const cell = { x: (2 + Math.floor(i / rows)) % cols, y: (4 + i) % rows };
     if (token && !fits(token, { cols, rows }, cell)) continue;
+    if (scene.terrain?.relief && spansRelief(scene.terrain.relief, cell, width)) continue;
     let visible = true;
     for (let y = cell.y; y < cell.y + width; y++) {
       for (let x = cell.x; x < cell.x + width; x++) {
@@ -164,12 +168,12 @@ export function spawnCell(scene: Pick<Scene, 'grid' | 'tokens' | 'fog'>, token?:
 
 const largeFirst = (a: Token, b: Token) => span(b) - span(a) || sizeRank(b) - sizeRank(a);
 
-function placeArrivals(residents: Token[], arriving: Token[], grid?: View['grid'], fog?: string) {
+function placeArrivals(residents: Token[], arriving: Token[], grid?: View['grid'], fog?: string, terrain?: Scene['terrain']) {
   if (!arriving.length) return true;
   const tokens = [...residents];
   // Plan in size order without changing the roster or the initiative order.
   for (const token of [...arriving].sort(largeFirst)) {
-    const cell = spawnCell({ tokens, grid, fog }, token);
+    const cell = spawnCell({ tokens, grid, fog, terrain }, token);
     if (!cell) return false;
     Object.assign(token, cell);
     tokens.push(token);
@@ -217,16 +221,21 @@ function repack(heroes: Token[], board: typeof defaultGrid) {
   return placeArrivals(large, [...solid.slice(large.length), ...tiny], board);
 }
 
-export function createScene(campaign: Campaign, info: LocationInfo, map: string | null, grid?: View['grid']) {
+export function createScene(
+  campaign: Campaign, info: LocationInfo, map: string | null, grid?: View['grid'], terrain?: Scene['terrain'],
+) {
   const board = grid ?? defaultGrid;
   const heroes = currentScene(campaign, true).tokens.filter(t => t.kind === 'hero').map(freshHero);
   const tokens: Token[] = [];
   const displaced: Token[] = [];
   for (const hero of heroes) {
-    if (fits(hero, board) && canPlace(tokens, hero)) tokens.push(hero);
+    if (fits(hero, board) && canPlace(tokens, hero)
+        && (!terrain?.relief || !spansRelief(terrain.relief, hero, span(hero)))) tokens.push(hero);
     else displaced.push(hero);
   }
-  if (!placeArrivals(tokens, displaced, board) && !repack(heroes, board)) return false;
+  if (!placeArrivals(tokens, displaced, board, undefined, terrain)) {
+    if (terrain?.relief ? !placeArrivals([], heroes, board, undefined, terrain) : !repack(heroes, board)) return false;
+  }
   campaign.scenes.push({ ...info, tokens: heroes, blank: true, map, grid, turn: null, initiative: null, revision: 0 });
   campaign.selectedId = info.id;
   return true;
@@ -249,7 +258,7 @@ export function syncParty(campaign: Campaign, source: Scene) {
       tokens.push(token);
     }
     const added = Array.from(arrivals.values(), freshHero);
-    if (!placeArrivals(tokens, added, scene.grid, scene.fog)) return false;
+    if (!placeArrivals(tokens, added, scene.grid, scene.fog, scene.terrain)) return false;
     tokens.push(...added);
     rosters.set(scene, tokens);
   }

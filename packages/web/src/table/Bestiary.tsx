@@ -5,6 +5,7 @@ import { sizeNames, type MobTemplate, type MonsterDetails, type MonsterSummary }
 import { libraryClient, type LibrarySummary } from '@vtt/shared/table/library.ts';
 import { catalog } from './catalog.ts';
 import { libraryFetch, mode } from './connection.ts';
+import { SrdStatBlock } from './SrdStatBlock.tsx';
 import './bestiary.css';
 
 type Props = { disabled: boolean; close: () => void; choose: (mob: MobTemplate) => void };
@@ -14,19 +15,6 @@ const sizes = Object.values(sizeNames);
 const rating = (cr: string) => cr.startsWith('1/') ? 1 / Number(cr.slice(2)) : Number(cr);
 const explain = (err: unknown) => err instanceof Error && !(err instanceof TypeError)
   ? err.message : msg('Проверьте связь со столом и попробуйте ещё раз.');
-
-function StatLine({ line }: { line: string }) {
-  if (/^(Actions|Reactions|Legendary Actions|Bonus Actions)$/.test(line)) return <h3>{line}</h3>;
-  // The original two rows wrap at different positions in a narrow panel.
-  const headings = 'STR DEX CON INT WIS CHA';
-  if (line.startsWith(headings)) {
-    const scores = line.match(/\d+ \([+-]?\d+\)/g);
-    if (scores?.length === 6) return <dl className="bestiary-scores">
-      {headings.split(' ').map((key, i) => <div key={key}><dt>{key}</dt><dd>{scores[i]}</dd></div>)}
-    </dl>;
-  }
-  return line ? <p>{line}</p> : null;
-}
 
 function Card({ monster, disabled, choose }: Omit<Props, 'close'> & { monster: MonsterSummary }) {
   const [detail, setDetail] = useState<MonsterDetails>();
@@ -46,14 +34,14 @@ function Card({ monster, disabled, choose }: Omit<Props, 'close'> & { monster: M
       <span>{monster.size} · {monster.type}{msg(' · ПО ')}{monster.cr}</span>
       <div className="bestiary-stats">
         <span>{msg('КД ')}<strong>{monster.ac}</strong></span>
-        <span>HP <strong>{monster.hp}</strong></span>
+        <span>{msg('Хиты ')}<strong>{monster.hp}</strong></span>
         {detail && <span>{msg('Ходьба ')}<strong>{detail.mob.speed}{msg(' фт')}</strong></span>}
       </div>
       {error ? <>
         <p role="alert">{error}</p>
         <button onClick={() => setAttempt(n => n + 1)}>{msg('Повторить')}</button>
       </> : !detail ? <small role="status">{msg('Открываем карточку…')}</small> :
-        <div lang="en">{detail.text.split('\n').map((line, i) => <StatLine key={i} line={line} />)}</div>}
+        <SrdStatBlock text={detail.text} />}
     </article>
     <button className="primary" data-testid="bestiary-choose" disabled={disabled || !detail}
       onClick={() => detail && choose(detail.mob)}><MapPinPlus />{msg('На карту')}</button>
@@ -173,7 +161,7 @@ export function Bestiary({ disabled, close, choose }: Props) {
       </div>
       <div className="bestiary-search"><Search />
         <input type="search" data-testid="bestiary-search" aria-label={msg("Поиск существ")} maxLength={80} ref={search}
-          placeholder={personal ? msg('Название или заметка') : msg('Гоблин или Goblin')} value={query} disabled={busy}
+          placeholder={personal ? msg('Название или заметка') : msg('Например, гоблин')} value={query} disabled={busy}
           onChange={e => setQuery(e.target.value)} />
       </div>
       {!personal && <div className="bestiary-filters">
@@ -209,7 +197,7 @@ export function Bestiary({ disabled, close, choose }: Props) {
             const own = 'kind' in row;
             return <button key={row.id} className="bestiary-row" data-testid="bestiary-row" data-id={row.id}
               data-english={own ? undefined : row.english} disabled={own && (disabled || busy)}
-              title={own ? msg('Взять копию') : row.english + msg(' · Открыть карточку или перетащить на карту')}
+              title={own ? msg('Взять копию') : msg('Открыть карточку или перетащить на карту')}
               draggable={!own && !disabled} onDragStart={e => {
                 if (disabled || own) return e.preventDefault();
                 e.dataTransfer.setData('application/x-vtt-srd', row.id);
@@ -217,7 +205,7 @@ export function Bestiary({ disabled, close, choose }: Props) {
               }} onClick={e => void open(row, e.currentTarget)}>
               {own ? row.preview && <img src={row.preview} alt="" /> : <GripVertical />}
               <span><strong>{row.name}</strong>
-                <small>{own ? msg('КД ') + (row.ac ?? '—') + ' · HP ' + (row.hp ?? '—') + ' · ' + row.speed + msg(' фт')
+                <small>{own ? msg`КД ${row.ac ?? '—'} · Хиты ${row.hp ?? '—'} · ${row.speed} фт`
                   : row.type + ' · ' + row.size}</small>
               </span>
               {own ? <ChevronRight /> : <b>{msg('ПО ')}{row.cr}</b>}

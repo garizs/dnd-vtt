@@ -102,12 +102,12 @@ export function TokenMenu({ view, token, x, y, disabled, close, onAction }: Prop
     <div role="menu" aria-label={label}>
       <div className="token-menu-name" aria-hidden="true">
         <strong title={token.name}>{token.name}</strong>
-        {hp && <span>{hp.current}{!!hp.max && '/' + hp.max}{!!hp.temp && ' +' + hp.temp} HP</span>}
+        {hp && <span>{msg('Хиты')} {hp.current}{!!hp.max && '/' + hp.max}{!!hp.temp && ' +' + hp.temp}</span>}
       </div>
       {hp?.max ? <>
         {item('damage', Minus, msg('Урон…'), locked)}
         {item('heal', Plus, msg('Лечение…'), locked)}
-      </> : item('damage', Heart, msg('Задать HP…'), locked)}
+      </> : item('damage', Heart, msg('Задать хиты…'), locked)}
       {item('conditions', SlidersHorizontal, msg('Скорости и состояния…'), locked)}
       {item('size', Maximize2, msg('Размер · ') + sizeNames[sizeOf(token)] + '…')}
       {hero ? <>

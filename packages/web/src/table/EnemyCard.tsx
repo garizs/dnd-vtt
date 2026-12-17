@@ -15,7 +15,7 @@ function Life({ hp }: { hp: NonNullable<Enemy['hp']> }) {
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={hp.percent}
       aria-valuetext={msg('Около ') + hp.percent + msg(' процентов')}>
       <span style={{ width: hp.percent + '%' }} />
-    </span> : hp.mode === 'exact' ? hp.current + '/' + hp.max + ' HP' : statuses[hp.value]}
+    </span> : hp.mode === 'exact' ? msg`Хиты ${hp.current}/${hp.max}` : statuses[hp.value]}
   </span>;
 }
 

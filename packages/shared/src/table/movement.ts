@@ -7,6 +7,7 @@ import { canUseMode, effectiveSpeed, modeOf, movementRate, type MovementMode } f
 import { fearLimit } from './fear.ts';
 import { revealedCells } from './fog.ts';
 import { blockedStep } from './barriers.ts';
+import { compileRelief, spansRelief } from './relief.ts';
 import { maxWaypoints, type Ground, type Strictness } from './terrain.ts';
 import { distance, feetPerCell } from './distance.ts';
 import { distanceToTargetAt } from './spell-distance.ts';
@@ -135,6 +136,7 @@ type Board = Pick<Grid, 'cols' | 'rows'>;
 // when an internal diagonal touches the tip of a closed passage.
 export function spansWall(token: Token, at: Cell, grid: Board, ground?: Ground) {
   const side = span(token);
+  if (ground?.relief && spansRelief(ground.relief, at, side)) return true;
   if (side === 1 || !ground?.blocked) return false;
   const { blocked } = ground;
   const right = at.x + side - 1, bottom = at.y + side - 1;
@@ -185,8 +187,13 @@ export function planMove(
   const waypoints = options.waypoints?.map(({ x, y }) => ({ x, y })) ?? [];
   const mine = turn === actor.id;
   const checked = strictness !== 'off';
+  // A GM may disable movement accounting. The playable area and marked
+  // terrain transitions still define which cells the automatic path can use.
+  const relief = options.ground?.relief;
   const ground = checked ? options.ground : undefined;
   const blocked = sweptSteps(grid, side, ground?.blocked);
+  const walls = { blocked: ground?.blocked };
+  const transition = compileRelief(relief, grid, side);
   const difficult = ground?.difficult ? revealedCells(ground.difficult, grid) : undefined;
   // PHB 2014 pp. 182, 190–191. The selected speed is fixed for this leg.
   // Switching speeds starts another leg with the same spent amount and parity.
@@ -219,10 +226,11 @@ export function planMove(
   const clear = 1, rough = 2, barrier = 3;
   const cache = side > 1 && (revealed || difficult || blocked) ? new Uint8Array(cols * rows) : undefined;
   function terrain(x: number, y: number, key: number) {
+    if (transition?.blocked(key)) return barrier;
     if (side === 1) return revealed && !revealed.has(key) ? barrier : difficult?.has(key) ? rough : clear;
     if (!cache) return clear;
     if (cache[key]) return cache[key];
-    if (blocked && blocked[key] !== '0' && spansWall(actor, { x, y }, grid, ground)) return cache[key] = barrier;
+    if (blocked && blocked[key] !== '0' && spansWall(actor, { x, y }, grid, walls)) return cache[key] = barrier;
     let result = clear;
     for (let j = y; j < y + side; j++) for (let i = x; i < x + side; i++) {
       const k = j * cols + i;
@@ -285,6 +293,8 @@ export function planMove(
         const other = occupied.get(key);
         if (checked && turn && other?.forbidden) continue;
         if (blocked !== undefined && blockedStep(blocked, grid, current.at, { x, y })) continue;
+        const edge = transition?.step(current.at, { x, y });
+        if (edge === 'blocked') continue;
         // PHB 2014 p. 290. A restriction such as fear applies to every
         // step, including detours between mandatory waypoints.
         if (allowStep && !allowStep(current.at, { x, y })) continue;
@@ -294,7 +304,7 @@ export function planMove(
         const doubled = alternating && diagonal && parity(current.diagonals);
         // PHB 2014 pp. 190–192. Other creatures and rough ground both count
         // as difficult terrain only once. Crawling adds a separate foot per foot.
-        const slow = (checked && turn && other) || surface === rough;
+        const slow = (checked && turn && other) || surface === rough || edge === 'difficult';
         const cost = current.cost + feetPerCell * (doubled ? 2 : 1) * (rate + (slow ? 1 : 0));
         const prev = best.get(state(key, diagonals));
         if (prev && rank(cost, current.steps + 1, diagonals, prev) >= 0) continue;

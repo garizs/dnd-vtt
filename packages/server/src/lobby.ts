@@ -5,9 +5,10 @@ import { revealedCells } from '@vtt/shared/table/fog.ts';
 import { defaultGrid, maxHeroes, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { sameBuild } from '@vtt/shared/table/reconcile.ts';
 import { currentScene, type Campaign } from './locations.ts';
+import { checkTransfer, resultFor, suspendedCombat } from './session-results.ts';
 
 export type Join = Extract<Command, { type: 'join' }>;
-type Pending = { request: string; join: Join; hero?: string; recovery?: boolean };
+type Pending = { request: string; join: Join; hero?: string; recovery?: boolean; nextSession?: boolean };
 type Refusal = Extract<Response, { type: 'reject' }>['reason'];
 
 // The waiting room is deliberately ephemeral. No unapproved art, credentials,
@@ -36,10 +37,14 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
   function request(campaign: Campaign, socket: WebSocket, join: Join): Refusal | undefined {
     if (queue.size >= 2 * maxHeroes) return 'full';
     const profile = join.profile;
+    const conflict = profile && checkTransfer(campaign, profile);
+    if (conflict) return conflict;
     const entry = profile && Object.entries(campaign.sheets ?? {})
       .find(([, s]) => s.profile.characterId === profile.characterId);
-    if (entry && profile && !sameBuild(entry[1].profile, profile)) return 'differentBuild';
-    wait(campaign, socket, { request: randomUUID(), join, hero: entry?.[0], recovery: !!entry });
+    const nextSession = entry && !!resultFor(campaign, entry[0]);
+    if (entry && profile && (!nextSession || suspendedCombat(campaign, entry[0]))
+        && !sameBuild(entry[1].profile, profile)) return 'differentBuild';
+    wait(campaign, socket, { request: randomUUID(), join, hero: entry?.[0], recovery: !!entry, nextSession });
   }
 
   function choose(campaign: Campaign, socket: WebSocket, hero: string | null): Refusal | undefined {
@@ -65,6 +70,7 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
     const available = new Set(choices(campaign).map(t => t.id));
     for (const [socket, { hero, join, recovery }] of queue) {
       if (socket.readyState !== 1) queue.delete(socket);
+      else if (join.profile && checkTransfer(campaign, join.profile)) deny(socket, 'stale');
       else if (hero && !recovery && !available.has(hero)) deny(socket, 'stale');
       else if (recovery && hero && campaign.sheets?.[hero]?.profile.characterId !== join.profile?.characterId) deny(socket, 'stale');
       else if (!hero && join.profile && Object.values(campaign.sheets ?? {})
@@ -75,8 +81,9 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
   function view(campaign: Campaign): View['lobby'] {
     return {
       moderated: !!campaign.moderated, sheetHeroes: Object.keys(campaign.sheets ?? {}),
-      requests: Array.from(queue.values(), ({ request, hero, join, recovery }) => ({
+      requests: Array.from(queue.values(), ({ request, hero, join, recovery, nextSession }) => ({
         request, name: join.name, color: join.color, portrait: join.portrait, sheet: !!join.profile, hero, recovery,
+        nextSession: nextSession || undefined,
       })),
     };
   }

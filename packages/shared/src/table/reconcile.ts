@@ -31,7 +31,7 @@ const rows = (items: unknown[]) => items.map(canonical).sort();
 function build(profile: HeroProfile): string {
   // Reference-only additions must not invalidate existing v1 receipts. Size
   // initializes the figure once. The table owns it for the rest of the binding.
-  const { characterId, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities,
+  const { characterId, transferId, inventory, money, xp, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities,
     spells, travel, size, passivePerception, darkvision, ...stats } = profile;
   // Live immobilizing effects are owned by the table. A sheet with no special
   // speed omits travel entirely once the last such effect ends. Retain the

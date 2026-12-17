@@ -34,15 +34,15 @@ function draft(token: Token, firstDigit = '') {
 export function HealthButton({ token, disabled, open }: { token: Token; disabled: boolean; open: () => void }) {
   const health = token.health;
   const label = health
-    ? msg`Здоровье · ${token.name} · ${health.current}${health.max ? msg` из ${health.max}` : ''} HP${health.temp ? msg`, временные ${health.temp}` : ''}`
-    : msg`Задать HP · ${token.name}`;
+    ? msg`Хиты · ${token.name} · ${health.current}${health.max ? msg` из ${health.max}` : ''}${health.temp ? msg`, временные ${health.temp}` : ''}`
+    : msg`Задать хиты · ${token.name}`;
   return <button type="button" className={'health-button' + (health?.current === 0 ? ' health-empty' : '')}
     data-testid="health-button" data-token-id={token.id} disabled={disabled} onClick={open} aria-label={label} title={label}>
     <Heart aria-hidden="true" />
     {health ? <span className="health-button-values">
-      <span><strong>{health.current}</strong><span className="health-button-max">{health.max ? `/${health.max}` : ' HP'}</span></span>
+      <span>{!health.max && msg('Хиты ')}<strong>{health.current}</strong>{!!health.max && <span className="health-button-max">/{health.max}</span>}</span>
       {!!health.temp && <span className="health-button-temp"><Shield aria-hidden="true" />+{health.temp}</span>}
-    </span> : <span>{msg('Задать HP')}</span>}
+    </span> : <span>{msg('Задать хиты')}</span>}
     {!!health?.max && <span aria-hidden="true" className="health-mini-bar">
       <span style={{ width: (100 * health.current / health.max) + '%' }} />
     </span>}
@@ -50,7 +50,7 @@ export function HealthButton({ token, disabled, open }: { token: Token; disabled
 }
 
 function HealthValue({ health }: { health: Health }) {
-  return <span className="health-value"><strong>{health.current}</strong><span>{health.max ? ` / ${health.max}` : ' HP'}</span>
+  return <span className="health-value">{!health.max && <span>{msg('Хиты')}</span>}<strong>{health.current}</strong>{!!health.max && <span> / {health.max}</span>}
     {!!health.temp && <small><Shield aria-hidden="true" />+{health.temp}{msg(' врем.')}</small>}
   </span>;
 }
@@ -133,8 +133,8 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
     requestAnimationFrame(() => (token.health?.max ? amountInput.current : maxInput.current)?.focus());
   }
 
-  const action = manual ? editing.health ? msg('Сохранить здоровье') : msg('Задать HP')
-    : kind === 'damage' ? msg('Нанести урон') : kind === 'heal' ? msg('Восстановить HP') : msg('Задать временные HP');
+  const action = manual ? editing.health ? msg('Сохранить здоровье') : msg('Задать хиты')
+    : kind === 'damage' ? msg('Нанести урон') : kind === 'heal' ? msg('Восстановить хиты') : msg('Задать временные хиты');
   return <Modal title={msg("Здоровье")} close={close}>
     <form className="health-editor" data-testid="health-dialog" onSubmit={save}>
       <div className="health-person"><Heart aria-hidden="true" /><strong>{token.name}</strong>
@@ -148,7 +148,7 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
         <div className="health-track" aria-hidden="true"><span style={{ width: `${editing.health.max ? 100 * editing.health.current / editing.health.max : 0}%` }} /></div>
       </div>}
       {manual ? <>
-        {!editing.health?.max && <p>{editing.health ? msg('Укажите максимум HP, чтобы учитывать урон и лечение.') : msg('Укажите максимум HP. Текущие по умолчанию будут равны максимуму.')}</p>}
+        {!editing.health?.max && <p>{editing.health ? msg('Укажите максимум хитов, чтобы учитывать урон и лечение.') : msg('Укажите максимум хитов. Текущие по умолчанию будут равны максимуму.')}</p>}
         <div className="health-fields">
           <label>{msg('Максимум')}<input ref={maxInput} data-testid="health-max" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={4}
             required value={editing.max} disabled={locked} placeholder={msg("Например, 24")}
@@ -161,8 +161,8 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
             onChange={event => setEditing(previous => ({ ...previous, temp: event.target.value }))} /></label>
         </div>
         {editing.current && max !== undefined && current === undefined
-          ? <small role="alert">{msg('Текущие HP должны быть от 0 до ')}{max}.</small>
-          : <small>{msg('Максимум от 1 до ')}{healthLimit}{msg('. Текущие HP не могут превышать максимум.')}</small>}
+          ? <small role="alert">{msg('Текущие хиты должны быть от 0 до ')}{max}.</small>
+          : <small>{msg('Максимум от 1 до ')}{healthLimit}{msg('. Текущие хиты не могут превышать максимум.')}</small>}
       </> : <>
         <div className="health-operations" role="group" aria-label={msg("Изменение здоровья")}>
           {(Object.keys(operations) as Operation[]).map(operation => {
@@ -172,7 +172,7 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
               onClick={() => { setKind(operation); setCritical(false); amountInput.current?.focus(); }}><Icon />{operations[operation].label}</button>;
           })}
         </div>
-        <label className="health-amount">{kind === 'temp' ? msg('Новое количество временных HP') : kind === 'heal' ? msg('Сколько восстановить') : msg('Сколько урона')}
+        <label className="health-amount">{kind === 'temp' ? msg('Новое количество временных хитов') : kind === 'heal' ? msg('Сколько восстановить') : msg('Сколько урона')}
           <input ref={amountInput} data-testid="health-amount" type="text" inputMode="numeric" pattern="[0-9]+"
             maxLength={4} autoComplete="off" required value={amount} disabled={locked} placeholder="0" onKeyDown={key}
             onChange={event => { if (/^\d{0,4}$/.test(event.target.value)) setAmount(event.target.value); }} />
@@ -180,42 +180,42 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
         {atZero && kind === 'damage' && <label className="health-critical">
           <input type="checkbox" checked={critical} disabled={locked} data-testid="health-critical"
             onChange={event => setCritical(event.target.checked)} />
-          {msg('Критическое попадание при 0 HP')}
+          {msg('Критическое попадание при 0 хитов')}
         </label>}
         <small>{atZero && kind === 'damage'
-          ? value && value >= editing.health!.max ? msg('Урон достиг максимума HP. В листе будут отмечены три провала.')
+          ? value && value >= editing.health!.max ? msg('Урон достиг максимума хитов. В листе будут отмечены три провала.')
             : critical ? msg('Введите итоговый урон. Герой получит два провала спасброска от смерти.')
-            : msg('Герой получит один провал спасброска от смерти, даже если урон поглотят временные HP.')
-          : kind === 'temp' ? msg('Заменяют прежние без сложения. 0 снимает временные HP.')
-          : kind === 'heal' ? msg('Лечение до максимума. Временные HP сохранятся.') : msg('Сначала расходуются временные HP, затем текущие.')}</small>
+            : msg('Герой получит один провал спасброска от смерти, даже если урон поглотят временные хиты.')
+          : kind === 'temp' ? msg('Заменяют прежние без сложения. 0 снимает временные хиты.')
+          : kind === 'heal' ? msg('Лечение до максимума. Временные хиты сохранятся.') : msg('Сначала расходуются временные хиты, затем текущие.')}</small>
       </>}
       {preview && <div className={'health-preview health-preview-' + (manual ? 'set' : kind)} data-testid="health-preview" aria-live="polite">
         <span><ArrowRight aria-hidden="true" />{msg('После ')}{manual ? msg('сохранения') : kind === 'damage' ? msg('урона') : kind === 'heal' ? msg('лечения') : msg('изменения')}</span>
         <HealthValue health={preview} />
-        {editing.health && editing.health.temp > 0 && preview.temp === 0 && <small>{msg('Временных HP не останется')}</small>}
+        {editing.health && editing.health.temp > 0 && preview.temp === 0 && <small>{msg('Временных хитов не останется')}</small>}
       </div>}
       {canBroadcast && <label className="health-critical health-broadcast">
         <input type="checkbox" checked={broadcast} disabled={locked} data-testid="health-broadcast"
           onChange={event => setBroadcast(event.target.checked)} />
         <span>{msg('Показать этот урон на ТВ')}
-          <small>{msg('Зрители увидят, сколько обычных и временных HP списано.')}</small>
+          <small>{msg('Зрители увидят, сколько обычных и временных хитов списано.')}</small>
         </span>
       </label>}
       {error && <small role="alert" data-testid="health-error">{error}</small>}
       <button type="submit" className="primary wide health-save" data-testid="health-apply" disabled={locked || !change}>
         {manual ? <Heart /> : kind === 'damage' ? <Minus /> : kind === 'heal' ? <Plus /> : <Shield />}{action}
       </button>
-      {gm && !manual && <small className="health-shortcut">Enter — {kind === 'heal' ? msg('лечение') : kind === 'temp' ? msg('временные HP') : msg('урон')}{msg(' · Shift + Enter — лечение')}</small>}
+      {gm && !manual && <small className="health-shortcut">Enter — {kind === 'heal' ? msg('лечение') : kind === 'temp' ? msg('временные хиты') : msg('урон')}{msg(' · Shift + Enter — лечение')}</small>}
       {editing.health && <div className="health-management">
         {!!editing.health.max && <button type="button" className="plain" disabled={locked} data-testid="health-manual"
           onClick={() => { setManual(!manual); setConfirmClear(false); setCritical(false); }}>
           {manual ? <ArrowRight /> : <Pencil />}{manual ? msg('К урону и лечению') : msg('Исправить вручную')}
         </button>}
         {!bound && !confirmClear && <button type="button" className="plain health-disable" disabled={locked}
-          data-testid="health-clear" onClick={() => setConfirmClear(true)}>{msg('Отключить учёт HP')}</button>}
+          data-testid="health-clear" onClick={() => setConfirmClear(true)}>{msg('Отключить учёт хитов')}</button>}
       </div>}
       {!bound && confirmClear && <div className="health-clear-confirm">
-        <p>{msg('Убрать текущие, максимальные и временные HP? Их можно будет задать заново.')}</p>
+        <p>{msg('Убрать текущие, максимальные и временные хиты? Их можно будет задать заново.')}</p>
         <div><button type="button" className="danger" data-testid="health-clear-confirm" disabled={locked}
           onClick={() => submit({ kind: 'clear' })}><X />{msg('Отключить')}</button>
           <button type="button" className="plain" onClick={() => setConfirmClear(false)}>{msg('Отмена')}</button></div>

@@ -1,0 +1,94 @@
+/* Keep the tools and the private draft clearly separated from the live map. */
+.panel.relief-editor {
+  --pad: clamp(12px, 1.35vw, 20px);
+  padding: 0 var(--pad); gap: 12px; overscroll-behavior: contain;
+  background: linear-gradient(165deg, #172729 0%, #131e1f 70%);
+  font-variant-numeric: tabular-nums;
+}
+.relief-editor > * { flex-shrink: 0; }
+.relief-editor > header, .relief-footer {
+  position: sticky; z-index: 2; background: #162324;
+  margin-inline: calc(-1 * var(--pad)); padding: 10px var(--pad);
+}
+.relief-editor > header { top: 0; gap: 2px; border-bottom: 1px solid #3c4c49; }
+.panel.relief-editor h2 { display: flex; align-items: center; gap: 9px; font-size: 24px; }
+.relief-editor h2 svg { color: var(--gold); width: 25px; height: 25px; }
+.relief-footer {
+  margin-top: auto; bottom: 0; border-top: 1px solid #404945; box-shadow: 0 -5px 12px #1019194a;
+  display: grid; gap: 6px;
+}
+.relief-footer small { text-align: center; }
+.relief-footer button.primary { font-size: 16px; min-height: 44px; }
+.relief-footer .actions button, .relief-library button { flex: 1; }
+.relief-editor button { min-height: 36px; padding: 6px 8px; gap: 6px; font-size: 13px; }
+.relief-editor button.icon { min-width: 35px; padding: 6px; }
+.relief-editor button[aria-pressed=true] { background: #403624; color: #ffe4ae; border-color: #f1c06c; }
+.relief-editor p, .relief-editor label { font-size: 13px; line-height: 1.36; }
+.relief-editor small { font-size: 12px; line-height: 1.4; }
+.relief-editor [inert] { opacity: .65; }
+.relief-fields { display: grid; gap: 8px; align-content: start; }
+.relief-height, .relief-editor .relief-radius, .relief-tools-header, .relief-editor .relief-probe > label {
+  display: flex; align-items: center; gap: 7px;
+}
+.relief-height { gap: 2px; }
+.relief-height label { color: #efe9db; font-size: 14px; font-weight: 600; flex: 1; }
+.relief-height small { display: block; font-weight: 400; }
+.relief-height input { width: 86px; text-align: center; padding-inline: 2px; min-height: 36px; color: #ffda94; font-weight: 700; }
+.relief-height input[aria-invalid=true] { border-color: #f9856a; }
+.relief-height span { margin-left: 4px; color: var(--muted); }
+.relief-shapes, .relief-edges { display: grid; gap: 5px; }
+.relief-shapes { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.relief-shapes button { font-size: 11px; padding: 7px 1px; gap: 4px; flex-direction: column; }
+.relief-radius input { flex: 1; min-width: 0; width: 0; padding: 3px; min-height: 28px; cursor: pointer; }
+.relief-radius strong { min-width: 45px; text-align: right; }
+.relief-tools-header { justify-content: space-between; padding-top: 9px; border-top: 1px solid #354443; }
+.relief-tools-header strong { font-size: 14px; }
+.relief-editor .check { gap: 6px; cursor: pointer; min-height: 26px; }
+.relief-edges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.relief-edges button { justify-content: flex-start; text-align: left; font-size: 12px; padding-inline: 7px; }
+.relief-edges button:last-child:nth-child(odd) { grid-column: span 2; justify-content: center; }
+.relief-icon { width: 19px; height: 18px; color: #ecbf76; }
+.relief-icon.cliff { color: #ff9471; }
+.relief-icon.stairs { color: #94e7ff; }
+.relief-icon.pass, .relief-icon.gentle { color: #85f1c5; }
+.relief-icon.clear { color: var(--muted); }
+.relief-hint { color: #eddbb9; min-height: 2.72em; }
+.relief-editor .relief-check { min-height: 40px; margin-top: 1px; }
+.relief-check svg:last-child { margin-left: auto; }
+.relief-editor select {
+  min-width: 0; flex: 1; text-overflow: ellipsis; background: #233132; color: #fff; border-radius: 8px;
+  border: 1px solid #425251; padding: 5px; min-height: 35px; font: inherit; font-size: 13px;
+}
+.relief-probe, .relief-result { display: grid; gap: 6px; }
+.relief-editor[data-checking=true] .relief-check { order: -3; }
+.relief-editor[data-checking=true] .relief-hint { order: -2; min-height: 0; }
+.relief-editor[data-checking=true] .relief-probe {
+  order: -1; border-bottom: 1px solid #45534d; padding-bottom: 10px;
+}
+.relief-result { padding: 10px; border-left: 3px solid #92e2bd; background: #192f2b; }
+.relief-result strong { font-size: 14px; color: #a6f6d2; }
+.relief-result[data-cost=none] { border-color: #ffab87; background: #332820; }
+.relief-result[data-cost=none] strong { color: #ffab87; }
+.relief-editor details { border-top: 1px solid #354443; }
+.relief-editor summary { cursor: pointer; color: #eddbb9; padding-block: 8px; font-size: 13px; font-weight: 600; }
+.relief-editor details .actions, .relief-editor details small { display: flex; margin-block: 6px; }
+@media (max-height: 830px) {
+  .panel.relief-editor { gap: 7px; }
+  .relief-editor > header, .relief-footer { padding-block: 6px; }
+  .relief-editor .relief-fields { gap: 5px; }
+  .relief-editor .relief-edges button { min-height: 33px; padding-block: 4px; }
+  .relief-editor .relief-tools-header { padding-top: 4px; }
+}
+.board .relief-cursor {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6;
+  fill: #ffde7344; stroke: #ffeb94; stroke-width: .05; overflow: hidden;
+  filter: drop-shadow(0 1px 1px #051213b3);
+}
+.relief-cursor .trial-path { fill: none; stroke-width: .075; stroke-linecap: round; stroke-linejoin: round; }
+.relief-cursor [data-erase=true] { fill: #ff807555; stroke: #ffac8d; }
+.relief-tip {
+  display: grid; gap: 2px; padding: 6px 9px; max-width: min(230px, 60%);
+  font-size: 12px; color: #d2ddd9; border-radius: 8px; border: 1px solid #687266;
+  position: absolute; z-index: 6; pointer-events: none; background: #0e1818ec;
+}
+.relief-tip strong { color: #ffdc9d; font-size: 14px; }

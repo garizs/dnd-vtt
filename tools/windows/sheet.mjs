@@ -34,7 +34,7 @@ export async function publicSheet(work, builtAt) {
   config.define.__APP_BUILT_AT__ = JSON.stringify(builtAt);
   const outDir = join(work, 'public-sheet');
   config.resolve.alias['@sheet'] = normalizePath(src);
-  for (const dep of ['zustand', '@tabler/icons-react']) {
+  for (const dep of ['zustand', '@tabler/icons-react', 'zod']) {
     config.resolve.alias[dep] = normalizePath(dirname(fromSheet.resolve(dep + '/package.json')));
   }
   await build({

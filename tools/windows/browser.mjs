@@ -105,9 +105,11 @@ async function checkBestiary(gm) {
   assert.equal(await catalog('row').count(), 317);
   await catalog('search').fill('Гоблин');
   await catalog('row').first().getByText('Гоблин', { exact: true }).click();
-  const source = catalog('card').locator('[lang=en]');
-  await source.getByText('Goblin', { exact: true }).waitFor();
-  assert.match(await source.innerText(), /Armor Class 15\b[\s\S]*Hit Points 7\b/);
+  const source = catalog('card').getByTestId('srd-stat-block');
+  await source.getByText('Действия', { exact: true }).waitFor();
+  const card = await source.innerText();
+  assert.match(card, /Маленький гуманоид[\s\S]*Класс Доспеха 15\b[\s\S]*Хиты 7\b/);
+  assert.doesNotMatch(card, /[a-z]{3}/i);
   const board = gm.locator('.board');
   const box = await board.boundingBox();
   assert(box);
@@ -116,7 +118,7 @@ async function checkBestiary(gm) {
   const editor = gm.locator('form.editor');
   assert(await editor.getByLabel('Скрыть от игроков').isChecked());
   await editor.locator('summary').click();
-  assert.equal(await editor.getByLabel('Максимум HP').inputValue(), '7');
+  assert.equal(await editor.getByLabel('Максимум хитов').inputValue(), '7');
   assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
   await editor.getByText('Поставить на карту · K8').click();
   await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
@@ -215,7 +217,7 @@ try {
   await player.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
   await player.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await player.getByRole('button', { name: 'Открыть стол' }).tap();
-  await player.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+  await player.locator('.session-profile').getByText('Хиты 17/20 +2').waitFor();
   assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
   await player.getByTestId('sheet-join').tap();
   await player.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();

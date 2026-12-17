@@ -6,6 +6,8 @@ import { defaultGrid, maxAxis, type Grid } from '@vtt/shared/table/protocol.ts';
 import { maxUvttBytes, parseUvtt, type UvttMap } from '@vtt/shared/table/uvtt.ts';
 import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
 
+export class MapInputError extends Error {}
+
 export const maxMapBytes = maxUvttBytes;
 const maxSide = 16_384;
 export const tileSize = 1024;
@@ -17,7 +19,8 @@ const legacyFrame = {
 };
 const jpegPrefix = 'data:image/jpeg;base64,';
 const cacheBytes = 64 * 1024 * 1024;
-const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+const hash = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
+export const uvttId = (raster: string, geometry: string | Uint8Array) => hash('uvtt-v1:' + raster + ':' + hash(geometry));
 const url = (bytes: Uint8Array) => 'data:image/webp;base64,' + Buffer.from(bytes).toString('base64');
 const decode = (bytes: Uint8Array) => sharp(bytes, { limitInputPixels: maxSide ** 2 }).timeout({ seconds: 30 });
 type MapInfo = { width: number; height: number; uvtt?: Omit<UvttMap, 'image'> };
@@ -42,17 +45,17 @@ async function inspect(source: Buffer, uvtt: boolean) {
   const format = staticFormat(source);
   const meta = format && await decode(source).metadata().catch(() => undefined);
   if (!meta || meta.format !== format || (meta.pages ?? 1) !== 1) {
-    throw Error('Нужна статичная карта PNG, JPEG или WebP до 16 384 × 16 384 пикселей.');
+    throw new MapInputError('Нужна статичная карта PNG, JPEG или WebP до 16 384 × 16 384 пикселей.');
   }
   if (uvtt && (meta.orientation ?? 1) !== 1) {
-    throw Error('Экспортируйте Universal VTT без поворота EXIF, чтобы сохранить совмещение стен и карты.');
+    throw new MapInputError('Экспортируйте Universal VTT без поворота EXIF, чтобы сохранить совмещение стен и карты.');
   }
   const { width, height } = meta.autoOrient;
-  if (width > maxSide || height > maxSide) throw Error('Сторона карты превышает 16 384 пикселя.');
+  if (width > maxSide || height > maxSide) throw new MapInputError('Сторона карты превышает 16 384 пикселя.');
   // Force a real decode before committing the source. Never forward EXIF or embedded thumbnails.
   const preview = await decode(source).autoOrient()
     .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 85 }).toBuffer().catch(() => { throw Error('Не удалось прочитать изображение карты.'); });
+    .webp({ quality: 85 }).toBuffer().catch(() => { throw new MapInputError('Не удалось прочитать изображение карты.'); });
   return { width, height, preview };
 }
 
@@ -170,6 +173,7 @@ async function renderLegacy(source: string, tile: Tile, scale: number, frame: Fo
 /** Original images and GM metadata survive restarts. Rendered tiles are disposable. */
 export class MapTiles {
   #db: DatabaseSync;
+  #libraryKeys = new Map<string, string>();
   #cache = new Map<string, Buffer>();
   #bytes = 0;
   #pending = new Map<string, Promise<Buffer | undefined>>();
@@ -204,6 +208,17 @@ export class MapTiles {
     return !!this.#db.prepare('SELECT 1 FROM map_sources WHERE id=? AND uvtt IS NOT NULL').get(id);
   }
 
+  // Raw .dd2vtt uploads and a restored ZIP use different asset IDs. The
+  // archive's canonical key identifies the same raster + geometry in both.
+  libraryKey(id: string) {
+    const cached = this.#libraryKeys.get(id);
+    if (cached) return cached;
+    const row = this.#db.prepare('SELECT source, uvtt FROM map_sources WHERE id=? AND uvtt IS NOT NULL').get(id);
+    const key = row ? uvttId(hash(row.source as Uint8Array), String(row.uvtt)) : id;
+    this.#libraryKeys.set(id, key);
+    return key;
+  }
+
   async preview(id: string) {
     const row = this.#db.prepare('SELECT preview FROM map_sources WHERE id=?').get(id);
     if (!row) throw Error('Карта не найдена.');
@@ -211,8 +226,8 @@ export class MapTiles {
   }
 
   async import(data: Buffer, uvtt: boolean) {
-    if (data.length > maxMapBytes) throw Error('Размер файла карты превышает 160 МБ.');
-    if (this.#importBytes + data.length > maxMapBytes) throw Error('Дождитесь загрузки предыдущей карты.');
+    if (data.length > maxMapBytes) throw new MapInputError('Размер файла карты превышает 160 МиБ.');
+    if (this.#importBytes + data.length > maxMapBytes) throw new MapInputError('Дождитесь загрузки предыдущей карты.');
     // Hash the whole upload. Two UVTT exports can share an image but have different walls.
     const id = hash(data);
     const saved = this.info(id);

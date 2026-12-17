@@ -16,6 +16,9 @@ import { MarksLayer, type MarkPlacement } from './Marks.tsx';
 import { SignalLayer, type BoardSignals } from './Signals.tsx';
 import { MoveTrail } from './MoveTrail.tsx';
 import { TerrainLayer, type TerrainPlacement } from './Terrain.tsx';
+import type { ReliefPlacement } from './Relief.tsx';
+import { ReliefInk } from './ReliefInk.tsx';
+import { obstacle } from './relief-draft.ts';
 import { TileLayer } from './TileLayer.tsx';
 import './token-health.css';
 
@@ -71,7 +74,7 @@ type Props = {
   placement?: AreaPlacement;
   fogPlacement?: FogPlacement;
   markPlacement?: MarkPlacement;
-  terrainPlacement?: TerrainPlacement;
+  terrainPlacement?: TerrainPlacement | ReliefPlacement;
   signals?: BoardSignals;
 };
 type Press = Cell & {
@@ -122,7 +125,9 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
 export function Board({ view: source, spellTokens, images, selected, at, select, tokenMenu, target, getTargetState, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   // Tile authorization and reconnects are bound to the exact socket view.
   // Only the targeting overlay gets a filtered roster and its own template.
-  const view = spellTokens ? { ...source, tokens: spellTokens, area: undefined } : source;
+  const editor = terrainPlacement?.tool === 'relief' ? terrainPlacement : undefined;
+  const picture = editor?.preview ?? source;
+  const view = spellTokens ? { ...picture, tokens: spellTokens, area: undefined } : picture;
   const grid = view.grid ?? defaultGrid;
   const { cols, rows } = grid;
   const aiming = !!(placement || fogPlacement || markPlacement || terrainPlacement);
@@ -174,6 +179,8 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
   }, [zoom, focus?.x, focus?.y, self?.defeated, cols, rows, inCombat, myTurn]);
   const pathBox = `0 0 ${cols * 100} ${rows * 100}`;
   const actor = plan && view.tokens.find(t => t.id === selected);
+  const relief = view.ground?.relief ?? view.terrain?.relief;
+  const highlight = relief && at && actor && obstacle(relief, actor, at, span(actor), grid, view.self ? view.fog : undefined);
   const largeRoute = actor && span(actor) > 1;
   const route = plan?.path?.cells.map(p => center(actor, p));
   const points = route?.map(p => p.x*100+','+p.y*100).join(' ');
@@ -310,10 +317,12 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
       else if (inspect && from.id && view.tokens.some(t => t.kind === 'mob' && t.id === from.id)) setDetails(from.id);
       else target?.(dest);
     }}>
-    {source.art && source.grid ? <TileLayer view={source} />
+    {picture.art && picture.grid ? <TileLayer view={picture} />
       : view.map ? <img src={images.get(view.map)} alt="" /> : view.blank ? null : <Landscape />}
     <GridLines {...grid} />
-    <TerrainLayer view={view} placement={terrainPlacement} />
+    <TerrainLayer view={view} placement={terrainPlacement?.tool === 'relief' ? undefined : terrainPlacement} />
+    {editor ? editor.layer : relief && (at || relief.show && !view.self && view.terrainRevision == null) &&
+      <ReliefInk value={relief} grid={grid} highlight={highlight?.key} avoid={at} side={actor && span(actor)} />}
     {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
       {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}

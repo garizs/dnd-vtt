@@ -10,6 +10,7 @@
 @import '../src/table/tile-layer.css';
 @import '../src/table/signals.css';
 @import '../src/table/terrain.css';
+@import '../src/table/relief-ink.css';
 @import '../src/table/waypoints.css';
 
 /* Keep the existing board palette and inherit the sheet's light/dark controls. */

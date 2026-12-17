@@ -8,11 +8,12 @@ import { healthLimit } from '@vtt/shared/table/health.ts';
 import { editInitiative } from '@vtt/shared/table/initiative.ts';
 import { initiativeResult } from '@vtt/shared/table/collection.ts';
 import { maxWalls, onGrid, strictness, wall } from '@vtt/shared/table/terrain.ts';
+import { reliefFits, reliefSchema, spansExcluded } from '@vtt/shared/table/relief.ts';
 import { creature } from '@vtt/shared/table/bestiary.ts';
-import { figure, fits } from '@vtt/shared/table/footprint.ts';
+import { figure, fits, span } from '@vtt/shared/table/footprint.ts';
 import { dossier, reveal } from '@vtt/shared/table/reveal.ts';
 import { markChange } from '@vtt/shared/table/marks.ts';
-import { heroProfile, profileId } from '@vtt/shared/table/profile.ts';
+import { heroProfile, profileId, sessionResult, transferId } from '@vtt/shared/table/profile.ts';
 import { area, camera, cell, colors, defaultGrid, grid, inBounds, maxAxis, maxHeroes, type Token } from '@vtt/shared/table/protocol.ts';
 import { buildTag } from '@vtt/shared/table/reconcile.ts';
 import { configureSlots, slotLevels, slotLimit } from '@vtt/shared/table/slots.ts';
@@ -81,7 +82,9 @@ const scene = z.strictObject({
   id, name: name(48), blank: z.boolean(), music, revision,
   asset: hash.optional(), map: hash.nullable(), grid: grid.strict().optional(), mapRevision: revision.optional(),
   camera: camera.optional(), cameraRevision: revision.optional(),
-  terrain: z.strictObject({ walls: list(wall, maxWalls), difficult: z.string().max(Math.ceil(cells / 4)).optional() }).optional(),
+  terrain: z.strictObject({
+    walls: list(wall, maxWalls), difficult: z.string().max(Math.ceil(cells / 4)).optional(), relief: reliefSchema.optional(),
+  }).optional(),
   terrainRevision: revision.optional(),
   fog: z.string().max(Math.ceil(cells / 4)).optional(), fogRevision: revision.optional(),
   marks: list(markChange.shape.mark.unwrap(), cells).optional(), markRevision: revision.optional(),
@@ -116,11 +119,13 @@ const snapshot = z.strictObject({
   edition: z.literal('2014'), name: name(80).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u).optional(),
   rules: z.string().max(2000).optional(),
   open: z.boolean(), moderated: flag, curtain: flag, opportunities: flag, owners: z.strictObject({}).optional(),
+  sessionResults: list(sessionResult, maxHeroes).optional(),
+  retiredTransfers: z.array(transferId).optional(),
   strictness: strictness.optional(), alternating: flag,
   activeId: id, selectedId: id, soundtrack: music,
   presentation: z.strictObject({ image: hash, caption: z.string().max(80) }).optional(),
   sheets: record(id, z.strictObject({
-    profile: heroProfile, revision, build: z.string().regex(/^[0-9a-f]{8}$/).optional(),
+    profile: heroProfile, revision, build: z.string().regex(/^[0-9a-f]{8}$/).optional(), closed: z.literal(true).optional(),
   }), maxHeroes).optional(),
   rolls: list(roll, 12 + 6 * (maxHeroes + 1)).optional(),
   // Parse one scene at a time. The archive limits bytes, not the number of locations.
@@ -185,6 +190,7 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
   if (s.terrain) {
     check(s.terrain.walls.every(w => onGrid(w.from, board) && onGrid(w.to, board)), 'Преграда вне карты.');
     check(s.terrain.difficult === undefined || validateFog(s.terrain.difficult, board), 'Проверьте трудную местность.');
+    check(!s.terrain.relief || reliefFits(s.terrain.relief, board), 'Разметка рельефа выходит за пределы карты.');
   }
   check(!s.area || (s.area.origin.x <= board.cols && s.area.origin.y <= board.rows), 'Начало области вне карты.');
   check(marks.every(m => inBounds(m, board)) && unique(marks.map(m => m.x + ',' + m.y)), 'Проверьте клетки меток.');
@@ -197,6 +203,7 @@ function checkScene(s: Scene, campaign: Campaign, heroes: Map<string, Token>, mo
   for (const t of s.tokens) {
     check(!t.fearSource || (t.fearSource !== t.id && sourceIds.has(t.fearSource)), 'Неверный источник испуга.');
     check(fits(t, board), 'Участник вне карты.');
+    check(!spansExcluded(s.terrain?.relief, t, span(t)), 'Участник за границей игрового поля.');
     if (t.kind === 'mob') {
       check(!mobs.has(t.id) && !heroes.has(t.id), 'Идентификатор моба уже занят.');
       mobs.add(t.id);
@@ -264,9 +271,18 @@ export function parseCampaign(value: unknown): Campaign {
   for (const s of scenes) checkScene(s, campaign, heroes, mobs);
   const bindings = Object.entries(campaign.sheets ?? {});
   check(unique(bindings.map(([, b]) => b.profile.characterId)), 'Лист привязан к нескольким героям.');
+  const receipts = campaign.sessionResults ?? [];
+  const retired = campaign.retiredTransfers ?? [];
+  check(unique(receipts.map(r => r.characterId)) && unique([...retired, ...receipts.map(r => r.transferId)]),
+    'Повторяется итог сессии.');
+  const transfers = bindings.flatMap(([, b]) => b.profile.transferId ? [b.profile.transferId] : []);
+  check(unique([...retired, ...transfers]), 'Файл героя уже использован.');
   for (const [id, binding] of bindings) {
+    check(!binding.closed || (!!binding.profile.inventory && !binding.profile.transferId), 'Некорректное завершение сессии.');
+    check(!receipts.some(r => r.transferId === binding.profile.transferId && r.characterId !== binding.profile.characterId),
+      'Итог сессии принадлежит другому герою.');
     const hero = heroes.get(id);
-    check(hero?.health?.max && hero.slots, 'Лист должен ссылаться на героя с HP и ячейками.');
+    check(hero?.health?.max && hero.slots, 'Лист должен ссылаться на героя с заданными хитами и ячейками.');
     // The token owns live HP and expenditure. Only ordinary slot capacities
     // stay tied to the profile until the next build update.
     const levels = hero.slots.levels;

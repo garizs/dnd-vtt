@@ -1,0 +1,17 @@
+.board .relief-ink {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; overflow: hidden;
+}
+.board .relief-ink.editing { z-index: 5; }
+.relief-seams {
+  fill: none; stroke: #ffad5f; stroke-linecap: round; stroke-linejoin: round;
+  stroke-width: .065;
+}
+.relief-seams [data-edge=cliff] { stroke: #ff8b63; }
+.relief-seams [data-edge=ask] { stroke: #f7b3ff; }
+.relief-seams [data-edge=steep] { stroke: #ffdf6e; }
+.relief-seams :is([data-edge=forward], [data-edge=back], [data-edge=pass], [data-edge=gentle]) { stroke: #85f1c5; }
+.relief-seams [data-edge=stairs] { stroke: #94e7ff; }
+.relief-seams .backing { stroke: #18211c; stroke-width: .135; }
+.relief-seams .hit { stroke: #fff9c2; stroke-width: .28; }
+.route-preview .relief-note { display: block; max-width: 35ch; color: inherit; line-height: 1.3; }

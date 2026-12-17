@@ -3,19 +3,22 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { defaultGrid, inBounds, type Grid } from '@vtt/shared/table/protocol.ts';
 import { fitGrid } from '@vtt/shared/table/calibration.ts';
 import { fillFog, revealedCells, visibleToken } from '@vtt/shared/table/fog.ts';
-import { fits } from '@vtt/shared/table/footprint.ts';
+import { fits, span } from '@vtt/shared/table/footprint.ts';
+import { reliefFits, reliefSchema, spansRelief } from '@vtt/shared/table/relief.ts';
 import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
-import { MapTiles, maxMapBytes, tileSize } from './map-tiles.ts';
+import { UvttInputError } from '@vtt/shared/table/uvtt.ts';
+import { MapInputError, MapTiles, maxMapBytes, tileSize } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
 import { isSheetOrigin } from './player-origin.ts';
+import type { ReliefLibrary } from './relief-library.ts';
 
 type Info = NonNullable<ReturnType<MapTiles['info']>>;
 
 function source(id: string, info: Info, preview: string) {
   const { width, height, uvtt } = info;
   const initial = uvtt && fitGrid(info, { ...defaultGrid, ...uvtt.grid });
-  if (uvtt && !initial) throw Error('Сетка Universal VTT выходит за пределы допустимого размера.');
+  if (uvtt && !initial) throw new MapInputError('Сетка Universal VTT выходит за пределы допустимого размера.');
   return { id, width, height, preview, initial, uvtt: !!uvtt, warnings: uvtt?.warnings };
 }
 
@@ -46,7 +49,9 @@ export function locationForGM(scene: Scene) {
   return { id, name, music, preload: { id: job, art: artFor(scene, true)!.id, tiles } };
 }
 
-export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?: string, maps?: MapTiles) {
+export function replaceMap(
+  scene: Scene, map: string | null, grid?: Grid, asset?: string, maps?: MapTiles, library?: ReliefLibrary,
+) {
   if (scene.pendingMove) return 'pending';
   const board = grid ?? defaultGrid;
   const templates = [scene.area, ...(scene.casts ?? []).map(c => c.area)];
@@ -59,6 +64,11 @@ export function replaceMap(scene: Scene, map: string | null, grid?: Grid, asset?
   const newSource = scene.map !== map || scene.asset !== asset;
   if (newSource) {
     scene.terrain = asset && maps ? sourceTerrain({ ...scene, asset, grid }, maps) : undefined;
+    const preset = asset && grid && maps && library?.load(maps.libraryKey(asset), grid);
+    if (preset) {
+      if (scene.tokens.some(t => spansRelief(preset.relief, t, span(t)))) return 'fit';
+      scene.terrain = { ...(scene.terrain ?? { walls: [] }), relief: preset.relief };
+    }
   } else if (scene.terrain) {
     const terrain = resizeTerrain(scene.terrain, previous, board);
     if (!terrain) return 'fit';
@@ -98,9 +108,28 @@ export function validGrid(maps: MapTiles, asset: string, grid: Grid) {
 
 export function registerMaps(
   app: FastifyInstance, currentMaps: () => MapTiles, state: () => Campaign, gmKey: string, screenKey: () => string,
-  legacy: (hash: string) => string,
+  legacy: (hash: string) => string, library: ReliefLibrary,
 ) {
   const master = (req: FastifyRequest) => req.headers.authorization === 'Bearer ' + gmKey;
+  app.route<{ Params: { id: string } }>({
+    method: ['GET', 'PUT'], url: '/api/table/library/relief/:id', bodyLimit: 4 * 1024 * 1024,
+    onRequest: async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      if (!master(req) || isSheetOrigin(req)) return reply.code(403).send();
+    },
+    handler: async (req, reply) => {
+      const scene = currentScene(state(), true);
+      if (!scene.asset || !scene.grid || artFor(scene, true)?.id !== req.params.id) return reply.code(409).send();
+      if (req.method === 'GET') {
+        const saved = library.load(currentMaps().libraryKey(scene.asset), scene.grid);
+        return saved ? saved.relief : reply.code(404).send();
+      }
+      const value = reliefSchema.safeParse(req.body);
+      if (!value.success || !reliefFits(value.data, scene.grid)) return reply.code(400).send();
+      library.save(currentMaps().libraryKey(scene.asset), scene.grid, value.data);
+      return reply.code(204).send();
+    },
+  });
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: maxMapBytes },
     (_req, data, done) => done(null, data));
   for (const uvtt of [false, true]) {
@@ -116,9 +145,13 @@ export function registerMaps(
         const maps = currentMaps();
         const result = await maps.import(req.body, uvtt);
         if (maps !== currentMaps()) return reply.code(409).send();
-        return source(result.id, result, result.preview);
+        const uploaded = source(result.id, result, result.preview);
+        const preset = library.load(maps.libraryKey(result.id));
+        if (preset && validGrid(maps, result.id, preset.board)) uploaded.initial = preset.board;
+        return uploaded;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Не удалось прочитать карту.';
+        const message = error instanceof MapInputError || error instanceof UvttInputError
+          ? error.message : 'Не удалось загрузить карту. Проверьте файл и место на диске.';
         return reply.code(400).send({ message });
       }
     });

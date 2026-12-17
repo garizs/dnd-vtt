@@ -68,7 +68,8 @@ export async function createApp({ root, db, port, address, secureOrigin, onReady
       if (!adapters.length) return 'http://localhost:' + boundPort;
       return adapters.map(a => ({ origin: 'http://' + a.ip + ':' + boundPort, label: a.iface }));
     }, redeem);
-    await app.listen({ host: adapters.length && !secureOrigin ? '0.0.0.0' : '127.0.0.1', port });
+    const lan = adapters.some(a => a.ip !== '127.0.0.1');
+    await app.listen({ host: lan && !secureOrigin ? '0.0.0.0' : '127.0.0.1', port });
     const bound = app.server.address();
     if (!bound || typeof bound === 'string') throw Error('Не удалось определить порт стола.');
     boundPort = bound.port;

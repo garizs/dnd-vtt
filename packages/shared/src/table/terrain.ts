@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cutWall, type UvttWall } from './uvtt.ts';
+import { reliefSchema, type Relief } from './relief.ts';
 import type { Cell, Grid } from './protocol.ts';
 
 const material = z.enum(['wall', 'door', 'window']);
@@ -19,8 +20,8 @@ export const wall = z.strictObject({
 }).refine(w => (w.from.x !== w.to.x || w.from.y !== w.to.y)
   && (w.kind === 'wall' ? w.closed == null : w.closed != null));
 export type Wall = z.infer<typeof wall>;
-export type Terrain = { walls: Wall[]; difficult?: string };
-export type Ground = { blocked?: string; difficult?: string };
+export type Terrain = { walls: Wall[]; difficult?: string; relief?: Relief };
+export type Ground = { blocked?: string; difficult?: string; relief?: Relief };
 export type WallInk = { wall: string; door: string; open: string; window: string; posts: string; count: number };
 // Public clients need only the painted strokes. Do not transmit the editable
 // geometry, sub-pixel precision, original ordering, or any UVTT metadata.
@@ -40,6 +41,7 @@ export function wallPaths(walls: Wall[]): WallInk {
   return lines;
 }
 export const terrainChange = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('relief'), relief: reliefSchema }),
   z.strictObject({ kind: z.literal('draw'), points: z.array(point).min(2).max(256), ...line }),
   z.strictObject({ kind: z.literal('edit'), index, ...line }),
   z.strictObject({ kind: z.literal('remove'), index }),

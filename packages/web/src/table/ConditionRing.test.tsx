@@ -27,7 +27,7 @@ describe('board conditions and health', () => {
     const own: Token = { ...basic, kind: 'hero', actions: privateMob.actions, health: hp,
       movement: { speed: 30, spent: 0, conditions: { restrained: true } } };
     const player = render({ ...view(own), self: own.id });
-    expect(player).toContain('Лёжа · Опутан · 15/20 HP');
+    expect(player).toContain('Лёжа · Опутан · Хиты 15/20');
     expect(player).toContain('data-condition="both"');
     expect(player).toContain('width:75%');
     expect(player).not.toMatch(/113|token-locked/);
@@ -36,8 +36,8 @@ describe('board conditions and health', () => {
     }
     const gm = render({ ...view({ ...privateMob, health: hp }), preview: view(basic) });
     expect(gm).toContain('token-locked');
-    expect(gm).toContain('Состояния скрыты · HP скрыты');
-    expect(gm).toContain('Лёжа · Окутан инеем · 15/20 HP');
+    expect(gm).toContain('Состояния скрыты · Хиты скрыты');
+    expect(gm).toContain('Лёжа · Окутан инеем · Хиты 15/20');
     expect(gm).not.toMatch(/113|Секрет|Тайна/);
   });
 
@@ -83,11 +83,11 @@ describe('board conditions and health', () => {
       expect(html).not.toMatch(/31\/40|77\.5|token-locked/);
     }
     const gm = render({ ...view(raw), preview: coarse });
-    expect(gm).toContain('Только полоса HP');
+    expect(gm).toContain('Только полоса хитов');
     expect(gm).not.toContain('Состояния скрыты');
     expect(gm).toContain('width:77.5%');
     const exact = render(view({ ...basic, enemy: enemyFor({ ...raw, reveal: { health: 'exact' } }) }));
-    expect(exact).toContain('31/40 HP');
+    expect(exact).toContain('Хиты 31/40');
     expect(exact).toContain('width:77.5%');
     expect(exact).not.toMatch(/113|Окутан/);
   });

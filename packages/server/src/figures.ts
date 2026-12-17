@@ -1,5 +1,6 @@
 import { canPlace, figureOf, fits, footprint, sizeOf, span, tinyCapacity, type Figure } from '@vtt/shared/table/footprint.ts';
 import { spansWall } from '@vtt/shared/table/movement.ts';
+import { spansRelief } from '@vtt/shared/table/relief.ts';
 import { defaultGrid, type Cell, type Token } from '@vtt/shared/table/protocol.ts';
 import type { Scene } from './locations.ts';
 import { terrainFor } from './terrain.ts';
@@ -11,6 +12,7 @@ export function setFigure(scene: Scene, token: Token, figure: Figure, strict: bo
   const before = span(token);
   token.figure = figure;
   if (!fits(token, grid)) return 'fit';
+  if (before !== span(token) && scene.terrain?.relief && spansRelief(scene.terrain.relief, token, span(token))) return 'blocked';
   if (!canPlace(scene.tokens, token)) return 'occupied';
   if (strict && before !== span(token) && spansWall(token, token, grid, terrainFor(scene, true).ground)) return 'blocked';
   if (token.stats?.creature) token.stats.creature = { ...token.stats.creature, size: figure.size };
@@ -44,6 +46,7 @@ export function deployment(scene: Scene, token: Token, count: number, strict: bo
   for (const other of scene.tokens) reserve(other, other);
   const cost = sizeOf(token) === 'tiny' ? 1 : tinyCapacity;
   function reason(at: Cell, automatic: boolean) {
+    if (scene.terrain?.relief && spansRelief(scene.terrain.relief, at, span(token))) return 'blocked';
     for (const p of footprint(token, at)) {
       const i = index(p);
       if (occupied[i]! + cost > tinyCapacity || (automatic && opposite.has(i))) return 'occupied';

@@ -50,9 +50,9 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
     ? view.undo?.healthTarget === undo.id ? { type: 'undo' as const, id: view.undo.id } : undefined
     : { type: 'health' as const, id: undo.id, revision: undo.revision, change: undo.change });
   const undoButton = updated && revert && <button type="button" className="plain hp-undo" disabled={disabled}
-    data-testid="health-undo" title={msg('Отменить последнее изменение HP · ') + updated.name}
+    data-testid="health-undo" title={msg('Отменить последнее изменение хитов · ') + updated.name}
     onClick={() => send(revert, () => setUndo(undefined))}>
-    <Undo2 />{msg('Отменить изменение HP')}{gm && <span> · {updated.name}</span>}
+    <Undo2 />{msg('Отменить изменение хитов')}{gm && <span> · {updated.name}</span>}
   </button>;
   return { open, dialog, undoButton };
 }

@@ -43,6 +43,20 @@ it('keeps a disputed first approval on reload and re-entry until acceptance, the
   expect(needsResourceChoice(accepted, hero(local.id, 15), lastReceipt(local.id, 'other', 'build'))).toBe(true);
 });
 
+it('tracks a confirmed change to the build only on the same handoff and guards newer local edits', () => {
+  const accepted = { ...hero('evening', 17, 3), transferId: 'evening-one' };
+  rememberReceipt(accepted, 'seat', 'before', 'before', false);
+  const previous = { previous: 'before', transferId: accepted.transferId };
+  const receipt = lastReceipt(accepted.id, 'seat', 'after', previous);
+  expect(receipt).toBeDefined();
+  const changed = hero(accepted.id, 12);
+  expect(needsResourceChoice(accepted, changed, receipt)).toBe(false);
+  expect(needsResourceChoice({ ...accepted, updatedAt: 4 }, changed, receipt)).toBe(true);
+  expect(lastReceipt(accepted.id, 'seat', 'after', { ...previous, previous: 'unknown' })).toBeUndefined();
+  expect(lastReceipt(accepted.id, 'seat', 'before', { ...previous, transferId: 'evening-two' })).toBeUndefined();
+  expect(lastReceipt(accepted.id, 'seat', 'before')).toBeUndefined();
+});
+
 it('retries the accepted receipt only after the same hero version was saved', async () => {
   const storage = new Map<string, string>();
   const setItem = vi.fn((key: string, value: string) => storage.set(key, value));

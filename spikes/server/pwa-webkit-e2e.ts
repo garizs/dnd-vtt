@@ -140,7 +140,7 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
     await fight();
     await checkMap();
     await verifySave();
-    console.log('Отдельная сборка листа · вход из шапки, переход в «Бой», карта, HP того же героя и переподключение проверены.');
+    console.log('Отдельная сборка листа · вход из шапки, переход в «Бой», карта, хиты того же героя и переподключение проверены.');
   } finally { await context.close(); }
 }
 

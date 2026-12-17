@@ -46,11 +46,13 @@ export type UvttWall = Span & ({ kind: 'wall' } | { kind: 'door' | 'window'; clo
 export type UvttLight = Point & Omit<z.infer<typeof light>, 'position'>;
 export type UvttMap = ReturnType<typeof parseUvtt>;
 
+export class UvttInputError extends Error {}
+
 function read<T>(schema: z.ZodType<T>, value: unknown, field: string): T {
   const result = schema.safeParse(value);
   if (!result.success) {
     const path = [field, ...result.error.issues[0]!.path].join('.');
-    throw Error(`Проверьте поле ${path} в файле Universal VTT.`);
+    throw new UvttInputError(`Проверьте поле ${path} в файле Universal VTT.`);
   }
   return result.data;
 }
@@ -59,9 +61,9 @@ function read<T>(schema: z.ZodType<T>, value: unknown, field: string): T {
 // The caller still needs to decode the pixels before committing the import.
 function raster(image: string) {
   const invalid = 'Нужна встроенная картинка PNG, JPEG или WebP в base64.';
-  if (image.length < 40 || image.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw Error(invalid);
+  if (image.length < 40 || image.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new UvttInputError(invalid);
   const tail = atob(image.slice(-16));
-  if (btoa(tail) !== image.slice(-16)) throw Error(invalid);
+  if (btoa(tail) !== image.slice(-16)) throw new UvttInputError(invalid);
   const length = (image.length - 16) / 4 * 3 + tail.length;
   // JPEGs can contain variable-length metadata before the frame header.
   const head = atob(image.slice(0, image.startsWith('/9j/') ? 256 * 1024 : 64));
@@ -98,7 +100,7 @@ function raster(image: string) {
       return { mime, width, height };
     }
   }
-  throw Error(invalid);
+  throw new UvttInputError(invalid);
 }
 
 // Some exporters leave an unbroken wall behind a door. Subtract only
@@ -129,29 +131,29 @@ export function cutWall({ from, to }: Span, portals: Span[], tolerance: number, 
  * Multiply a returned coordinate by cellPx once to get its image pixel.
  * Throws a displayable error without echoing the user's JSON. */
 export function parseUvtt(text: string) {
-  if (text.length > maxUvttBytes) throw Error('Файл Universal VTT превышает 160 МБ.');
+  if (text.length > maxUvttBytes) throw new UvttInputError('Файл Universal VTT превышает 160 МиБ.');
   // A large file should be mostly base64. These characters never occur in
   // base64 and give an upper bound on JSON containers and list elements
   // before JSON.parse can allocate millions of objects, even in unused fields.
   const separators = /[[{,]/g;
   for (let count = 0; separators.test(text); count++) {
-    if (count >= 500_000) throw Error('Слишком много элементов в файле Universal VTT.');
+    if (count >= 500_000) throw new UvttInputError('Слишком много элементов в файле Universal VTT.');
   }
   let data: unknown;
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    throw Error('Не удалось прочитать JSON файла Universal VTT.');
+    throw new UvttInputError('Не удалось прочитать JSON файла Universal VTT.');
   }
   const map = read(source, data, 'UVTT');
   const { pixels_per_grid: cellPx, map_size: { x: cols, y: rows } } = map.resolution;
   const origin = map.resolution.map_origin ?? { x: 0, y: 0 };
   const { mime, width, height } = raster(map.image);
   if (width > 65_536 || height > 65_536 || width * height > 2 ** 29) {
-    throw Error('Слишком большое разрешение карты. Уменьшите число пикселей на клетку при экспорте.');
+    throw new UvttInputError('Слишком большое разрешение карты. Уменьшите число пикселей на клетку при экспорте.');
   }
   if (!width || !height || width !== Math.round(cols * cellPx) || height !== Math.round(rows * cellPx)) {
-    throw Error('Размер картинки не совпадает с размером сетки Universal VTT.');
+    throw new UvttInputError('Размер картинки не совпадает с размером сетки Universal VTT.');
   }
   const warnings: string[] = [];
   if (!map.resolution.map_origin) warnings.push('Начало сетки не указано. Проверьте совмещение с левым верхним углом.');
@@ -169,7 +171,7 @@ export function parseUvtt(text: string) {
   const portals: UvttWall[] = (map.portals ?? []).map((value, i) => {
     const { bounds, closed } = read(portal, value, `portals[${i}]`);
     const from = local(bounds[0]), to = local(bounds[1]);
-    if (from.x === to.x && from.y === to.y) throw Error(`У проёма №${i + 1} совпадают концы.`);
+    if (from.x === to.x && from.y === to.y) throw new UvttInputError(`У проёма №${i + 1} совпадают концы.`);
     // Dungeondraft's Closed controls light occlusion. False can mean a
     // window or an open door. Preserve it even if the GM corrects the kind.
     // https://megasploot.github.io/DungeondraftModdingAPI/reference/Portal/
@@ -183,15 +185,15 @@ export function parseUvtt(text: string) {
   let points = 0, skipped = 0;
   for (const field of ['line_of_sight', 'objects_line_of_sight'] as const) {
     for (const [i, line] of (map[field] ?? []).entries()) {
-      if (!Array.isArray(line) || line.length < 2) throw Error(`Проверьте линию ${field}[${i}].`);
+      if (!Array.isArray(line) || line.length < 2) throw new UvttInputError(`Проверьте линию ${field}[${i}].`);
       points += line.length;
-      if (points > maxPoints || points * portals.length > maxCuts) throw Error('Слишком много точек стен или проёмов.');
+      if (points > maxPoints || points * portals.length > maxCuts) throw new UvttInputError('Слишком много точек стен или проёмов.');
       let from = local(read(point, line[0], `${field}[${i}][0]`));
       for (let j = 1; j < line.length; j++) {
         const to = local(read(point, line[j], `${field}[${i}][${j}]`));
         if (Math.hypot(to.x - from.x, to.y - from.y) < 1e-9) skipped++;
         else cutWall({ from, to }, portals, 0.05 / cellPx, walls);
-        if (walls.length > maxPoints) throw Error('Слишком много участков стен.');
+        if (walls.length > maxPoints) throw new UvttInputError('Слишком много участков стен.');
         from = to;
       }
     }

@@ -72,14 +72,14 @@ it('restricts the SRD to the GM, keeps three independent copies and applies the 
     for (const path of [catalog, catalog + '/goblin']) {
       const result = await request(path, {}, key);
       expect(result.status).toBe(403);
-      expect(await result.text()).not.toMatch(/goblin|Гоблин|Scimitar/i);
+      expect(await result.text()).not.toMatch(/goblin|Гоблин|Скимитар|Ловкий побег/i);
     }
   }
   expect((await request(catalog + '?unknown=yes')).status).toBe(400);
   expect((await request(catalog + '/unknown')).status).toBe(404);
   const list = await (await request(catalog + '?q=Goblin')).json() as MonsterSummary[];
   expect(list[0]).toMatchObject({ name: 'Гоблин', id: 'goblin' });
-  expect(JSON.stringify(list)).not.toMatch(/attacks|actions|Scimitar/i);
+  expect(JSON.stringify(list)).not.toMatch(/attacks|actions|Скимитар|Ловкий побег/i);
   const read = async () => (await request(catalog + '/goblin')).json() as Promise<MonsterDetails>;
   const source = await read();
   // SRD 5.1 p. 315. All edits below are synthetic homebrew for this test.
@@ -110,7 +110,7 @@ it('restricts the SRD to the GM, keeps three independent copies and applies the 
   expect(gm.view.initiativeCall?.entries[id]?.bonus).toBe(9);
   expect(player.view.initiativeCall?.bonuses[id]).toBeUndefined();
   for (const { traffic } of [player, tv]) {
-    expect(JSON.stringify(traffic)).not.toMatch(/"creature"|"srd"|"darkvision"|"attacks"|Тайная искра|Scimitar/);
+    expect(JSON.stringify(traffic)).not.toMatch(/"creature"|"srd"|"darkvision"|"attacks"|Тайная искра|Скимитар|Ловкий побег/);
   }
   await app.close();
   const restored = await table(file);

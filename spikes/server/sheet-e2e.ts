@@ -161,7 +161,7 @@ try {
   await loadHero(wizard, backup, mage.name);
   await openSession(wizard);
   const preview = wizard.locator('.session-profile');
-  for (const value of [mage.name, 'HP 17/20 +2', 'КД 12', 'Инициатива +2', '30 фт']) {
+  for (const value of [mage.name, 'Хиты 17/20 +2', 'КД 12', 'Инициатива +2', '30 фт']) {
     await preview.getByText(value, { exact: true }).waitFor();
   }
   assert.equal(await wizard.getByTestId('sheet-code').inputValue(), code);
@@ -453,8 +453,8 @@ try {
   await wizard.context().setOffline(false);
   const conflict = wizard.getByTestId('sheet-resource-conflict');
   await conflict.waitFor();
-  assert.match(await conflict.innerText(), /За столом · HP 11/);
-  assert.match(await conflict.innerText(), /В листе · HP 15/);
+  assert.match(await conflict.innerText(), /За столом · Хиты 11/);
+  assert.match(await conflict.innerText(), /В листе · Хиты 15/);
   assert.equal((await localState()).chars[profile.characterId].hp.current, 15);
   await conflict.getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
   await conflict.waitFor({ state: 'hidden' });

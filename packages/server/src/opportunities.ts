@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { spendMovement } from '@vtt/shared/table/movement-speed.ts';
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
-import { canPlace, fits, fullyVisible } from '@vtt/shared/table/footprint.ts';
+import { canPlace, fits, fullyVisible, span } from '@vtt/shared/table/footprint.ts';
+import { spansRelief } from '@vtt/shared/table/relief.ts';
 import { revealedCells } from '@vtt/shared/table/fog.ts';
 import { planMove, riskyDestinations, spansWall, type MovePlan } from '@vtt/shared/table/movement.ts';
 import {
@@ -116,6 +117,7 @@ export function moveToken(
   if (plan.reason === 'occupied') return 'occupied';
   // Even explicit GM overrides must land on the board and fit between walls.
   if (gm && (!fits(token, grid, cmd.at) || !canPlace(scene.tokens, token, cmd.at)
+      || (route.ground?.relief && spansRelief(route.ground.relief, cmd.at, span(token)))
       || (rules.strictness !== 'off' && spansWall(token, cmd.at, grid, route.ground)))) return 'blocked';
   // PHB 2014 p. 195 / SRD 5.1 p. 95. Relocation models teleportation or
   // displacement without the mover's own movement, action or reaction.
@@ -126,6 +128,9 @@ export function moveToken(
   }
   const confirmed = plan.reason === 'range' && rules.strictness === 'warn' && cmd.confirmRange && cmd.preview;
   if (plan.reason && !cmd.override && !confirmed) return plan.reason;
+  // A player must confirm the actual route on a map with visible relief.
+  // A destination alone must never authorize an unpreviewed detour.
+  if (!gm && route.ground?.relief && !cmd.preview) return 'stale';
   const risk = opportunities && plan.exits.length > 0;
   // A different token may have moved or changed reach since the preview.
   // Never trust a supplied route for cost, collision or reaction checks.

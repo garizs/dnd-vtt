@@ -23,7 +23,7 @@ function TimingResult({ timing }: { timing?: Timing }) {
       {timing.status === 'running' && <small>{msg`Идёт замер · запрос ${timing.sent} из 20`}</small>}
       {timing.median != null && timing.p95 != null &&
         <strong>{msg('Медиана ')}<span data-testid="rtt-median">{delay(timing.median)}</span>
-          {' · p95 '}<span data-testid="rtt-p95">{delay(timing.p95)}</span></strong>}
+          {msg(' · 95-й процентиль ')}<span data-testid="rtt-p95">{delay(timing.p95)}</span></strong>}
       {timing.status === 'partial' && <small className="check-partial">
         {msg('Не все ответы получены. Повторите замер на телефоне или откройте новый QR-код.')}
       </small>}

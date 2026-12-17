@@ -14,7 +14,7 @@ export function localBuild(hero: Character) {
 // A GM adjustment of max HP or rage can change the derived profile itself.
 // Remember both tags to recognise our own write on reconnect. Keep this small
 // hint separate from the hero file. It contains no seat credential or resources.
-type Receipt = { self: string; table: string; local: string; updatedAt: number };
+type Receipt = { self: string; table: string; local: string; updatedAt: number; transferId?: string };
 const memory = new Map<string, Receipt>();
 const pending = new WeakMap<Character, Receipt>();
 const key = (id: string) => 'sheet.confirmed.v1.' + id;
@@ -29,17 +29,19 @@ export function needsResourceChoice(local: Character, current: Character, receip
   return !!(unverified || edited) && !sameTableResources(local, current);
 }
 
-export function lastReceipt(id: string, self: string, table: string) {
+export function lastReceipt(id: string, self: string, table: string,
+  { transferId, previous }: { transferId?: string; previous?: string } = {}) {
   let receipt = memory.get(id);
   if (!receipt) {
     try { receipt = JSON.parse(localStorage.getItem(key(id)) ?? 'null'); } catch { return; }
   }
-  if (receipt?.self === self && receipt.table === table && typeof receipt.local === 'string'
+  if (receipt?.self === self && receipt.transferId === transferId && typeof receipt.local === 'string'
+      && (receipt.table === table || receipt.local === previous)
       && Number.isSafeInteger(receipt.updatedAt)) return receipt;
 }
 
 export function rememberReceipt(hero: Character, self: string, table: string, local: string, durable: boolean) {
-  const receipt = { self, table, local, updatedAt: hero.updatedAt };
+  const receipt = { self, table, local, updatedAt: hero.updatedAt, transferId: hero.transferId };
   memory.set(hero.id, receipt);
   pending.set(hero, receipt);
   if (durable) flushReceipt(hero);

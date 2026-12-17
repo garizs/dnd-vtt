@@ -1,5 +1,6 @@
 /** test:table [--lan [IPv4]]. Isolated DB, only requests from this computer. */
 import { strict as assert } from 'node:assert';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
@@ -90,7 +91,8 @@ try {
   await tv.waitForSelector('.invitation img');
   assert.equal(await tv.evaluate(() => !!Reflect.get(globalThis, 'opener') || !!sessionStorage.getItem('rehearsal.gm')), false);
   const code = await tv.locator('.invitation strong').innerText();
-  const invitation = origin + '/j/' + code;
+  const sheet = existsSync(resolve(WEB_DIST, 'sheet/index.html'));
+  const invitation = origin + (sheet ? '/sheet/?code=' : '/j/') + code;
   assert.equal(await tv.getByTestId('invite-address').innerText(), origin);
   const qr = (await tv.locator('.invitation img').getAttribute('src'))!;
   const pixels = (png: Buffer) => sharp(png).greyscale().raw().toBuffer();
@@ -99,6 +101,10 @@ try {
   assert(actual.equals(expected), 'Invitation QR must point at the test server and port');
   const response = await phone.goto(invitation);
   assert.equal((await response?.serverAddr())?.ipAddress, host);
+  if (sheet) {
+    await phone.getByTestId('game-quick-join').tap();
+    await phone.waitForURL(origin + '/j/' + code);
+  }
   assert.equal(await phone.evaluate(() => Reflect.get(navigator, 'maxTouchPoints') > 0 && /Mobile/.test(navigator.userAgent)), true);
   await phone.getByLabel('Имя').fill('Астрид');
   await phone.getByLabel('Скорость').fill('20');
@@ -327,7 +333,7 @@ try {
   await gm.getByLabel('Имя').fill('Страж');
   await gm.getByLabel('Количество').fill('3');
   await gm.locator('summary').click();
-  await gm.getByLabel('Максимум HP').fill('18');
+  await gm.getByLabel('Максимум хитов').fill('18');
   await gm.getByLabel('Скорость').fill('10');
   await gm.getByLabel('Показать группу и начать бой').check();
   await capture(gm, 'group');

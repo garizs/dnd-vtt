@@ -177,7 +177,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await page.getByTestId('sheet-open-session').tap();
     const session = page.getByTestId('sheet-session');
     await session.and(page.getByRole('dialog', { name: 'Подключиться к столу' })).waitFor();
-    await session.locator('.session-profile').getByText('HP 17/20 +2').waitFor();
+    await session.locator('.session-profile').getByText('Хиты 17/20 +2').waitFor();
     await session.getByTestId('sheet-address').waitFor();
     await session.getByTestId('sheet-code').waitFor();
     await currentTab(page, 'Магия');
@@ -237,8 +237,8 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     async function dispute(phone: Page) {
       const card = phone.getByTestId('sheet-resource-conflict');
       await card.waitFor();
-      assert.match(await card.innerText(), /За столом · HP 17/);
-      assert.match(await card.innerText(), /В листе · HP 18/);
+      assert.match(await card.innerText(), /За столом · Хиты 17/);
+      assert.match(await card.innerText(), /В листе · Хиты 18/);
       const data = await saved(phone);
       assert.equal(data.currentId, id);
       assert.equal(data.chars[id].hp.current, 18, 'Approval overwrote an edit made while waiting');
@@ -258,7 +258,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     assert.equal(sockets.length, closed);
     await page.getByRole('button', { name: 'К списку' }).tap();
     await page.getByRole('button', { name: 'За стол · ' + mage.name, exact: true }).tap();
-    await page.getByTestId('sheet-session').locator('.session-profile').getByText('HP 18/20 +2').waitFor();
+    await page.getByTestId('sheet-session').locator('.session-profile').getByText('Хиты 18/20 +2').waitFor();
     assert.equal((await saved(page)).currentId, id);
     assert.equal(sockets.length, closed);
     await page.getByTestId('sheet-code').fill(code);
@@ -383,7 +383,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await hp(reopened, 11);
     await checkSave(reopened, 11);
     const restoredIn = Math.ceil(performance.now() - reconnect);
-    console.log('HTTPS PWA, после восстановления транспорта до карты и новых HP, мс', restoredIn);
+    console.log('HTTPS PWA, после восстановления транспорта до карты и новых хитов, мс', restoredIn);
     assert(restoredIn <= 3_000, 'The reconnect budget was exceeded');
     for (const label of ['Действие ✓', 'Бонус ✓']) {
       assert(await reopened.locator('.session-turn').getByText(label, { exact: true }).isDisabled());

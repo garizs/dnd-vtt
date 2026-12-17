@@ -50,4 +50,4 @@ await rehearseTable('death-e2e', async ({ gm, sheet, mira, profile, master, owne
     assert(!/deathSaves|healthTarget|"critical"/.test(JSON.stringify(client.received)));
   }
 });
-console.log('Здоровье при 0 HP, критическое попадание, лечение и отмена в листе проверены.');
+console.log('Здоровье при 0 хитов, критическое попадание, лечение и отмена в листе проверены.');

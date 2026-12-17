@@ -1,13 +1,15 @@
 import { msg } from './i18n.ts';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, Eye, LogOut, Monitor, UserRoundCheck, Wifi, WifiOff, X } from 'lucide-react';
+import { Check, Download, Eye, Flag, Gift, LogOut, Monitor, UserRoundCheck, Wifi, WifiOff, X } from 'lucide-react';
 import { coord, type Applicant, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
+import { downloadResult } from './session-result.ts';
 import './lobby.css';
 
 type Props = { view: View; send: Send; images: Map<string, string>; disabled: boolean };
 type Action =
   | { kind: 'restart' }
+  | { kind: 'finish'; count: number }
   | { kind: 'recover'; request: string; hero?: string }
   | { kind: 'revoke'; id: string }
   | { kind: 'reseat'; id: string; hero: string };
@@ -24,6 +26,44 @@ function Identity({ person, src, children }: {
 }
 
 const label = (hero: Token) => hero.name + ' · ' + coord(hero);
+
+function Award({ hero, send, disabled, card }: Pick<Props, 'send' | 'disabled'> & {
+  hero: Token; card: NonNullable<View['heroCards']>[string];
+}) {
+  const [open, setOpen] = useState(false);
+  const [xp, setXp] = useState('');
+  const [gp, setGp] = useState('');
+  if (!card.money || card.xp == null || card.revision == null) return null;
+  if (!open) return <button type="button" disabled={disabled} className="lobby-award"
+    data-testid="lobby-reward" onClick={() => setOpen(true)}>
+    <Gift />{msg('Выдать награду')}
+  </button>;
+  const fits = (amount: string, current: number) =>
+    /^\d{0,10}$/.test(amount) && current + Number(amount) <= 1_000_000_000;
+  const valid = fits(xp, card.xp) && fits(gp, card.money.gp);
+  const close = () => { setOpen(false); setXp(''); setGp(''); };
+  const blocked = disabled || !valid || !(Number(xp) || Number(gp));
+  return <form className="lobby-grant" data-testid="lobby-grant" onSubmit={event => {
+    event.preventDefault();
+    if (!blocked && card.revision != null) {
+      send({ type: 'reward', id: hero.id, revision: card.revision, xp: Number(xp), gp: Number(gp) }, close);
+    }
+  }}>
+    <label>{msg('Добавить опыт')}
+      <input inputMode="numeric" autoComplete="off" data-testid="reward-xp" maxLength={10}
+        placeholder="0" value={xp} onChange={event => setXp(event.target.value.trim())} />
+    </label>
+    <label>{msg('Добавить золото')}
+      <input inputMode="numeric" autoComplete="off" data-testid="reward-gp" maxLength={10}
+        placeholder="0" value={gp} onChange={event => setGp(event.target.value.trim())} />
+    </label>
+    <small aria-live="polite">{valid
+      ? msg`После выдачи у героя будет ${card.xp + Number(xp)} опыта и ${card.money.gp + Number(gp)} зм.`
+      : msg('Нужны целые неотрицательные числа. Проверьте сумму.')}</small>
+    <button type="button" onClick={close}>{msg('Отмена')}</button>
+    <button type="submit" data-testid="reward-confirm" className="primary" disabled={blocked}>{msg('Выдать')}</button>
+  </form>;
+}
 
 // The GM may prepare a different location behind the curtain. Opening the
 // curtain never publishes that draft or starts a new admission session.
@@ -55,7 +95,9 @@ export function Lobby({ view, send, images, disabled }: Props) {
   // when an unassigned hero later receives a different phone.
   useEffect(() => {
     if (!action) return;
-    if (action.kind === 'restart') {
+    if (action.kind === 'finish') {
+      if (action.count !== view.activeTransfers) setAction(undefined);
+    } else if (action.kind === 'restart') {
       if (!lobby?.requests.length) setAction(undefined);
     } else if (action.kind === 'recover') {
       if (!lobby?.requests.some(r => r.request === action.request && r.hero === action.hero)) setAction(undefined);
@@ -65,7 +107,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
         (!view.gmHeroes?.includes(action.hero) || lobby?.sheetHeroes.includes(action.hero))) {
       setAction({ ...action, hero: '' });
     }
-  }, [action, lobby, view.gmHeroes, view.tokens]);
+  }, [action, lobby, view.gmHeroes, view.tokens, view.activeTransfers]);
   if (!lobby) return null;
   const { moderated, requests, sheetHeroes } = lobby;
   const heroes = view.tokens.filter(t => t.kind === 'hero');
@@ -96,15 +138,15 @@ export function Lobby({ view, send, images, disabled }: Props) {
         </button>
       </div>
       <small>{moderated
-        ? msg('Новая сессия откроет вход с новым кодом и очистит очередь. Подключённые игроки останутся за столом.')
-        : view.invite ? msg('По коду игроки входят сразу. Начните сессию, чтобы сменить код и подтверждать вход до конца кампании.')
-        : msg('Чтобы одобрять заявки, нажмите «Начать сессию». Кнопка «Открыть вход» пустит игроков по коду без одобрения.')}</small>
+        ? msg('Новая сессия сменит код и очистит очередь. После завершённой встречи нужен свежий файл героя.')
+        : view.invite ? msg('По коду доступен быстрый вход. Герои из файла ждут вашего одобрения.')
+        : msg('Нажмите «Начать сессию», чтобы подтверждать все заявки. Для героев из файла допуск нужен всегда.')}</small>
       {action?.kind === 'restart' && requests.length > 0 &&
         confirm(msg('Сменить код и отменить все ожидающие заявки?'), msg('Сменить код'), start)}
     </>}
     {preparing && <small className="lobby-notice">{msg('Для допуска и пересадки вернитесь в активную локацию.')}</small>}
 
-    {moderated && <h3 aria-live="polite">{msg('Заявки · ')}{requests.length}</h3>}
+    {(moderated || requests.length > 0) && <h3 aria-live="polite">{msg('Заявки · ')}{requests.length}</h3>}
     {requests.map(entry => {
       const target = heroes.find(t => t.id === entry.hero);
       const recovering = entry.recovery && action?.kind === 'recover'
@@ -113,7 +155,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
       return <div key={entry.request} className="lobby-row applicant" data-testid="lobby-request" data-request={entry.request}>
         <Identity person={entry} src={entry.portrait || images.get(target?.portrait ?? '')}>
           {entry.sheet ? msg('Из листа') : msg('Быстрый вход')}
-          {' · '}{entry.recovery ? msg('Восстановление') : entry.hero ? msg('Выбран герой') : msg('Новый герой')}
+          {' · '}{entry.nextSession ? msg('Продолжение кампании') : entry.recovery ? msg('Восстановление') : entry.hero ? msg('Выбран герой') : msg('Новый герой')}
         </Identity>
         {target && <span className="lobby-destination">{msg('Герой на карте · ')}{label(target)}</span>}
         {recovering ? confirm(msg('Подтвердите смену владельца. Прежний телефон потеряет доступ к герою.'),
@@ -129,12 +171,40 @@ export function Lobby({ view, send, images, disabled }: Props) {
       </div>;
     })}
 
+    {!!view.activeTransfers && <div className="lobby-summary">
+      <div className="lobby-mode">
+        <strong>{msg`Участников с листом · ${view.activeTransfers}`}</strong>
+        <button type="button" data-testid="lobby-finish" disabled={disabled || preparing}
+          onClick={() => setAction({ kind: 'finish', count: view.activeTransfers! })}>
+          <Flag />{msg('Завершить сессию')}
+        </button>
+      </div>
+      {action?.kind === 'finish' ? confirm(msg('Закрыть вход и сохранить итоги? Ход сохранится. Игрокам с листами останутся просмотр и скачивание.'),
+        msg('Сохранить итоги'), () => send({ type: 'finishSession' }, cancel),
+        disabled || preparing || action.count !== view.activeTransfers)
+        : <small>{preparing ? msg('Вернитесь в активную локацию.')
+          : msg('Выдайте награды до завершения встречи. Герои сохранят ресурсы и снаряжение.')}</small>}
+    </div>}
+    {!!view.sessionResults?.length && <div className="lobby-summary" data-testid="lobby-results">
+      <strong>{msg('Последние итоги героев')}</strong>
+      <small>{msg('Каждый файл предназначен для одного игрока. Откройте его в личном листе этого героя.')}</small>
+      {view.sessionResults.map(result => <div className="lobby-row" key={result.transferId}>
+        <div className="lobby-result">
+          <strong>{result.name}</strong>
+          <small>{msg`Хиты ${result.hp.current}/${result.hp.max} · Потрачено ячеек ${result.slotsUsed.reduce((sum, n) => sum + n, result.pactUsed)}`}</small>
+          {result.xp != null && result.money && <small>{msg`Опыт ${result.xp} · Золото ${result.money.gp} зм`}</small>}
+        </div>
+        <button type="button" data-testid="lobby-result-download" aria-label={msg`Скачать итоги · ${result.name}`}
+          onClick={() => downloadResult(result)}><Download />{msg('Скачать')}</button>
+      </div>)}
+    </div>}
     {heroes.length > 0 && <h3>{msg('Герои · ')}{heroes.length}<small>{msg('В сети · ')}{linked}</small></h3>}
     {heroes.map(hero => {
       const { id } = hero;
       const online = view.online?.includes(id);
       const idle = free(hero);
       const sheet = hasSheet(hero);
+      const card = view.heroCards?.[id];
       const Status = idle ? Monitor : online ? Wifi : WifiOff;
       const reseat = action?.kind === 'reseat' && action.id === id ? action : undefined;
       const destination = choices.find(t => t.id === reseat?.hero);
@@ -149,6 +219,7 @@ export function Lobby({ view, send, images, disabled }: Props) {
           <button type="button" className="plain" data-testid="lobby-revoke" disabled={disabled}
             onClick={() => setAction({ kind: 'revoke', id })}><LogOut />{msg('Отозвать доступ')}</button>
         </div>}
+        {card && <Award hero={hero} send={send} card={card} disabled={disabled || preparing} />}
         {!idle && action?.kind === 'revoke' && action.id === id &&
           confirm(msg('Телефон потеряет доступ. Герой останется на карте под управлением мастера.'),
             msg('Отозвать'), () => send({ type: 'revoke', id }, cancel))}

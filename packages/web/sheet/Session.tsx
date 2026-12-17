@@ -5,6 +5,7 @@ import { contextualRollMode } from '@sheet/rules/rollcontext';
 import { useStore, useCurrent, installTableSession, commitTableResources } from '@sheet/state/store';
 import { TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps } from '@sheet/table/bridge';
 import { heroProfile as deriveProfile } from '@sheet/table/profile';
+import { installGameFile, type GameFile } from '@sheet/table/transfer';
 import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
@@ -16,6 +17,7 @@ import { installedSheet, useTable, type Send } from '../src/table/connection.ts'
 import { ru } from '../src/table/ru.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
 import { TableAddress } from './TableAddress.tsx';
+import { GameDialog, GameOffer, GameResult } from './GameTransfer.tsx';
 import { PlayerScore, playerCall } from '../src/table/PlayerScore.tsx';
 import { PlayerSignals, SignalSettings } from '../src/table/PlayerSignals.tsx';
 import { WaitingForGM } from '../src/table/WaitingForGM.tsx';
@@ -50,17 +52,29 @@ type Session = {
   scoreCard: RefObject<HTMLElement | null>;
   enterCombat: RefObject<(() => void) | null>;
   focusInitiative?: () => void;
+  preview: (file: GameFile) => void;
   endpoint: string; unavailable: boolean; connect: (origin: string) => void; leave: (save: boolean) => void;
 };
 const Context = createContext<Session | null>(null);
 export const useSession = () => useContext(Context)!;
 
+function GameImport() {
+  const { active, ready, view, busy, waiting, pin, preview } = useSession();
+  const selected = useCurrent();
+  if (active && (!ready || view || busy || waiting || pin)) return null;
+  return <GameOffer code={invite} compact={!!selected} preview={preview} />;
+}
+
 function Invitation({ enter, inCombat }: TableInvitationProps) {
-  const { bound, view, disabled, enterCombat, focusInitiative } = useSession();
+  const { bound, view, disabled, enterCombat, focusInitiative, error } = useSession();
   useLayoutEffect(() => {
     enterCombat.current = enter;
     return () => { enterCombat.current = null; };
   }, [enterCombat, enter]);
+  if (view?.sessionFinished && !view.sessionResult && !view.sheet) {
+    return <div className="session-banner" data-testid="game-result-waiting" role="status">{error}</div>;
+  }
+  if (!installedSheet && invite && !bound && !inCombat) return <GameImport />;
   if (inCombat || !bound || !view || disabled) return null;
   if (focusInitiative && view.self) {
     const result = view.initiativeCall?.entries[view.self];
@@ -79,13 +93,16 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
   </div>;
 }
 
-function Join({ c, sheet }: TableCombatProps) {
+function Join({ c, sheet, game, replacing }: {
+  c: Character; sheet?: TableCombatProps['sheet']; game?: GameFile; replacing?: boolean;
+}) {
   const { active, connect, ready, busy, error, send, view, leave, pin, waiting, endpoint, unavailable } = useSession();
   const [address, setAddress] = useState(endpoint);
   const target = installedSheet ? parseAddress(address)?.origin : '';
   const [code, setCode] = useState(invite);
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
   const [submit, setSubmit] = useState<'join' | 'recover'>();
+  const [importError, setImportError] = useState('');
   const notice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!error || !active) return;
@@ -95,7 +112,7 @@ function Join({ c, sheet }: TableCombatProps) {
   }, [error, unavailable, active]);
   const derived = useMemo(() => {
     try {
-      const profile = heroProfile.safeParse(deriveProfile(c, sheet));
+      const profile = heroProfile.safeParse(deriveProfile(c, sheet, !installedSheet));
       if (profile.success) return { profile: profile.data };
       return { problem: msg('Проверьте характеристики и ресурсы перед подключением.') };
     } catch (err) { return { problem: (err as Error).message }; }
@@ -130,21 +147,32 @@ function Join({ c, sheet }: TableCombatProps) {
     <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
   </div>;
   const canJoin = !!profile && code.length === 4 && !busy && !submit && target != null;
-  function join() {
-    if (!canJoin) return;
-    setSubmit('join');
+  function join(action: 'join' | 'recover' = 'join') {
+    if (!profile || target == null || busy || submit || (action === 'join' && !canJoin)) return;
+    // Selecting a file only previews it. Persist the approved local copy on
+    // confirmation, before opening the socket for this particular transfer.
+    if (game) {
+      try { installGameFile(game); }
+      catch (err) { setImportError((err as Error).message); return; }
+    }
+    setSubmit(action);
     connect(target);
   }
-  return <div className="session-card">
-    <p>{msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
+  return <div className="session-card" data-testid={game ? 'game-preview' : undefined}>
+    <p>{game
+      ? msg('Проверьте героя. После отправки мастер получит игровые данные и подтвердит вход.')
+      : msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
+    {replacing && <p className="warn-box">{msg('В этом браузере уже есть такой герой. При отправке заявки его игровая копия обновится из файла.')}</p>}
     {profile && <div className="session-profile">
       <div className="session-name">
-        <strong>{profile.name}</strong>
+        <strong>{profile.name}</strong>{game && <span>{msg`Уровень ${profile.level}`}</span>}
         <span role="status">{msg('Цвет')} · {ru.colors[colors.indexOf(color)]}</span>
       </div>
-      <span>HP {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{profile.ac}</span>
+      <span>{msg('Хиты')} {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{profile.ac}</span>
       <span>{msg('Инициатива ')}{profile.initiative >= 0 ? '+' : ''}{profile.initiative}</span>
-      <span>{profile.speed}{msg(' фт')}</span></div>}
+      <span>{profile.speed}{msg(' фт')}</span>
+      {profile.money && <span>{msg`Золото ${profile.money.gp} зм · Опыт ${profile.xp}`}</span>}
+    </div>}
     <div className="session-colors" role="group" aria-label={msg("Цвет миниатюры")}>
       {colors.map((value, i) => <button key={value} type="button" aria-label={msg('Цвет ') + (i + 1)}
         title={ru.colors[i]} aria-pressed={color === value} onClick={() => setColor(value)}>
@@ -158,20 +186,43 @@ function Join({ c, sheet }: TableCombatProps) {
         onKeyDown={event => { if (event.key === 'Enter' && !event.repeat && !event.nativeEvent.isComposing) join(); }}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
-    {(derived.problem || error) && <p ref={notice} role="alert">{derived.problem || error}</p>}
+    {(derived.problem || importError || error) && <p ref={notice} role="alert">{derived.problem || importError ||
+      (game && error === ru.stale
+        ? msg('Проверьте код и дату файла. Если вечер уже завершён, верните итоги в личный лист и заново выберите «Взять на игру».')
+        : error)}</p>}
     <button className="primary" data-testid="sheet-join" disabled={!canJoin}
-      onClick={join}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение') : msg('Подключиться')}</button>
+      onClick={() => join()}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение')
+        : game ? msg('Отправить заявку') : msg('Подключиться')}</button>
     <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
-      onClick={() => { setSubmit('recover'); connect(target!); }}>{msg('Продолжить с другого телефона')}</button>
+      onClick={() => join('recover')}>{msg('Продолжить с другого телефона')}</button>
     {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
       onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? msg('Изменить адрес') : msg('Отмена')}</button>}
   </div>;
 }
 
+function GamePreview({ game, close }: { game: GameFile; close: () => void }) {
+  const { bound, enterCombat, waiting, pin } = useSession();
+  const stored = useStore(s => s.chars[game.character.id]);
+  // Reopening the same file must show the actual resource balance, not the
+  // initial values the player exported before joining the table.
+  const hero = stored?.transferId === game.transferId ? stored : game.character;
+  // The selected character is mounted in a sibling tree. Wait until its
+  // layout effects have registered the map navigation callback.
+  useEffect(() => {
+    if (!bound) return;
+    close();
+    enterCombat.current?.();
+  }, [bound, enterCombat, close]);
+  if (bound) return null;
+  return <GameDialog title={waiting || pin ? msg('Вход за стол') : msg('Проверка героя')} close={close}>
+    <Join c={hero} game={game} replacing={!!stored && stored.transferId !== game.transferId} />
+  </GameDialog>;
+}
+
 function resourceSummary(c: Character) {
   const used = c.slotsUsed.reduce((n, count) => n + count, c.pactUsed);
   const details = immobilizingConditions.filter(([key]) => c.conditions.includes(key)).map(([, label]) => label);
-  return [msg`HP ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`,
+  return [msg`Хиты ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`,
     c.inspiration && msg('Вдохновение'), c.conditions.includes('prone') && msg('Лёжа'), ...details,
     c.concentration && msg('Концентрация'), c.toggles.rage && msg('Ярость')].filter(Boolean).join(' · ');
 }
@@ -242,9 +293,9 @@ function Combat(props: TableCombatProps) {
     </div>}
     {proposed && view.sheet && me?.slots && <div className="session-conflict" data-testid="sheet-conflict">
       <b>{msg('На телефоне другая версия героя')}</b>
-      <p>{msg('За столом · ')}{view.sheet.level}{msg(' ур. · HP ')}{me.health?.current}/{me.health?.max}<br />
-        {msg('В листе · ')}{proposed.level}{msg(' ур. · HP ')}{proposed.hp.current}/{proposed.hp.max}</p>
-      <p>{msg('После боя можно обновить параметры и способности. Текущие HP и потраченные ресурсы останутся со стола.')}</p>
+      <p>{msg('За столом · ')}{view.sheet.level}{msg(' ур. · Хиты ')}{me.health?.current}/{me.health?.max}<br />
+        {msg('В листе · ')}{proposed.level}{msg(' ур. · Хиты ')}{proposed.hp.current}/{proposed.hp.max}</p>
+      <p>{msg('После боя можно обновить параметры и способности. Текущие хиты и потраченные ресурсы останутся со стола.')}</p>
       <button className="primary" disabled={!!view.initiative || !ready || busy}
         onClick={() => send({ type: 'updateProfile', id: me.id, revision: view.sheet!.revision,
           slotRevision: me.slots!.revision, healthRevision: me.healthRevision ?? 0, profile: proposed })}>
@@ -306,12 +357,17 @@ function Turn({ sheet, c }: TableCombatProps) {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const selected = useCurrent();
+  const [game, setGame] = useState<GameFile>();
   const [resume, setResume] = useState(remembered);
   const [endpoint, setEndpoint] = useState(savedAddress);
   const [active, enable] = useState(!!resume && (!installedSheet || !!endpoint));
   const [seat, setSeat] = useState(resume);
   const [attempt, retry] = useState(0);
-  const { view, send: dispatch, images, busy, error, status, pin, waiting } = useTable(active, seat, endpoint, attempt);
+  const local = useStore(s => s.chars[seat]);
+  // An exported hero keeps its original character ID across game nights.
+  // A credential from a previous export must never skip the new admission.
+  const credentialId = local?.transferId ? seat + '/' + local.transferId : seat;
+  const { view, send: dispatch, images, busy, error, status, pin, waiting } = useTable(active, credentialId, endpoint, attempt);
   const unavailable = installedSheet && active && status === 'offline' && !view;
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
@@ -319,19 +375,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // another character, even if the server sends the ID of a real local hero.
   const hero = seat;
   const candidate = view?.sheet ? view : status === 'guest' ? undefined : last;
-  const confirmed = candidate?.sheet?.characterId === hero ? candidate : undefined;
-  const local = useStore(s => s.chars[hero]);
+  const confirmed = candidate?.sheet?.characterId === hero && candidate.sheet.transferId === local?.transferId ? candidate : undefined;
   const storageError = useStore(s => s.storageError);
   // Join unmounts when the player closes the dialog. Keep the exact immutable
   // version behind the outgoing profile until its private view is applied.
-  const [submitted, setSubmitted] = useState<Character>();
+  const [submitted, setSubmitted] = useState<{ local: Character; before?: View }>();
   const send: Send = (command, done) => {
-    if (command.type === 'join' || command.type === 'recover' || command.type === 'updateProfile') {
-      if (command.profile?.characterId === hero) setSubmitted(local);
+    if (command.type === 'join' || command.type === 'recover' || command.type === 'updateProfile' || command.type === 'inventory') {
+      if (local && command.profile?.characterId === hero) setSubmitted({ local, before: view });
     } else if (command.type === 'withdraw' || command.type === 'cancelRecovery') setSubmitted(undefined);
     dispatch(command, done);
   };
   const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
+  // The final file is private to this export. It can arrive even when the
+  // board (and therefore the live sheet) is no longer visible to the player.
+  const result = active && local?.id === selected?.id && local?.transferId && view?.sessionResult?.transferId === local.transferId
+    && view.sessionResult.characterId === hero ? view.sessionResult : undefined;
+  const finished = !!result || (bound && !!view?.sessionFinished);
   const scoreCard = useRef<HTMLElement>(null);
   const enterCombat = useRef<(() => void) | null>(null);
   const focusInitiative = bound && playerCall(view) ? () => {
@@ -344,7 +404,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const me = confirmed?.tokens.find(t => t.id === confirmed.self);
   useEffect(() => {
     if (!active) return;
-    if (view?.sheet && view.sheet.characterId === hero) {
+    if (view?.sheet && view.sheet.characterId === hero && view.sheet.transferId === local?.transferId) {
       setLast(view);
       setResume(view.sheet.characterId);
       if (installedSheet) {
@@ -356,14 +416,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setResume('');
       remember('');
     }
-  }, [view, status, resume, active, hero, endpoint]);
+  }, [view, status, resume, active, hero, endpoint, local?.transferId]);
   const build = useMemo(() => local && active ? localBuild(local) : undefined, [local, active]);
-  // A checkpoint can establish the first receipt even when the hero did not
-  // need a write. Read it again on the next view, including for the same build.
-  const receipt = confirmed?.self && confirmed.sheet
-    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build) : undefined;
-  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag && receipt?.local !== build.tag
-    ? build.profile : undefined;
   const projection = useMemo(() => {
     if (local && confirmed?.sheet && confirmed.self && me) {
       try {
@@ -375,10 +429,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return {};
   }, [local, confirmed, me]);
   const { current } = projection;
-  const diverged = !!(current && local && !proposed && needsResourceChoice(local, current, receipt, submitted));
+  // A GM condition or new equipment can change the build itself. Only use
+  // the previous receipt when applying the confirmed fields reproduces the
+  // server's new build exactly. The timestamp still protects offline edits.
+  const projectedChange = current && build && confirmed?.sheet?.inventory && confirmed.sheet.build !== build.tag
+    && localBuild(current)?.tag === confirmed.sheet.build;
+  const receipt = confirmed?.self && confirmed.sheet
+    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build, {
+      transferId: local?.transferId, previous: projectedChange ? build.tag : undefined,
+    }) : undefined;
+  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag && receipt?.local !== build.tag
+    && !projectedChange ? build.profile : undefined;
+  const diverged = !!(current && local && !proposed && needsResourceChoice(local, current, receipt, submitted?.local));
   const canSave = bound && !!current && !proposed && !!build && !diverged;
-  const disabled = !canSave || !ready || busy || !view?.sheet;
-  const warning = (proposed && error) || projection.conflict || (bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
+  const disabled = !canSave || !ready || busy || !view?.sheet || finished;
+  const warning = (proposed && error) || projection.conflict || (view?.sessionFinished && !view.sessionResult && !view.sheet
+    ? msg('Чтобы скачать итоги, попросите мастера снова показать карту и открыть вашу позицию.')
+    : finished ? msg('Сессия завершена. Сохраните итоги на телефоне.') :
+    bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
     view?.fogged ? msg('Миниатюра в тумане. Мастер откроет вашу позицию на карте.') :
     view?.paused ? msg('Мастер приостановил показ стола.') :
     active && status === 'offline' ? installedSheet && !confirmed
@@ -401,6 +469,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   function checkpoint() {
     if (!bound || !local || !current || !build || proposed || !view?.self || !view.sheet || view !== confirmed) return;
+    // Sending an inventory update also schedules a render. Do not retire the
+    // baseline until the server actually sends a different private view.
+    if (submitted?.before === view) return;
     const next = commitTableResources(local, current);
     if (!next) return;
     if (submitted) setSubmitted(undefined);
@@ -432,19 +503,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
   return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send, pin, waiting, proposed,
     canSave, conflict: diverged && view?.sheet && current ? { table: current, accept: checkpoint } : undefined,
+    preview: file => {
+      // Disconnect an idle guest socket (for example, a revoked seat)
+      // before binding the connection to the new file.
+      if (active) leave(false);
+      setGame(file);
+    },
     scoreCard, enterCombat, focusInitiative, endpoint, unavailable, connect: origin => {
       if (installedSheet && parseAddress(origin)?.origin !== origin) return;
       if (unavailable) retry(n => n + 1);
       setSubmitted(undefined);
       setEndpoint(origin);
-      setSeat(selected?.id ?? '');
+      setSeat(useStore.getState().currentId ?? '');
       enable(true);
     }, leave }}>
     {bound && <Rolls key={hero} />}
     {bound && <Abilities key={'acts-' + hero} />}
+    {!installedSheet && game && <GamePreview game={game} close={() => setGame(undefined)} />}
+    {finished && local && (result || (!local.transferId && canSave && view?.sheet?.inventory)) &&
+      <GameResult key={result?.transferId ?? hero} result={result} character={current ?? local} exit={() => {
+        leave(false);
+        useStore.getState().select(null);
+      }} />}
     <PlayerSignals view={bound ? view : undefined} status={status}>
       <TableProvider value={{
         Combat, Session: SessionDialog, Invitation, focusInitiative,
+        GameImport: installedSheet ? undefined : GameImport,
         fighting: bound && !!confirmed?.initiative,
         status: !active ? undefined : waiting || pin ? 'waiting' : !ready ? 'offline'
           : !bound || proposed || diverged ? 'attention' : view?.paused ? 'paused' : 'connected',
@@ -463,6 +547,14 @@ function changeResource(before: Character, after: Character, view: View, send: S
   const diff = (Object.keys({ ...before, ...after }) as (keyof Character)[]).filter(k => !same(before[k], after[k]));
   if (!diff.length) return;
   const only = (...keys: (keyof Character)[]) => diff.every(k => keys.includes(k));
+  if (only('inventory', 'money') && view.sheet?.inventory && token.slots) {
+    // Recompute mechanics from the candidate equipment. The command carries
+    // a sanitised profile only, without item notes or other local fields.
+    const parsed = heroProfile.safeParse(deriveProfile(after, undefined, true));
+    if (!parsed.success || !parsed.data.inventory || !parsed.data.money) throw Error(msg('Проверьте снаряжение и количество монет.'));
+    return send({ type: 'inventory', id, revision, healthRevision: token.healthRevision ?? 0,
+      slotRevision: token.slots.revision, inventory: parsed.data.inventory, money: parsed.data.money, profile: parsed.data });
+  }
   if (diff.includes('conditions')) throw Error(msg('За столом состояния отмечает мастер. Для положения лёжа используйте кнопки хода.'));
   if (only('inspiration')) {
     if (after.inspiration || !token.inspiration) throw Error(ru.inspirationGM);

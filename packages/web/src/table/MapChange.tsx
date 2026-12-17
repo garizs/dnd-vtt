@@ -5,7 +5,8 @@ import { Modal } from './Modal.tsx';
 export function terrainLoss(terrain?: Terrain) {
   const walls = terrain?.walls.length ? msg('стены и проёмы') : '';
   const brush = terrain?.difficult && /[^0]/.test(terrain.difficult) ? msg('трудную местность') : '';
-  return [walls, brush].filter(Boolean).join(msg(', а также '));
+  const relief = terrain?.relief ? msg('рельеф и границы поля') : '';
+  return [walls, brush, relief].filter(Boolean).join(msg(', а также '));
 }
 
 type Props = { loss: string; action: string; disabled: boolean; close: () => void; confirm: () => void };

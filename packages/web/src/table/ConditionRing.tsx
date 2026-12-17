@@ -18,11 +18,11 @@ function healthMarker(hp: Enemy['hp'] | Token['health']): Pick<Marker, 'label' |
   if ('mode' in hp && hp.mode === 'bar') {
     if (!Number.isFinite(hp.percent)) return;
     const percent = Math.max(0, Math.min(100, hp.percent));
-    return { label: msg('HP около ') + percent + '%', gauge: { mode: 'bar', percent } };
+    return { label: msg`Хиты: около ${percent}%`, gauge: { mode: 'bar', percent } };
   }
   const exact = exactHealth(hp);
   if (exact) return {
-    label: exact.current + '/' + exact.max + ' HP',
+    label: msg`Хиты ${exact.current}/${exact.max}`,
     gauge: { mode: 'exact', percent: 100 * exact.current / exact.max },
   };
 }
@@ -51,7 +51,7 @@ export function boardMarkers(view: Pick<View, 'locationId' | 'tokens' | 'preview
     if (preview) {
       if (text && text !== enemy?.conditions) restricted.push(msg('Состояния скрыты'));
       if (health && enemy?.hp?.mode !== 'exact') restricted.push(enemy?.hp?.mode === 'bar'
-        ? msg('Только полоса HP') : enemy?.hp?.mode === 'status' ? msg('Только статус HP') : msg('HP скрыты'));
+        ? msg('Только полоса хитов') : enemy?.hp?.mode === 'status' ? msg('Только состояние здоровья') : msg('Хиты скрыты'));
     }
     markers.set(token.id, { kind, label, gauge: health?.gauge, restriction: restricted.join(' · ') });
   }

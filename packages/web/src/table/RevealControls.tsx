@@ -16,7 +16,7 @@ const flags = {
   defenses: msg('Защиты'), attacks: msg('Атаки'), features: msg('Особенности'), conditions: msg('Состояния'),
 };
 const health = { hidden: msg('Скрыто'), status: msg('Статус'), bar: msg('Полоса'), exact: msg('Числа') };
-const summaries = { hidden: msg('HP скрыты'), status: msg('Статус HP'), bar: msg('Полоса HP'), exact: msg('Точные HP') };
+const summaries = { hidden: msg('Хиты скрыты'), status: msg('Состояние'), bar: msg('Полоса хитов'), exact: msg('Точные хиты') };
 const statuses = { whole: msg('Цел'), wounded: msg('Ранен'), defeated: msg('Повержен') };
 const texts = [
   { key: 'defenses', label: msg('Сопротивления и иммунитеты'), limit: 400 },
@@ -99,7 +99,7 @@ function Controls({ token, send, disabled }: Props) {
       <small className="reveal-status">{msg('Здоровье')}
         <strong>{hp?.mode === 'exact' ? hp.current + ' / ' + hp.max
           : hp?.mode === 'status' ? statuses[hp.value] : hp?.mode === 'bar' ? '≈ ' + hp.percent + '%'
-          : reveal.health === 'hidden' ? msg('Скрыто') : msg('HP не заданы')}</strong>
+          : reveal.health === 'hidden' ? msg('Скрыто') : msg('Хиты не заданы')}</strong>
       </small>
       <div className="reveal-health" role="group" aria-label={msg("Здоровье на ТВ и телефонах")}>
         {(Object.keys(health) as (keyof typeof health)[]).map(level =>

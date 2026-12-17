@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { feetPerCell } from '@vtt/shared/table/movement.ts';
 import type { UvttMap } from '@vtt/shared/table/uvtt.ts';
 import type { Campaign } from './locations.ts';
-import { MapTiles, maxMapBytes } from './map-tiles.ts';
+import { MapTiles, maxMapBytes, uvttId } from './map-tiles.ts';
 import { validGrid } from './maps.ts';
 import { parseCampaign } from './validate-campaign.ts';
 
@@ -23,7 +23,6 @@ const manifest = z.strictObject({
     && Object.entries(v).every(([key, value]) => hex.safeParse(key).success && hex.safeParse(value).success)),
 });
 const sha = (v: string | Uint8Array) => createHash('sha256').update(v).digest('hex');
-const uvttId = (raster: string, geometry: Buffer) => sha('uvtt-v1:' + raster + ':' + sha(geometry));
 const imageName = (hash: string) => 'images/' + hash + '.jpg';
 const mapName = (hash: string) => 'maps/' + hash;
 const geometryName = (hash: string) => 'uvtt/' + hash + '.json';

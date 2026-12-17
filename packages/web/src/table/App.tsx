@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '@vtt/shared/table/protocol.ts';
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
-import { fits, footprint, sizeOf, tinyCapacity } from '@vtt/shared/table/footprint.ts';
+import { fits, footprint, sizeOf, span, tinyCapacity } from '@vtt/shared/table/footprint.ts';
+import { spansExcluded } from '@vtt/shared/table/relief.ts';
 import { FigureControls } from './FigureControls.tsx';
 import { HeroCard } from './HeroCard.tsx';
 import { SpeedControls } from './SpeedControls.tsx';
@@ -71,9 +72,22 @@ function InviteAddress({ view, send, disabled }: Pick<TableProps, 'view' | 'send
   </label>;
 }
 
+// A development server can run without the sibling sheet checkout. Keep the
+// original quick join available there, as well as for old printed /j links.
+function hasGameSheet() {
+  return fetch('/sheet/index.html', { method: 'HEAD' }).then(res => res.ok, () => false);
+}
+
 function Invite({ url }: { url: string }) {
   const [qr, setQR] = useState('');
-  useEffect(() => { void QRCode.toDataURL(url, { width: 420, margin: 3 }).then(setQR); }, [url]);
+  useEffect(() => {
+    let current = true;
+    void hasGameSheet().then(available => {
+      const target = available ? new URL('/sheet/?code=' + url.slice(-4), url).href : url;
+      return QRCode.toDataURL(target, { width: 420, margin: 3 });
+    }).then(value => { if (current) setQR(value); });
+    return () => { current = false; };
+  }, [url]);
   return <div className="invitation">
     <h2>{ru.invitation}</h2>
     {url.includes('//localhost:') ? <p>{ru.noNetwork}</p> :
@@ -85,7 +99,7 @@ function Invite({ url }: { url: string }) {
 function SheetLink() {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    void fetch('/sheet/index.html', { method: 'HEAD' }).then(res => setAvailable(res.ok)).catch(() => {});
+    void hasGameSheet().then(setAvailable);
   }, []);
   if (!available) return null;
   return <a className="button sheet-link" href={'/sheet/' + (room ? '?code=' + room : '')}>{msg('Играть из листа персонажа')}</a>;
@@ -181,13 +195,14 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   function free(candidate: Token, p: Cell) {
     const capacity = sizeOf(candidate) === 'tiny' ? tinyCapacity : 1;
     return fits(candidate, { cols, rows }, p)
+      && !spansExcluded(view.ground?.relief, p, span(candidate))
       && footprint(candidate, p).every(cell => occupied[cell.y * cols + cell.x]! < capacity)
       && (view.strictness === 'off' || !spansWall(candidate, p, { cols, rows }, view.ground));
   }
   function* openCells(candidate?: Token): Generator<Cell, undefined> {
     for (let i = 0; i < rows * cols; i++) {
       const p = { x: i % cols, y: Math.floor(i / cols) };
-      if (candidate ? free(candidate, p) : !occupied[i]) yield p;
+      if (candidate ? free(candidate, p) : !occupied[i] && !spansExcluded(view.ground?.relief, p)) yield p;
     }
   }
   const available = openCells().next().value;
@@ -195,6 +210,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
   function addAtCell(kind: 'add' | 'hero') {
     const dest = (!current && at) || available;
     if (!dest) return;
+    if (spansExcluded(view.ground?.relief, dest)) {
+      setCatalogError(msg('Выберите клетку внутри игрового поля.'));
+      return;
+    }
     select(undefined);
     place(dest);
     setModal(kind);
@@ -308,7 +327,8 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     if (!actor) return place(dest);
     if (actor !== current) choose(actor.id);
     if (sameCell(actor, dest) && (!waypoints.length || actor !== current)) return cancelPlan();
-    if (view.turn || ((view.ground?.blocked || actor.fearSource) && planMove(view.tokens, actor, null, dest, true, view.grid, undefined, view).reason)) place(dest);
+    if (view.turn || view.ground?.relief ||
+        ((view.ground?.blocked || actor.fearSource) && planMove(view.tokens, actor, null, dest, true, view.grid, undefined, view).reason)) place(dest);
     else send({ type: 'move', id: actor.id, from: { x: actor.x, y: actor.y }, turn: null, at: dest });
   }
   function toggle(t: Token) { send({ type: 'hide', id: t.id, hidden: !t.hidden }); }
@@ -346,6 +366,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         if (e.key === 'Escape') marks.close();
         return;
       }
+      if (terrain.placement?.tool === 'relief' && e.key === 'Escape') return terrain.close();
       if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable]')) return;
       if (terrain.placement) {
         if (e.key === 'Escape') terrain.close();
@@ -446,7 +467,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       </div>
       {signals.active ? signals.panel : preview && !view.paused ? <MovePreview actor={current} view={view} at={at} gm plan={plan}
         disabled={disabled} send={send} setWaypoints={setWaypoints} cancel={cancelPlan} /> :
-        <footer>{drawing ? <span>{terrain.placement ? msg('Стены и местность · Ctrl+Z — отменить') : marks.placement ? msg('Метки') : fog.placement ? msg('Туман · Ctrl+Z — отменить правку') : msg('Примерка')}{msg(' · Esc — выйти')}</span> : hp.undoButton ?? <span>{pending ? msg('Выберите реакции справа или разрешите пройти без них.')
+        <footer>{drawing ? <span>{terrain.placement?.tool === 'relief' ? msg('Рельеф · Ctrl+Z — отменить') : terrain.placement ? msg('Стены и местность · Ctrl+Z — отменить') : marks.placement ? msg('Метки') : fog.placement ? msg('Туман · Ctrl+Z — отменить правку') : msg('Примерка')}{msg(' · Esc — выйти')}</span> : hp.undoButton ?? <span>{pending ? msg('Выберите реакции справа или разрешите пройти без них.')
           : current?.health?.max && !lockedHero ? msg('Введите число. Enter — урон, Shift + Enter — лечение.')
           : current ? ru.gmHint : ru.cellHint}</span>}
           {sessionFeed}

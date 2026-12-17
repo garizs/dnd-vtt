@@ -1,5 +1,6 @@
 /** Built table, isolated campaign, synthetic addresses and a loopback-only HTTP/WS proxy. */
 import { strict as assert } from 'node:assert';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect } from 'node:net';
 import { resolve } from 'node:path';
@@ -115,7 +116,8 @@ try {
   async function invitation(address: string, onMaster = true) {
     for (const page of onMaster ? [gm, tv] : [tv]) {
       await page.getByTestId('invite-address').filter({ hasText: address }).waitFor();
-      assert.equal(await scan(page.locator('.invitation img')), address + '/j/' + code);
+      const sheet = existsSync(resolve(WEB_DIST, 'sheet/index.html'));
+      assert.equal(await scan(page.locator('.invitation img')), address + (sheet ? '/sheet/?code=' : '/j/') + code);
     }
     assert.equal(await chooser.inputValue(), address);
     assert.equal(master.latest().playUrl, address + '/play');

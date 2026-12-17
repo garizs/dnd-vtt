@@ -7,7 +7,8 @@ import { figure, type Figure } from './footprint.ts';
 import { reveal, dossier, type Reveal, type Dossier, type Enemy } from './reveal.ts';
 import { healthChange, healthLimit, type Health } from './health.ts';
 import { slotChange, type SpellSlots } from './slots.ts';
-import { deathSaves, heroProfile, profileId, type HeroProfile } from './profile.ts';
+import { balance, deathSaves, heroProfile, inventory, money, profileId, type HeroProfile, type SessionResult } from './profile.ts';
+export type { SessionResult };
 import { actRequest, type TurnActs } from './abilities.ts';
 import { castRequest, spellRange, type SpellRange } from './casting.ts';
 import { markChange, type MapMark, type PublicMark } from './marks.ts';
@@ -132,6 +133,11 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancelRecovery') }),
   z.object({ type: z.literal('transfer'), id, pin: z.string().regex(/^\d{6}$/) }),
   z.object({ type: z.literal('updateProfile'), id, revision, healthRevision: revision, slotRevision: revision, profile: heroProfile }),
+  z.object({ type: z.literal('reward'), id, revision, xp: balance, gp: balance }),
+  z.object({
+    type: z.literal('inventory'), id, revision, inventory, money, profile: heroProfile.optional(),
+    healthRevision: revision.optional(), slotRevision: revision.optional(),
+  }),
   z.object({ type: z.literal('curtain'), closed: z.boolean() }),
   look.extend({ type: z.literal('join'), code: z.string().regex(/^\d{4}$/), profile: heroProfile.optional() }),
   look.extend({ type: z.literal('addHero'), at: cell, reach }),
@@ -204,6 +210,7 @@ export const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('invite'), open: z.boolean() }),
   z.object({ type: z.literal('selectAddress'), origin: z.string().min(1).max(256) }),
   z.object({ type: z.literal('startSession') }),
+  z.object({ type: z.literal('finishSession') }),
   z.object({ type: z.literal('withdraw') }),
   z.object({ type: z.literal('chooseHero'), hero: id.nullable() }),
   z.object({ type: z.literal('decide'), request: id, accept: z.boolean() }),
@@ -283,7 +290,15 @@ export interface View {
   fogRevision?: number;
   /** GM only. Never include in the TV preview or public projection. */
   casts?: CastNotice[];
-  sheet?: Pick<HeroProfile, 'characterId' | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
+  /** Single result for the authenticated owner, even when the map is hidden. */
+  sessionResult?: SessionResult;
+  sessionFinished?: true;
+  /** GM only. The last confirmed result per hero, and number still playing. */
+  sessionResults?: SessionResult[];
+  activeTransfers?: number;
+  sheet?: Pick<HeroProfile, 'characterId' | 'transferId' | 'inventory' | 'money' | 'xp'
+    | 'pact' | 'resources' | 'concentration' | 'deathSaves'> & {
+    exhaustion?: number;
     build: string;
     level: number;
     revision: number;
@@ -334,7 +349,8 @@ export interface View {
   online?: string[];
   gmHeroes?: string[];
   /** Private reference for the GM, keyed by the token ID on this scene. */
-  heroCards?: Record<string, Pick<HeroProfile, 'level' | 'ac' | 'initiative' | 'size' | 'passivePerception' | 'darkvision'>>;
+  heroCards?: Record<string, Pick<HeroProfile, 'level' | 'ac' | 'initiative' | 'size' | 'passivePerception'
+    | 'darkvision' | 'money' | 'xp'> & { revision?: number }>;
   lobby?: { moderated: boolean; requests: Applicant[]; sheetHeroes: string[] };
 }
 export interface Applicant {
@@ -343,6 +359,7 @@ export interface Applicant {
   color: string;
   portrait?: string | null;
   sheet: boolean;
+  nextSession?: boolean;
   hero?: string;
   recovery?: boolean;
 }

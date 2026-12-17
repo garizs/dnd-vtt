@@ -122,7 +122,7 @@ export function DisplayImpacts({ impacts, tokens, roll }: Props) {
             <span className="sr-only">{token.name} · </span>
             {'corrected' in hit ? <strong>{msg('Отменено')}</strong> : <>
               <strong data-testid="tv-loss">{hit.lost ? '−' + hit.lost : '0'}</strong>
-              {hit.absorbed > 0 && <span data-testid="tv-absorbed"><Shield aria-label={msg('Временные HP')} />−{hit.absorbed}</span>}
+              {hit.absorbed > 0 && <span data-testid="tv-absorbed"><Shield aria-label={msg('Временные хиты')} />−{hit.absorbed}</span>}
             </>}
           </div>
         </>}

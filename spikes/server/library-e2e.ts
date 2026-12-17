@@ -85,7 +85,7 @@ try {
   await editor.locator('input[type=file]').setInputFiles(resolve(WEB_DIST, 'icon-192.png'));
   await editor.locator('.crop canvas').waitFor();
   await editor.locator('summary').click();
-  await editor.getByLabel('Максимум HP').fill('23');
+  await editor.getByLabel('Максимум хитов').fill('23');
   await editor.getByLabel('КД', { exact: true }).fill('15');
   await editor.getByLabel('Досягаемость').fill('10');
   await editor.getByLabel('Заметка мастера').fill(note);
@@ -150,11 +150,11 @@ try {
   assert.equal(await editor.getByLabel('Количество').inputValue(), '2');
   assert(await editor.getByLabel('Скрыть от игроков').isChecked());
   await editor.locator('summary').click();
-  assert.equal(await editor.getByLabel('Максимум HP').inputValue(), '23');
+  assert.equal(await editor.getByLabel('Максимум хитов').inputValue(), '23');
   assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
   assert.equal(await editor.getByLabel('Досягаемость').inputValue(), '10');
   assert.equal(await editor.getByLabel('Заметка мастера').inputValue(), note);
-  await editor.getByLabel('Максимум HP').fill('12');
+  await editor.getByLabel('Максимум хитов').fill('12');
   await fits(editor);
   await editor.getByText('Поставить на карту').click();
   await gm.locator('.details h3').getByText(mob + ' 1').waitFor();

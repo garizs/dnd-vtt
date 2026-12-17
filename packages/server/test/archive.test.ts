@@ -193,9 +193,28 @@ it.each([true, false])('round-trips UVTT walls, light, grid and raster shared wi
   expect(restored.scenes[1]!.asset).toBe(id);
   const maps = new MapTiles(dest);
   expect(maps.info(id)).toEqual(new MapTiles(db).info(source));
+  expect(maps.libraryKey(id)).toBe(new MapTiles(db).libraryKey(source));
+  if (reuse) expect(maps.libraryKey(id)).not.toBe(maps.libraryKey(digest(png)));
   expect(contents(dest).maps).toEqual((reuse ? [id, digest(png)] : [id]).sort());
   expect(await maps.tile(id, currentScene(restored).grid!, 0, 0, 0)).toBeTruthy();
   expect(await importCampaign(exportCampaign(dest, restored), database())).toEqual(restored);
+});
+
+it('rejects relief outside the grid, noncanonical transition keys and exclusions obscuring a token', async () => {
+  const db = database();
+  for (const invalid of [
+    { heights: { '16,0': 5 }, edges: {} },
+    { heights: {}, edges: { '15,7,E': 'cliff' } },
+    { heights: {}, edges: { '02,4,E': 'cliff' } },
+    { heights: {}, edges: {}, bounds: { x: 0, y: 0, width: 17, height: 7 } },
+    { heights: {}, edges: {}, excluded: { '10,4': true } },
+  ]) {
+    const files = unzipSync(exportCampaign(db, loadCampaign()));
+    const root = meta(files);
+    Object.assign(currentScene(root.campaign), { terrain: { walls: [], relief: invalid } });
+    files['campaign.json'] = encode(root);
+    await expect(importCampaign(pack(files), database())).rejects.toThrow();
+  }
 });
 
 it('rejects unsafe ZIP members, duplicate names, forged headers, bad CRC, missing files and truncated input', async () => {

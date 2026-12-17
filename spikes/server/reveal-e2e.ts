@@ -40,7 +40,7 @@ await rehearseTable('reveal-e2e', async ({
   await editor.getByLabel('Имя', { exact: true }).fill(name);
   await editor.getByLabel('Скорость').fill('35');
   await editor.locator('summary').click();
-  await editor.getByLabel('Максимум HP').fill('40');
+  await editor.getByLabel('Максимум хитов').fill('40');
   await editor.getByLabel('КД', { exact: true }).fill('18');
   await editor.getByLabel('Заметка мастера').fill(note);
   await editor.getByTestId('creature-toggle').click();
@@ -89,7 +89,7 @@ await rehearseTable('reveal-e2e', async ({
   await token(gm).locator('.token-locked').waitFor();
   await token(gm).locator('.token-health[data-mode=exact]').waitFor();
   await token(gm).hover();
-  await token(gm).locator('.token-summary').filter({ hasText: 'Состояния скрыты · HP скрыты' }).waitFor();
+  await token(gm).locator('.token-summary').filter({ hasText: 'Состояния скрыты · Хиты скрыты' }).waitFor();
   await capture(gm, 'gm-private-1366');
   for (const page of [gm, ...pages]) {
     const ownHP = page.locator('.board [data-id="' + mira + '"] .token-health');
@@ -278,7 +278,7 @@ await rehearseTable('reveal-e2e', async ({
   await token(gm).locator('.token-locked').waitFor();
   for (const page of pages) {
     await token(page).locator('.token-health, .condition-ring').waitFor({ state: 'detached' });
-    assert.doesNotMatch((await token(page).getAttribute('aria-description'))!, /Опутан|Испуг|инеем|HP/);
+    assert.doesNotMatch((await token(page).getAttribute('aria-description'))!, /Опутан|Испуг|инеем|Хиты/);
   }
   shown.name = '???';
   await reveal('name', false);

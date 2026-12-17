@@ -49,10 +49,10 @@
 .creature-columns button { scroll-margin-block: 26px 3px; }
 dialog:has(> .creature-facts) { width: min(620px, calc(100vw - 32px)); padding: 20px; }
 .creature-facts { overflow-wrap: anywhere; }
-.creature-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; }
-.creature-facts dl > div { padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
-.creature-facts dt { color: var(--muted); }
-.creature-facts dd { margin: 0; }
+.creature-facts > dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; }
+.creature-facts > dl > div { padding-bottom: 4px; border-bottom: 1px solid var(--edge); }
+.creature-facts > dl dt { color: var(--muted); }
+.creature-facts > dl dd { margin: 0; }
 .creature-facts small { color: var(--gold); }
 .creature-facts p { font-size: 14px; margin: 8px 0; }
 .creature-source {
@@ -60,7 +60,6 @@ dialog:has(> .creature-facts) { width: min(620px, calc(100vw - 32px)); padding: 
   background: var(--bg);
   padding: 14px;
   max-height: 45dvh;
-  white-space: pre-wrap;
   overflow: auto;
   line-height: 1.5;
 }

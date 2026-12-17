@@ -81,7 +81,7 @@ try {
       await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
       await page.getByTestId('sheet-address').waitFor();
       await page.getByTestId('sheet-code').waitFor();
-      await page.locator('.session-profile').getByText('HP 7/10', { exact: true }).waitFor();
+      await page.locator('.session-profile').getByText('Хиты 7/10', { exact: true }).waitFor();
       const { count, selected, hero } = await saved(page);
       assert(count === 1 && selected === original.id && hero.id === original.id);
       assert.equal(hero.name, name);

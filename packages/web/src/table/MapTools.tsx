@@ -66,7 +66,8 @@ export function useMapImport({ disabled, revision, compare, original }: {
       const current = !file || map.id === previous?.id;
       if (!signal.aborted) setSource({ ...map, revision, current, initial: current ? previous?.initial ?? map.initial : map.initial });
     } catch (reason) {
-      if (!signal.aborted) setFailure(reason instanceof Error && reason.message ? reason.message : msg('Не удалось открыть карту.'));
+      if (!signal.aborted) setFailure(reason instanceof Error && !(reason instanceof TypeError) && reason.message
+        ? reason.message : msg('Не удалось открыть карту. Проверьте связь со столом.'));
     } finally {
       if (!signal.aborted) setLoading(false);
     }

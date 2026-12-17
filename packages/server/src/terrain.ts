@@ -1,5 +1,7 @@
 import { clipWall, compileWalls, visibleWalls } from '@vtt/shared/table/barriers.ts';
 import { fillFog, paintFog, revealedCells } from '@vtt/shared/table/fog.ts';
+import { hasRelief, reliefFits, spansExcluded, visibleRelief } from '@vtt/shared/table/relief.ts';
+import { span } from '@vtt/shared/table/footprint.ts';
 import { defaultGrid, inBounds, type Cell, type Command, type Grid, type View } from '@vtt/shared/table/protocol.ts';
 import { drawWalls, onGrid, setMaterial, wallPaths, type Ground, type Terrain, type Wall } from '@vtt/shared/table/terrain.ts';
 import type { Campaign, Scene } from './locations.ts';
@@ -36,6 +38,7 @@ export function sourceTerrain(scene: Scene, maps: MapTiles): Terrain | undefined
 // Shrinking across a marked cell or wall needs an explicit edit first.
 export function resizeTerrain(terrain: Terrain, before: Grid, after: Grid): Terrain | undefined {
   if (!terrain.walls.every(w => onGrid(w.from, after) && onGrid(w.to, after))) return;
+  if (terrain.relief && !reliefFits(terrain.relief, after)) return;
   if (!terrain.difficult || (before.rows === after.rows && before.cols === after.cols)) return terrain;
   const packed = new Uint8Array(Math.ceil(after.cols * after.rows / 4));
   for (const index of revealedCells(terrain.difficult, before)!) {
@@ -44,7 +47,7 @@ export function resizeTerrain(terrain: Terrain, before: Grid, after: Grid): Terr
     const i = y * after.cols + x;
     packed[i >> 2]! |= 8 >> (i % 4);
   }
-  return { walls: terrain.walls, difficult: Array.from(packed, n => n.toString(16)).join('') };
+  return { ...terrain, difficult: Array.from(packed, n => n.toString(16)).join('') };
 }
 
 type Mask = { cols: number; rows: number; blocked?: string };
@@ -95,7 +98,8 @@ export function terrainFor(scene: Scene, gm: boolean): Projection {
     if (!/[^0]/.test(difficult)) difficult = undefined;
   }
   const blocked = exposedSteps(mask(terrain.walls, board), board, fog);
-  const ground: Ground | undefined = blocked || difficult ? { blocked, difficult } : undefined;
+  const relief = gm ? terrain.relief : visibleRelief(terrain.relief, board, fog);
+  const ground: Ground | undefined = blocked || difficult || relief ? { blocked, difficult, relief } : undefined;
   const result: Projection = gm ? { terrain, ground } : { ink: walls.length ? wallPaths(walls) : undefined, ground };
   if (!gm) publicViews.set(terrain, { cols, rows, fog, result });
   return result;
@@ -117,13 +121,21 @@ export function changeTerrain(campaign: Campaign, scene: Scene, maps: MapTiles, 
   const old = scene.terrain ?? { walls: [] };
   let terrain: Terrain | undefined;
   switch (change.kind) {
+    case 'relief': {
+      const { relief } = change;
+      if (!reliefFits(relief, board)) return 'invalid';
+      if (scene.tokens.some(t => spansExcluded(relief, t, span(t)))) return 'fit';
+      terrain = { ...old, relief: hasRelief(relief) ? relief : undefined };
+      break;
+    }
     case 'reset':
       terrain = sourceTerrain(scene, maps);
+      if (old.relief) terrain = { ...(terrain ?? { walls: [] }), relief: old.relief };
       break;
     case 'brush': {
       if (!change.points.every(p => inBounds(p, board))) return 'invalid';
       const updated = paintFog(old.difficult ?? fillFog(board, false), board, change, change.difficult);
-      terrain = { walls: old.walls, difficult: /[^0]/.test(updated) ? updated : undefined };
+      terrain = { ...old, difficult: /[^0]/.test(updated) ? updated : undefined };
       break;
     }
     case 'draw': {

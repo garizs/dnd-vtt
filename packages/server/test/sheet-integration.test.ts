@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
@@ -195,6 +197,244 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   const wire = JSON.stringify(client.traffic);
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
+
+function imported(code: string, suffix = 'one') {
+  const claim = join(code, 'character-' + suffix);
+  claim.profile.transferId = 'export-' + suffix;
+  claim.profile.inventory = [{
+    uid: 'item-' + suffix, baseId: null, magicId: null, custom: { name: 'Находка ' + suffix, desc: 'Личная вещь' },
+    qty: 2, equipped: false, attuned: false,
+  }];
+  claim.profile.xp = 170;
+  claim.profile.money = { gp: 18, cp: 4, sp: 3, ep: 0, pp: 0 };
+  return claim;
+}
+
+async function admit(gm: Client, client: Client, claim: ReturnType<typeof imported>) {
+  const submitted = ack(await client.send(claim));
+  expect(submitted.waiting?.choices).toEqual([]);
+  expect(submitted.key).toBeUndefined();
+  const before = client.traffic.length;
+  const { request } = gm.view.lobby!.requests.at(-1)!;
+  ack(await gm.send({ type: 'decide', request, accept: true }));
+  const { id, key } = ack(client.traffic[before]!);
+  expect(id).toBe(client.view.self);
+  expect(key).toBeTruthy();
+  return { id: id!, key: key! };
+}
+
+it('requires approval even in quick entry and rejects reassignments, clashing receipts and duplicate claims', async () => {
+  const { app, gm, player, tv, code } = await setup();
+  const claim = imported(code);
+  const second = await connect(app);
+  const forged = imported(code, 'two');
+  forged.profile.transferId = claim.profile.transferId;
+  expect(await second.send({ ...claim, profile: { ...claim.profile, xp: undefined } })).toEqual(rejected('invalid'));
+  expect(ack(await second.send(forged)).waiting).toBeDefined();
+  const request = gm.view.lobby!.requests[0]!.request;
+  const { id } = await admit(gm, player, claim);
+  expect(second.traffic.at(-1)).toEqual(rejected('stale'));
+  expect(await gm.send({ type: 'decide', request, accept: true })).toEqual(rejected('stale'));
+  expect(await second.send(forged)).toEqual(rejected('duplicateHero'));
+  expect(await second.send(join(code, claim.profile.characterId))).toEqual(rejected('duplicateHero'));
+  expect(await second.send({ ...claim, profile: { ...claim.profile, transferId: 'new-transfer' } })).toEqual(rejected('differentBuild'));
+  for (const profile of [undefined, forged.profile]) {
+    const { pin } = ack(await second.send({ type: 'recover', profile }));
+    expect(await gm.send({ type: 'transfer', id, pin: pin! })).toEqual(rejected('differentBuild'));
+  }
+  expect(ack(await second.send(claim)).waiting!.recovery).toBe(true);
+  expect(gm.view.activeTransfers).toBe(1);
+  const finish = { type: 'finishSession' } as const;
+  for (const guest of [player, second, tv]) expect(await guest.send(finish)).toEqual(rejected('access'));
+  ack(await gm.send(finish));
+  expect(second.traffic.at(-1)).toEqual(rejected('code'));
+  privateTraffic(second, '"key"', '"view"', 'export-one', 'character-one', 'item-one');
+  expect(player.view.sessionResult?.transferId).toBe(claim.profile.transferId);
+  privateTraffic(tv, 'sessionResult', 'sessionFinished', 'activeTransfers', 'transferId', '"inventory"', '"money"');
+});
+
+it('persists authoritative rewards, inventory, slots, HP and conditions, then issues one private result by ID after restart', async () => {
+  const path = database();
+  const { app, gm, tv, player, code, key } = await setup(path);
+  const peer = await connect(app);
+  const claim = imported(code);
+  const { id, key: seat } = await admit(gm, player, claim);
+  const other = await admit(gm, peer, imported(code, 'two'));
+  expect(gm.view.activeTransfers).toBe(2);
+  expect(gm.view.heroCards?.[id]).not.toHaveProperty('inventory');
+  const reward = { type: 'reward', id, revision: 0, xp: 15, gp: 4 } as const;
+  for (const visitor of [player, peer, tv]) expect(await visitor.send(reward)).toEqual(rejected('access'));
+  ack(await gm.send(reward));
+  expect(await gm.send(reward)).toEqual(rejected('stale'));
+  expect(await gm.send({ ...reward, revision: 1, xp: 1_000_000_000 })).toEqual(rejected('range'));
+  expect(gm.view.heroCards?.[id]).toMatchObject({ xp: 185, money: { gp: 22 }, revision: 1 });
+  const pack = { type: 'inventory', id, revision: 1, inventory: [{ ...claim.profile.inventory![0]!, qty: 1 }],
+    money: { ...claim.profile.money!, gp: 20 } } as const;
+  for (const visitor of [peer, tv, gm]) expect(await visitor.send({ ...pack, inventory: [] })).toEqual(rejected('access'));
+  const items = [...pack.inventory];
+  ack(await player.send({ ...pack, inventory: items }));
+  expect(await player.send({ ...pack, inventory: [] })).toEqual(rejected('stale'));
+  expect(await player.send({ ...pack, revision: 2, inventory: [...items, ...items] })).toEqual(rejected('invalid'));
+  const itemWithNote = { ...items[0]!, notes: 'Это поле не должно быть принято' };
+  expect(await player.send({ ...pack, revision: 2, inventory: [itemWithNote] })).toEqual(rejected('invalid'));
+  expect(await player.send({ type: 'updateProfile', id, context: gm.view.locationId, revision: 2,
+    slotRevision: 0, healthRevision: 0, profile: { ...claim.profile, transferId: undefined } })).toEqual(rejected('access'));
+  ack(await gm.send({ type: 'turn', id }));
+  ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'damage', amount: 9 } }));
+  ack(await gm.send({ type: 'inspiration', id, revision: 0, active: true }));
+  const action = cast(player);
+  ack(await player.send(action));
+  ack(await player.send({ type: 'adjust', id, context: player.view.locationId, revision: player.view.sheet!.revision,
+    change: { kind: 'counter', resource: claim.profile.resources[0]!.id, delta: 1 } }));
+  ack(await gm.send({ type: 'action', id, revision: token(gm, id).actions!.revision,
+    initiativeRevision: gm.view.initiative!.revision, change: { kind: 'conditions', conditions: { restrained: true }, fearSource: null } }));
+  const latest = player.view.sheet;
+  const turn = gm.view.turn;
+  await app.close();
+
+  const restored = await setup(path);
+  ack(await restored.player.send({ type: 'login', key: seat }));
+  expect(restored.player.view.sheet).toEqual(latest);
+  expect(restored.player.view.sheet).toMatchObject({ inventory: items, money: pack.money, xp: 185 });
+  const before = token(restored.player).slots;
+  await restored.player.send(action);
+  expect(token(restored.player).slots).toEqual(before);
+  const finish = { type: 'finishSession' } as const;
+  ack(await restored.gm.send(finish));
+  expect(restored.gm.view.turn).toEqual(turn);
+  expect(restored.gm.view.activeTransfers).toBeUndefined();
+  expect(restored.gm.view.invite).toBeUndefined();
+  expect(restored.gm.view.sessionResults).toHaveLength(2);
+  expect(await restored.gm.send(finish)).toEqual(rejected('stale'));
+  expect(await restored.player.send({ ...pack, inventory: [] })).toEqual(rejected('access'));
+  const delivered = restored.player.view.sessionResult;
+  expect(delivered).toEqual({
+    kind: 'dnd-result', version: 1, characterId: 'character-one', transferId: 'export-one', name: claim.name,
+    hp: { current: 11, max: 24, temp: 0 }, inspiration: true, conditions: ['restrained'], exhaustion: 0,
+    slotsUsed: [1, 2, 0, 0, 0, 0, 0, 0, 0],
+    resources: [{ id: 'gift:character-one', used: 1 }], pactUsed: 1, concentration: { id: 'veil-character-one', slot: 2 },
+    inventory: items, money: pack.money, xp: 185,
+  });
+  const second = await connect(restored.app);
+  ack(await second.send({ type: 'login', key: other.key }));
+  expect(second.view.sessionResult?.transferId).toBe('export-two');
+  for (const client of [peer, second]) privateTraffic(client, key, seat, 'character-one', 'export-one', 'item-one', 'sessionResults');
+  for (const client of [player, restored.player]) privateTraffic(client, key, other.key, 'character-two', 'export-two', 'item-two', 'sessionResults');
+  for (const display of [tv, restored.tv]) privateTraffic(display, key, seat, other.key, 'sessionResult', 'inventory', 'money', 'xp":');
+  expect(JSON.stringify(restored.gm.view.preview)).not.toMatch(/sessionResult|character-one|transferId/);
+  const archive = await restored.app.inject({ method: 'POST', url: '/api/table/campaigns/export', headers: {
+    authorization: 'Bearer ' + restored.key, 'if-match': String(restored.gm.view.campaign!.version),
+  } });
+  expect(archive.statusCode).toEqual(200);
+  const results = restored.gm.view.sessionResults;
+  await restored.app.close();
+  const final = await setup(path);
+  expect(final.gm.view.sessionResults).toEqual(results);
+  expect(final.gm.view.sessionResults).toContainEqual(delivered);
+  ack(await final.player.send({ type: 'login', key: seat }));
+  expect(final.player.view.sessionResult).toEqual(delivered);
+  ack(await final.gm.send({ type: 'startSession' }));
+  expect(final.player.traffic.at(-1)).toEqual(rejected('login'));
+  expect(await final.player.send({ type: 'login', key: seat })).toEqual(rejected('login'));
+  const next = imported(final.gm.view.invite!.slice(-4));
+  expect(await final.player.send(next)).toEqual(rejected('stale'));
+  next.profile.transferId = 'another-evening';
+  const renewed = await admit(final.gm, final.player, next);
+  expect(renewed.id).toBe(id);
+  expect(final.player.view.sessionResult).toBeUndefined();
+  expect(final.player.view.turn).toBe(turn);
+  expect(token(final.player).slots).toEqual(before);
+  expect(final.player.view.sheet).toMatchObject({ xp: 185, money: pack.money, inventory: items });
+  expect(token(final.player).actions?.action).toBe('used');
+  ack(await final.gm.send({ type: 'reward', id, revision: final.player.view.sheet!.revision, xp: 0, gp: 1 }));
+  expect(final.gm.view.sessionResults).toContainEqual(delivered);
+  ack(await final.gm.send(finish));
+  expect(final.player.view.sessionResult).toEqual({ ...delivered, transferId: 'another-evening', money: { ...pack.money, gp: 21 } });
+  expect(final.gm.view.sessionResults).toHaveLength(2);
+  ack(await final.gm.send({ type: 'startSession' }));
+  expect(await final.player.send(imported(final.gm.view.invite!.slice(-4)))).toEqual(rejected('stale'));
+});
+
+it('synchronizes equipment with its build, without letting a profile overwrite XP or reset during combat', async () => {
+  const { gm, player, code } = await setup();
+  const claim = imported(code);
+  const { id } = await admit(gm, player, claim);
+  const inventory = [{ ...claim.profile.inventory![0]!, equipped: true }];
+  const profile = { ...claim.profile, ac: 17, inventory, xp: 900 };
+  const equipped = { type: 'inventory' as const, id, revision: 0, slotRevision: 0, healthRevision: 0,
+    context: player.view.locationId, inventory, money: profile.money!, profile };
+  expect(await player.send({ ...equipped, profile: undefined })).toEqual(rejected('differentBuild'));
+  ack(await player.send(equipped));
+  expect(gm.view.heroCards![id]).toMatchObject({ ac: 17, xp: 170 });
+  expect(player.view.sheet).toMatchObject({ inventory, xp: 170 });
+  ack(await gm.send({ type: 'turn', id }));
+  expect(await player.send({ ...equipped, revision: 1, slotRevision: 1, healthRevision: 1,
+    profile: claim.profile, inventory: claim.profile.inventory! })).toEqual(rejected('spendingConflict'));
+  expect(gm.view.heroCards![id]!.ac).toBe(17);
+  ack(await gm.send({ type: 'turn', id: null }));
+  ack(await gm.send({ type: 'finishSession' }));
+  ack(await gm.send({ type: 'startSession' }));
+  const next = imported(gm.view.invite!.slice(-4));
+  Object.assign(next.profile, { transferId: 'second-receipt', level: 11, xp: 200 });
+  const renewed = await admit(gm, player, next);
+  expect(renewed.id).toBe(id);
+  expect(gm.view.heroCards![id]).toMatchObject({ level: 11, xp: 200 });
+  expect(player.view.sheet?.inventory).toEqual(next.profile.inventory);
+});
+
+it('supports a table-created character without sending a private result to the GM or renewing its login', async () => {
+  const { app, gm, player, code, tv } = await setup();
+  const claim = imported(code);
+  delete claim.profile.transferId;
+  const { key, id } = ack(await player.send(claim));
+  expect(gm.view.activeTransfers).toBe(1);
+  ack(await gm.send({ type: 'reward', id: id!, revision: 0, xp: 10, gp: 0 }));
+  ack(await gm.send({ type: 'finishSession' }));
+  expect(player.view.sessionFinished).toBe(true);
+  expect(player.view.sheet!.xp).toBe(180);
+  expect(gm.view.sessionResults).toBeUndefined();
+  privateTraffic(tv, 'sessionFinished', 'item-one');
+  ack(await gm.send({ type: 'startSession' }));
+  const other = await connect(app);
+  ack(await other.send({ type: 'login', key: key! }));
+  expect(other.view.sessionFinished).toBeUndefined();
+  expect(other.view.sheet!.xp).toBe(180);
+});
+
+it('recovers the confirmed result from WAL after a forced host stop without close or checkpoint', async () => {
+  const path = database();
+  const { app, gm, player, code } = await setup(path);
+  const { id, key } = await admit(gm, player, imported(code));
+  ack(await gm.send({ type: 'reward', id, revision: 0, xp: 7, gp: 9 }));
+  ack(await gm.send({ type: 'action', id, revision: 0, initiativeRevision: gm.view.initiativeRevision!,
+    change: { kind: 'conditions', conditions: { exhaustion: 2 }, fearSource: null } }));
+  expect(player.view.sheet!.exhaustion).toBe(2);
+  expect(effectiveSpeed(token(player))).toBe(17);
+  await app.close();
+
+  const child = fork(new URL('./session-crash-worker.ts', import.meta.url), [path],
+    { execArgv: [], windowsHide: true, timeout: 12_000 });
+  const exited = once(child, 'exit');
+  try {
+    const response = await Promise.race([once(child, 'message'), exited]);
+    expect(response[0]).toBe('confirmed');
+    expect(child.kill('SIGKILL')).toBe(true);
+  } finally {
+    if (!child.killed && child.exitCode == null) child.kill('SIGKILL');
+    await exited;
+  }
+  expect(statSync(path + '-wal').size).toBeGreaterThan(0);
+  const next = await setup(path);
+  expect(next.gm.view.activeTransfers).toBeUndefined();
+  expect(next.gm.view.sessionResults).toHaveLength(1);
+  expect(next.gm.view.sessionResults![0]).toMatchObject({
+    transferId: 'export-one', money: { gp: 27 }, xp: 177, exhaustion: 2,
+  });
+  ack(await next.player.send({ type: 'login', key }));
+  expect(next.player.view.sessionResult).toEqual(next.gm.view.sessionResults![0]);
+  expect(next.player.view.sessionFinished).toBe(true);
+  privateTraffic(next.tv, 'sessionResult', 'inventory', 'transferId', key);
+}, 20_000);
 
 it.each([false, true])('sends only confirmed hero references to the GM (moderated: %s)', async moderated => {
   const { app, gm, player, tv, code } = await setup();

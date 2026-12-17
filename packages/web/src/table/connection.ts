@@ -91,7 +91,7 @@ async function readMap(url: string, file?: File, signal?: AbortSignal): Promise<
   if (file) headers.set('Content-Type', 'application/octet-stream');
   const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store', signal });
   if (!result.ok) {
-    const message = result.status === 400 ? (await result.json()).message : undefined;
+    const message = result.status === 400 ? (await result.json().catch(() => ({}))).message : undefined;
     throw new Error(message ?? (result.status === 413 ? msg('Размер файла превышает 160 МиБ.') : msg('Не удалось загрузить карту.')));
   }
   const source = await result.json();

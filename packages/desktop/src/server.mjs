@@ -46,7 +46,8 @@ export async function run(home, args) {
   if (test && !process.connected) throw Error('Нужен локальный процесс проверки.');
   const requested = test ? 0 : values.port === undefined ? undefined : Number(values.port);
   if (requested !== undefined && (!Number.isInteger(requested) || requested < 0 || requested > 65535)) throw Error('Некорректный порт.');
-  const lan = test || values.local ? [] : lanAddresses();
+  // Exercise the same QR path on an isolated, loopback-only test host.
+  const lan = test ? [{ ip: '127.0.0.1', iface: '' }] : values.local ? [] : lanAddresses();
   const secure = test || values.local ? undefined : readHttps(home);
   const db = test ? join(mkdtempSync(join(home, 'browser-')), 'test.sqlite') : join(home, 'rehearsal.sqlite');
   const saved = !test && await beforeUpdate(home);

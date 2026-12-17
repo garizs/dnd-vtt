@@ -8,6 +8,7 @@ import { type MovePlan } from '@vtt/shared/table/movement.ts';
 import { maxWaypoints } from '@vtt/shared/table/terrain.ts';
 import type { Send } from './connection.ts';
 import { MovementModeSelect, MovementNotes } from './SpeedControls.tsx';
+import { ReliefNote } from './ReliefInk.tsx';
 import { ru } from './ru.ts';
 import './waypoints.css';
 
@@ -123,6 +124,7 @@ export function MovePreview({ actor, view, plan, at, gm, send, disabled, cancel,
     <div aria-live="polite">
       <strong>{coord(actor)} → {coord(at)}{path && ' · ' + path.cost + ' ' + ru.feet}</strong>
       <span>{details}</span>
+      <ReliefNote {...{ actor, view, at }} path={path?.cells} />
       {pinned && <small>{full ? msg('Выберите конечную клетку') : msg('Выберите следующую клетку')}</small>}
       {risk && <span className="move-risk" data-testid="move-risk"><TriangleAlert />{msg('Риск атаки по возможности')}</span>}
     </div>

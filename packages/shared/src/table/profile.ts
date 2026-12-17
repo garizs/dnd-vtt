@@ -81,8 +81,35 @@ const spell = z.strictObject({
   .refine(s => s.fixedSlot === null ? s.resourceId === null : s.resourceId !== null && s.level > 0 && s.fixedSlot >= s.level);
 
 const uniqueIds = (rows: { id: string }[]) => new Set(rows.map(row => row.id)).size === rows.length;
+// A file receipt, never a seat credential. The GM approves each handoff.
+export const transferId = z.string().min(6).max(128).regex(/^[A-Za-z0-9_-]+$/);
+// Wire/storage bounds, independent of level or rulebook economy. Only
+// player-defined descriptions travel. Private item notes remain in the PWA.
+export const balance = z.int().min(0).max(1_000_000_000);
+export const money = z.strictObject({ cp: balance, sp: balance, ep: balance, gp: balance, pp: balance });
+const item = z.strictObject({
+  uid: z.string().min(1).max(128).regex(/^[A-Za-z0-9_:-]+$/),
+  baseId: id.nullable(), magicId: id.nullable(),
+  custom: z.strictObject({
+    name: z.string().min(1).max(128), desc: z.string().max(2048).optional(),
+    weight: z.number().min(0).max(1_000_000).optional(),
+  }).nullable(),
+  qty: z.int().positive().max(1_000_000),
+  equipped: z.boolean(), attuned: z.boolean(),
+  twoHanded: z.boolean().optional(), offHand: z.boolean().optional(),
+}).refine(i => !!i.custom !== !!(i.baseId || i.magicId));
+export const inventory = list(item, 512).refine(items => new Set(items.map(i => i.uid)).size === items.length);
+const possessions = { inventory: inventory.optional(), money: money.optional(), xp: balance.optional() };
+function completePossessions(value: { inventory?: unknown; money?: unknown; xp?: number; transferId?: string }) {
+  // Pre-transfer profiles never carried a pack. A new export must round-trip
+  // using the strict result format expected by the personal sheet.
+  if (value.inventory === undefined) return !value.transferId && value.money === undefined && value.xp === undefined;
+  return value.money !== undefined && value.xp !== undefined;
+}
 const profile = z.strictObject({
   version: z.literal(1), characterId: id,
+  transferId: transferId.optional(),
+  ...possessions,
   name: z.string().min(1).max(32).regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/).refine(name => name === name.trim()),
   level: z.int().min(1).max(20), // PHB 2014 p. 15, Character Advancement
   speed: z.int().min(0).max(999), ac: z.int().min(0).max(999), initiative: bonus,
@@ -106,7 +133,7 @@ const profile = z.strictObject({
   spells: list(spell, 512),
   // The character may have changed prepared spells since casting this one.
   concentration: z.strictObject({ id, slot: spellLevel }).nullable(),
-}).refine(p => {
+}).refine(completePossessions).refine(p => {
   // PHB 2014 pp. 7, 291. The sheet already displays the exhausted walking speed.
   if (p.travel) {
     const level = p.travel.conditions?.exhaustion ?? 0;
@@ -133,3 +160,19 @@ const profile = z.strictObject({
 
 export const heroProfile = z.unknown().refine(fitsProfile).pipe(profile);
 export type HeroProfile = z.infer<typeof heroProfile>;
+
+/** A closed evening contains only fields owned by the table. Do not export
+ * whole bindings, sockets, per-turn state, other sheets, or private rolls. */
+export const sessionResult = z.strictObject({
+  kind: z.literal('dnd-result'), version: z.literal(1),
+  characterId: id, transferId, name: profile.shape.name,
+  inventory, money, xp: balance,
+  hp: profile.shape.hp, deathSaves: deathSaves.optional(), inspiration: z.boolean(),
+  exhaustion: movementConditions.shape.exhaustion,
+  slotsUsed: counts, pactUsed: slotCount,
+  resources: list(z.strictObject({ id, used: counter }), 128).refine(uniqueIds),
+  conditions: z.array(z.enum(['grappled', 'restrained', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'prone']))
+    .max(7).refine(flags => new Set(flags).size === flags.length),
+  concentration: profile.shape.concentration,
+}).refine(r => r.hp.current ? !r.deathSaves : !r.concentration);
+export type SessionResult = z.infer<typeof sessionResult>;

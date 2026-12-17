@@ -6,7 +6,7 @@ import { creature, monsterId, sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { libraryInput } from '@vtt/shared/table/library.ts';
 import { command, defaultReach } from '@vtt/shared/table/protocol.ts';
 
-it('offers every SRD 5.1 heading as a valid local template without importing English text into a scene', () => {
+it('offers every Russian SRD 5.1 card as a valid local template', () => {
   // SRD 5.1, pp. 261–357, 366–403. Alternate forms belong to their base creature.
   const rows = searchMonsters('');
   expect(new Set(rows.map(row => row.id)).size).toBe(317);
@@ -22,7 +22,10 @@ it('offers every SRD 5.1 heading as a valid local template without importing Eng
     const { mob, summary, text } = monsterDetails(row.id)!;
     expect(summary).toEqual(row);
     expect(text.length).toBeGreaterThan(100);
-    expect(JSON.stringify(mob)).not.toContain('Armor Class');
+    expect(text).toMatch(/\nКласс Доспеха \d+[^\n]*\nХиты \d+/);
+    expect(text.replaceAll(/(?<=\d|\b)d(?=\d)/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(mob.creature?.attacks.every(attack => !/[A-Za-z]/.test(attack.name))).toBe(true);
+    expect(JSON.stringify(mob)).not.toContain('Класс Доспеха');
     expect(libraryInput.parse(mob)).toEqual(mob);
     const placement = command.parse({ ...mob, type: 'add', at: { x: 1, y: 1 }, count: 12, hidden: true });
     expect(placement.type === 'add' && placement.creature?.srd).toBe(row.id);
@@ -38,7 +41,7 @@ it('matches the actual playable values to all 317 printed blocks and 514 attacks
   expect(defaultReach).toBe(5);
   for (const entry of monsters) {
     const { summary, mob, text } = monsterDetails(entry.id)!;
-    const printed = text.split('Variant:')[0]!;
+    const printed = entry.text.split('Variant:')[0]!;
     const at = entry.id + ', SRD 5.1 p. ' + entry.page;
     expect(summary.page, at).toBe(entry.page);
     expect(printed, at).toMatch(new RegExp('\\nArmor Class ' + mob.ac + '\\b'));
@@ -62,6 +65,7 @@ it('matches the actual playable values to all 317 printed blocks and 514 attacks
     const reaches: number[] = [];
     for (const [index, attack] of traits.attacks.entries()) {
       const line = lines[index]!;
+      expect(text, at).toContain('\n' + attack.name + '. ');
       expect(Number(/([+-]\d+) to hit/.exec(line)?.[1]), at).toBe(attack.hit);
       const reach = /reach (\d+) ft\./.exec(line);
       if (reach) reaches.push(Number(reach[1]));
@@ -71,6 +75,20 @@ it('matches the actual playable values to all 317 printed blocks and 514 attacks
     expect(mob.reach, at).toBe(reaches.length ? Math.max(...reaches) : defaultReach);
   }
   expect(rolls).toBe(514);
+});
+
+it('renders the goblin and spellcasters with Russian rules, retaining the source values', () => {
+  // SRD 5.1 pp. 315, 327 and 395.
+  const goblin = monsterDetails('goblin')!;
+  expect(goblin.text).toContain('Маленький гуманоид (гоблиноид)');
+  expect(goblin.text).toContain('Ловкий побег. Гоблин может бонусным действием');
+  expect(goblin.text).toContain('«Отход» или «Засада»');
+  expect(goblin.text).toContain('Скимитар. Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт, одна цель. Попадание: 5 (1d6 + 2) рубящего урона.');
+  expect(goblin.mob.creature?.attacks.map(attack => attack.name)).toEqual(['Скимитар', 'Короткий лук']);
+  const mage = monsterDetails('archmage')!.text;
+  expect(mage).toContain('1-й уровень (4 ячейки): «Обнаружение магии», «Опознание», «Доспехи мага»*, «Волшебная стрела»');
+  expect(mage).toContain('Архимаг накладывает эти заклинания на себя перед боем.');
+  expect(monsterDetails('wererat')!.text).toContain('тёмное зрение 60 фт (только в облике крысы)');
 });
 
 it('preserves less common printed values, including zero reach and zero walking speed', () => {
