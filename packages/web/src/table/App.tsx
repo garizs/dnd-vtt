@@ -419,7 +419,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     return () => document.removeEventListener('keydown', key);
   });
   const alert = error && <small role="alert">{error}</small>;
-  return <main className="gm">
+  const editingRelief = terrain.placement?.tool === 'relief' ? terrain.placement : undefined;
+  return <main className={editingRelief ? 'gm gm-relief' : 'gm'}>
+    {editingRelief && <header className="relief-top">
+      <div className="brand"><Dices /><h1>{ru.title}</h1></div>
+      <span className="relief-location" title={title(view)}>{title(view)}</span>
+      {editingRelief.toolbar}
+    </header>}
     <header className="top">
       <div className="brand"><Dices /><h1>{ru.title}</h1><Campaigns view={view} disabled={disabled} /></div>
       <span className="spacer" />
@@ -463,7 +469,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             ? id => send({ type: 'drag', id }) : undefined}
           at={destination} selected={actor?.id} select={browsing ? undefined : choose}
           target={browsing ? dest => { place(dest); setCatalogError(''); } : move}
-          drop={browsing ? undefined : drop} dropMonster={browsing ? dropMonster : undefined}
+          drop={browsing || editingRelief ? undefined : drop} dropMonster={browsing ? dropMonster : undefined}
           placement={area.placement} fogPlacement={fog.placement} markPlacement={marks.placement} terrainPlacement={terrain.placement} />
         </CameraStage>
         {view.soundtrack && <Soundtrack key={view.soundtrack.videoId + ':' + view.soundtrack.start} music={view.soundtrack} />}

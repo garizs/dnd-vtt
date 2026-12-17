@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Brush, Check, ChevronRight, Eraser, Eye, FolderOpen, Footprints, Minus,
+  Brush, Check, ChevronLeft, Eraser, Eye, FolderOpen, Footprints, Minus, Scan,
   Monitor, Mountain, PaintBucket, Pentagon, Plus, RectangleHorizontal, Redo2, Save, Undo2, X,
 } from 'lucide-react';
 import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -22,13 +22,14 @@ const boundaries = {
 };
 
 const instruments = {
-  brush: { icon: Brush, label: msg('Кисть'), hint: msg('Проведите кистью. Колесо меняет ширину, правая кнопка стирает высоту.') },
+  brush: { icon: Brush, label: msg('Кисть'), hint: msg('Колесо меняет размер, правая кнопка стирает. Alt и щелчок берут высоту клетки.') },
   polygon: { icon: Pentagon, label: msg('Контур'), hint: msg('Обведите зону мышью или отметьте углы по очереди. Нажмите на первую точку, чтобы замкнуть контур.') },
   rect: { icon: RectangleHorizontal, label: msg('Рамка'), hint: msg('Протяните прямоугольник между клетками или укажите два угла.') },
   fill: { icon: PaintBucket, label: msg('Заливка'), hint: msg('Нажмите внутри области. Заливка остановится у стены, перехода или другой высоты.') },
   erase: { icon: Eraser, label: msg('Ластик'), hint: msg('Вернуть высоту к нулю. Стены, туман и трудная местность сохранятся.') },
 };
-const edgeTools = ['ledge', 'cliff', 'stairs', 'gentle', 'steep', 'pass', 'clear'] as const;
+const edgeTools = ['gentle', 'steep', 'ledge', 'cliff', 'stairs', 'pass', 'clear'] as const;
+const quickEdges = ['gentle', 'ledge', 'pass'] as const;
 const directions = ['pass', 'forward', 'back', 'ask'] as const;
 const hints = {
   ledge: msg('Пеший маршрут пройдёт в обход.'), cliff: msg('Пеший переход закрыт в обе стороны.'),
@@ -42,11 +43,12 @@ const hints = {
 const empty: Relief = { heights: {}, edges: {} };
 type Pending = { candidate: Edit; message: string; confirm: string };
 type Draft = Gesture & {
+  tab: 'height' | 'edge' | 'field';
   revision: number; value: Relief; past: Relief[]; future: Relief[];
   height: string; notice?: string; pending?: Pending;
   side: number; from?: Cell; to?: Cell; hero?: string;
 };
-export type ReliefPlacement = { tool: 'relief'; layer: ReactNode; preview?: View };
+export type ReliefPlacement = { tool: 'relief'; layer: ReactNode; toolbar: ReactNode; preview?: View };
 
 function probe(view: View, draft: Draft, actor: Token | undefined, value: Relief) {
   const grid = view.grid ?? defaultGrid;
@@ -76,9 +78,9 @@ function probe(view: View, draft: Draft, actor: Token | undefined, value: Relief
 
 function EdgeGlyph({ kind }: { kind: typeof edgeTools[number] }) {
   const strokes = {
-    ledge: 'M2 7h20M5 7v5m7-5v5m7-5v5', cliff: 'M2 5h20M2 8h20M4 8v5m5-5v5m6-5v5m5-5v5',
+    ledge: 'M2 14h5V10h5V6h5V2h5', cliff: 'M2 5h20M2 8h20M4 8v5m5-5v5m6-5v5m5-5v5',
     gentle: 'M2 13 22 5', steep: 'M6 15 18 2m-7 8 4 4m-1-7 4 4', stairs: 'M2 15h6V9h6V3h8',
-    pass: 'M2 9h5m10 0h5m-13-3 3-3 3 3m-6 6 3 3 3-3', clear: 'M6 3l12 12m0-12L6 15',
+    pass: 'M1 9h3m3 0h3m3 0h3m3 0h3', clear: 'M6 3l12 12m0-12L6 15',
   };
   return <svg aria-hidden="true" viewBox="0 0 24 18" className={'relief-icon ' + kind}>
     <path d={strokes[kind]} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
@@ -127,11 +129,10 @@ function Templates({ view, value, locked, restore }: { view: View; value: Relief
 
 export function useReliefTool(view: View, send: Send, disabled: boolean) {
   const [draft, edit] = useState<Draft>();
-  const sidebar = useRef<HTMLElement>(null);
+  const sidebar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    // Results belong next to the trial controls, not below the editor's fold.
-    if (draft?.tool === 'check' && sidebar.current) sidebar.current.scrollTop = 0;
-  }, [draft?.tool, draft?.to]);
+    if (sidebar.current) sidebar.current.scrollTop = 0;
+  }, [draft?.tab, draft?.tool === 'check']);
   const { terrainRevision: revision, mapRevision } = view;
   const blocked = revision == null || mapRevision == null || !!view.paused || !!view.pendingMove;
   const close = () => edit(undefined);
@@ -139,7 +140,7 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
   function open() {
     if (disabled || blocked) return;
     edit({ revision, value: view.terrain?.relief ?? empty, past: [], future: [], height: '10',
-      tool: 'edge', edge: 'ledge', radius: 0, points: [], perimeter: false, side: 1 });
+      tab: 'height', tool: 'brush', edge: 'ledge', radius: 0, points: [], perimeter: false, side: 1 });
   }
   const controls = revision != null && <button type="button" className="terrain-open relief-open" data-testid="relief-open"
     aria-pressed={!!draft} aria-label={msg('Рельеф')} disabled={disabled || blocked}
@@ -147,7 +148,7 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     <Mountain /><span>{msg('Рельеф')}</span>
   </button>;
   if (!draft || blocked) return { controls, active: undefined };
-  const { tool, height, radius, edge, perimeter, points, pending, value, past, future, side, hero } = draft;
+  const { tool, tab, height, radius, edge, perimeter, points, pending, value, past, future, side, hero } = draft;
   const conflict = revision !== draft.revision;
   const locked = disabled || conflict || !!pending;
   const grid = view.grid ?? defaultGrid;
@@ -262,10 +263,9 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     if (active === 'exclude-polygon') return stage({ value: excludeCells(value, cells, false) }, true);
     stage(paintHeight(value, cells, active === 'erase' ? 0 : Number(height)), active === 'polygon');
   }
-  const placement: ReliefPlacement = { tool: 'relief', preview, layer:
-    <ReliefAim {...draft} {...{ relief, grid, locked, trial }} select={plot}
+  const layer = <ReliefAim {...draft} {...{ relief, grid, locked, trial }} tokens={source.tokens} select={plot}
       difficult={source.ground?.difficult} fog={preview?.fog} resize={n => update({ radius: n })}
-      sample={n => choose('brush', { height: String(n) })} /> };
+      sample={n => choose('brush', { height: String(n), tab: 'height' })} />;
   const hint = tool === 'check'
     ? (actor || (trial?.from && !trial.to) ? msg('Укажите цель на карте.') : msg('Укажите начало и цель. Пробная фигура не расходует движение.'))
     : tool === 'edge' ? hints[edge] + ' ' + (perimeter ? msg('Нажмите внутри зоны.')
@@ -274,63 +274,107 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
     : tool === 'exclude' || tool === 'restore' ? msg('Выделите прямоугольник на карте. Исходная иллюстрация сохранится.')
     : instruments[tool === 'exclude-polygon' ? 'polygon' : tool].hint;
 
-  const panel = <aside ref={sidebar} className="panel relief-editor" data-testid="relief-editor" data-checking={checking}>
-    <header>
-      <h2><Mountain />{msg('Рельеф')}</h2>
-      <span className="spacer" />
+  function switchTab(next: Draft['tab']) {
+    choose(next === 'field' ? 'bounds' : next === 'edge' ? 'edge' : 'brush',
+      { tab: next, perimeter: false });
+  }
+  const toolbar = <>
+    <div className="relief-history">
       <button type="button" className="icon" data-testid="relief-undo" title={msg('Отменить правку · Ctrl+Z')}
         disabled={disabled || conflict || (!points.length && !past.length && !pending)} onClick={undo}>
         <Undo2 /></button>
       <button type="button" className="icon" data-testid="relief-redo" title={msg('Повторить правку')}
         disabled={!future.length || locked || !!points.length} onClick={redo}><Redo2 /></button>
+    </div>
+    <div className="relief-modes" inert={locked}>
+      <button data-testid="relief-field" aria-pressed={!checking && tab === 'field'}
+        onClick={() => switchTab(!checking && tab === 'field' ? 'height' : 'field')}
+        title={msg('Границы, исключения, библиотека и показ на ТВ')} aria-label={msg('Игровое поле')}>
+        <Scan /><span>{msg('Поле')}</span>
+      </button>
+      <button data-testid="relief-check" aria-pressed={checking && !actor}
+        onClick={() => choose('check')} title={msg('Проверить пробной фигурой')} aria-label={msg('Проверить маршрут')}>
+        <Footprints /><span>{msg('Проверить маршрут')}</span>
+      </button>
+      <button data-testid="relief-player" aria-pressed={!!actor} disabled={!roster.length}
+        title={roster.length ? msg('Проверить маршрут глазами героя') : msg('В этой локации пока нет героев')}
+        aria-label={msg('Вид игрока')} onClick={() => actor ? switchTab(tab) : choose('check', { hero: roster[0]?.id })}>
+        <Eye /><span>{msg('Вид игрока')}</span>
+      </button>
+    </div>
+  </>;
+  const placement: ReliefPlacement = { tool: 'relief', preview, toolbar, layer };
+  function shape(key: keyof typeof instruments) {
+    const { icon: Icon, label, hint: title } = instruments[key];
+    return <button key={key} data-testid={'relief-' + key} title={title}
+      onClick={() => choose(key)} aria-pressed={tool === key}><Icon />{label}</button>;
+  }
+  const width = radius * 2 + 1;
+  const recentEdge = tool !== 'edge' && edge !== 'clear' && past.length > 0
+    && Object.values(value.edges).includes(edge);
+  const panel = <aside className="panel relief-editor" data-testid="relief-editor" data-checking={checking}>
+    <header>
+      <h2>{checking ? msg('Маршрут') : tab === 'field' ? msg('Игровое поле') : msg('Рельеф')}</h2>
       <button type="button" className="icon" data-testid="relief-close" aria-label={msg('Выйти без применения')}
         title={msg('Выйти без применения · Esc')} onClick={close}><X /></button>
     </header>
-    <div className="relief-fields" inert={locked}>
-      <div className="relief-height">
-        <label htmlFor="relief-height">{msg('Высота зоны')}<small>{msg('от уровня 0 фт')}</small></label>
-        <button className="icon" aria-label={msg('Понизить на 5 фт')} onClick={() => setHeight(String(Math.max(-100000, (Number(height) || 0) - 5)))}><Minus /></button>
-        <input id="relief-height" type="number" min="-100000" max="100000" step="1"
-          aria-invalid={!valid} data-testid="relief-height" value={height} onChange={e => setHeight(e.target.value)} />
-        <span>{msg('фт')}</span>
-        <button className="icon" aria-label={msg('Повысить на 5 фт')} onClick={() => setHeight(String(Math.min(100000, (Number(height) || 0) + 5)))}><Plus /></button>
-      </div>
-      <div role="group" className="relief-shapes" aria-label={msg('Инструменты зон высоты')}>
-        {(Object.keys(instruments) as (keyof typeof instruments)[]).map(key => {
-          const { icon: Icon, label, hint: title } = instruments[key];
-          return <button key={key} data-testid={'relief-' + key} title={title}
-            onClick={() => choose(key)} aria-pressed={tool === key}><Icon />{label}</button>;
-        })}
-      </div>
-      {(tool === 'brush' || tool === 'erase') && <label className="relief-radius">
-        {msg('Ширина кисти')}<input type="range" value={radius} min={0} max={6}
-          data-testid="relief-radius" onChange={e => update({ radius: Number(e.target.value) })} />
-        <strong>{msg`${radius * 2 + 1} кл.`}</strong>
-      </label>}
-      {polygon && <button data-testid="relief-finish" disabled={points.length < 3}
-        onClick={() => plot(tool, [points[0]!])}><Check />{msg`Замкнуть контур · ${points.length}`}</button>}
-      <div className="relief-tools-header"><strong>{msg('Переходы')}</strong>
-        <label className="check"><input type="checkbox" data-testid="relief-perimeter" checked={perimeter}
-          onChange={e => choose('edge', { perimeter: e.target.checked })}/>{msg('Весь край зоны')}</label>
-      </div>
-      <div className="relief-edges" role="group" aria-label={msg('Переходы на краю зоны')}>
-        {edgeTools.map(kind => {
-          const label = kind === 'clear' ? msg('Стереть край') : edgeNames[kind];
-          return <button key={kind} data-testid={'relief-' + (kind === 'pass' ? 'passage' : kind)} title={hints[kind]}
-            aria-pressed={tool === 'edge' && (kind === edge || (kind === 'pass' && byPass))}
-            onClick={() => choose('edge', { edge: kind })}><EdgeGlyph kind={kind}/>{label}</button>;
-        })}
-      </div>
+    <div className="relief-fields" inert={locked} ref={sidebar}>
+      {checking || tab === 'field'
+        ? <button className="relief-back" data-testid="relief-back" onClick={() => switchTab(checking ? tab : 'height')}>
+          <ChevronLeft />{checking && tab === 'field' ? msg('К настройкам поля') : msg('К рельефу')}</button>
+        : <div className="relief-tabs" role="group" aria-label={msg('Режим разметки')}>
+          <button data-testid="relief-tab-height" aria-pressed={tab === 'height'} onClick={() => switchTab('height')}>{msg('Высота')}</button>
+          <button data-testid="relief-tab-edge" aria-pressed={tab === 'edge'} onClick={() => switchTab('edge')}>{msg('Преграды')}</button>
+        </div>}
+      {!checking && tab === 'height' && <>
+        <div className="relief-shapes" role="group" aria-label={msg('Инструменты зон высоты')}>
+          {shape('brush')}{shape('polygon')}{shape('erase')}
+          {shape('rect')}{shape('fill')}
+        </div>
+        <div className="relief-height">
+          <label htmlFor="relief-height">{msg('Высота зоны')}</label>
+          <div className="relief-stepper">
+            <button aria-label={msg('Понизить на 5 фт')} onClick={() => setHeight(String(Math.max(-100000, (Number(height) || 0) - 5)))}><Minus /></button>
+            <div className="relief-number">
+              <input id="relief-height" type="number" min="-100000" max="100000" step="1"
+                aria-invalid={!valid} data-testid="relief-height" value={height} onFocus={e => e.currentTarget.select()} onChange={e => setHeight(e.target.value)} />
+              <span aria-hidden="true">{valid ? signedFeet(Number(height)) : msg('Введите высоту')}</span>
+            </div>
+            <button aria-label={msg('Повысить на 5 фт')} onClick={() => setHeight(String(Math.min(100000, (Number(height) || 0) + 5)))}><Plus /></button>
+          </div>
+          <small>{valid ? msg('Базовая высота 0 фт') : msg('Целое число от −100 000 до 100 000 фт')}</small>
+        </div>
+        {(tool === 'brush' || tool === 'erase') && <label className="relief-radius">
+          <span>{msg('Размер кисти')}</span>
+          <input type="range" value={radius} min={0} max={6} data-testid="relief-radius"
+            onChange={e => update({ radius: Number(e.target.value) })} />
+          <output>{width === 1 ? msg('1 клетка') : width === 3 ? msg('3 клетки') : msg`${width} клеток`}</output>
+        </label>}
+      </>}
+      {!checking && tab !== 'field' && <div className="relief-edge-section">
+        <div className="relief-tools-header">
+          <strong>{tab === 'height' ? msg('Край зоны') : msg('Переходы')}</strong>
+          {(tool === 'edge' || tab === 'edge') && <label className="check"><input type="checkbox" data-testid="relief-perimeter" checked={perimeter}
+            onChange={e => choose('edge', { perimeter: e.target.checked })}/>{msg('Весь край зоны')}</label>}
+        </div>
+        <div className="relief-edges" role="group" aria-label={msg('Переходы на краю зоны')}>
+          {(tab === 'edge' ? edgeTools : quickEdges).map(kind => {
+            const label = kind === 'clear' ? msg('Стереть край') : edgeNames[kind];
+            const selected = kind === edge || (kind === 'pass' && byPass);
+            return <button key={kind} data-testid={'relief-' + (kind === 'pass' ? 'passage' : kind)} title={hints[kind]}
+              aria-pressed={tool === 'edge' && selected} data-recent={selected && recentEdge}
+              onClick={() => choose('edge', { edge: kind, perimeter: tool === 'edge' && perimeter })}>
+              <EdgeGlyph kind={kind}/>{label}
+            </button>;
+          })}
+        </div>
       {tool === 'edge' && byPass && <select data-testid="relief-direction" aria-label={msg('Направление и условие прохода')}
         value={edge} onChange={e => update({ edge: e.target.value as Gesture['edge'] })}>
         {directions.map(dir => <option key={dir} value={dir}>{dir === 'pass' ? msg('В обе стороны') : edgeNames[dir]}</option>)}
       </select>}
-      <p className="relief-hint">{hint}</p>
-      {tool !== 'check' && <small>{msg('Alt и щелчок — взять высоту под курсором.')}</small>}
-      <button data-testid="relief-check" className="relief-check" aria-pressed={checking}
-        onClick={() => choose('check')}><Footprints />{msg('Проверить маршрут')}<ChevronRight /></button>
+      </div>}
       {checking && <div className="relief-probe">
-        <label><Eye />{msg('Вид игрока')}<select data-testid="relief-view" value={hero ?? ''}
+        <label>{msg('Вид игрока')}<select data-testid="relief-view" value={hero ?? ''}
           onChange={e => choose('check', { hero: e.target.value })}>
           <option value="">{msg('Пробная фигура')}</option>
           {roster.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -349,6 +393,7 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
           {plan?.reason === 'occupied' && <small>{msg('Конечная клетка занята.')}</small>}
         </div>}
       </div>}
+      {!checking && tab === 'field' && <>
       <label className="check"><input type="checkbox" data-testid="relief-show" checked={!!value.show}
         onChange={e => record({ ...value, show: e.target.checked || undefined })} /><Monitor />{msg('Показать рельеф на ТВ')}</label>
       <details className="relief-board">
@@ -366,6 +411,10 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
       {view.art && <Templates view={view} value={value} locked={locked}
         restore={saved => update({ pending: { candidate: { value: saved },
           message: msg('Заменить черновик разметкой из библиотеки?'), confirm: msg('Загрузить') } })} />}
+      </>}
+      {polygon && <button data-testid="relief-finish" disabled={points.length < 3}
+        onClick={() => plot(tool, [points[0]!])}><Check />{msg`Замкнуть контур · ${points.length}`}</button>}
+      <p className="relief-hint">{hint}</p>
     </div>
     <div className="relief-footer">
       {conflict ? <><p role="alert">{msg('Эта карта изменена в другом окне. Откройте свежую версию.')}</p>
@@ -379,9 +428,10 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
         {outside && <p role="alert">{msg`Вне поля осталась фигура «${outside.name}». Верните клетки или переместите фигуру перед разметкой.`}</p>}
         {draft.notice && <p role="status">{draft.notice}</p>}
         <button className="primary wide" data-testid="relief-apply"
-          disabled={disabled || !!outside || !past.length || !!points.length} onClick={apply}><Check />{msg('Применить')}</button>
-        <small>{points.length ? msg('Завершите линию или нажмите Ctrl+Z.') : past.length
-          ? msg('До применения изменения видите только вы.') : msg('Изменения появятся здесь после первой правки.')}</small>
+          title={msg('Сохранить всю разметку и вернуться за стол')}
+          disabled={disabled || !!outside || !past.length || !!points.length} onClick={apply}>{msg('Применить')}</button>
+        <button className="relief-cancel" data-testid="relief-cancel" onClick={close}>{msg('Отмена')}</button>
+        {points.length > 0 && <small>{msg('Завершите линию или нажмите Ctrl+Z.')}</small>}
       </>}
     </div>
   </aside>;

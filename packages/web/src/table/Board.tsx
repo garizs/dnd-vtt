@@ -20,6 +20,7 @@ import { TerrainLayer, type TerrainPlacement } from './Terrain.tsx';
 import type { ReliefPlacement } from './Relief.tsx';
 import { ReliefInk } from './ReliefInk.tsx';
 import { obstacle } from './relief-draft.ts';
+import { RouteInk, RouteTarget } from './RouteInk.tsx';
 import { TileLayer } from './TileLayer.tsx';
 import './token-health.css';
 
@@ -186,7 +187,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     center();
     const observer = new ResizeObserver(() => {
       // The sheet keeps the point between two fingers stationary while resizing.
-      if (!scroller.hasAttribute('data-map-gesture')) center();
+      if (!scroller.hasAttribute('data-map-gesture') && !scroller.hasAttribute('data-route-camera')) center();
     });
     observer.observe(scroller);
     return () => observer.disconnect();
@@ -336,7 +337,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     <GridLines {...grid} />
     <TerrainLayer view={view} placement={terrainPlacement?.tool === 'relief' ? undefined : terrainPlacement} />
     {editor ? editor.layer : relief && (at || relief.show && !view.self && view.terrainRevision == null) &&
-      <ReliefInk value={relief} grid={grid} highlight={highlight?.key} avoid={at} side={actor && span(actor)} />}
+      <ReliefInk value={relief} grid={grid} highlight={highlight?.key} avoid={at} targetBadge={!!plan && !!actor && actor.id === view.self} side={actor && span(actor)} />}
     <SightLayer view={view} />
     {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
@@ -348,13 +349,15 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
     {aimOverlay?.(center)}
     {plan && route && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
-      <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
+      {actor && view.self === actor.id && points
+        ? <RouteInk plan={plan} view={view} actor={actor} route={route} points={points} />
+        : <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
         <polyline fill="none" strokeWidth="14" points={points} />
         <polyline fill="none" stroke={plan.reason ? '#ff977f' : '#ffde8e'} strokeWidth="7"
           strokeDasharray={plan.reason ? '14 8' : undefined}
           points={points} />
         {route.slice(1, -1).map((p, i) => <circle key={i} cx={p.x*100} cy={p.y*100} r="10" strokeWidth="4" />)}
-      </g>
+      </g>}
     </svg>}
     {!!plan?.waypoints?.length && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       {plan.waypoints.map(p => center(actor, p)).map((p, i) => <g key={i} transform={'translate(' + 100 * p.x + ',' + 100 * p.y + ')'}>
@@ -362,9 +365,11 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
         <text fill="#ffde8e" textAnchor="middle" y="14" fontSize="42" fontWeight="bold">{i + 1}</text>
       </g>)}
     </svg>}
-    {at && <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at, actor)}>
+    {at && (actor && plan && view.self === actor.id
+      ? <RouteTarget plan={plan} view={view} actor={actor} at={at} style={position(at, actor)} />
+      : <div className={'spot' + (plan?.reason ? ' denied' : '')} style={position(at, actor)}>
       <span>{plan?.reason ? '×' : coord(at)}</span>
-    </div>}
+    </div>)}
     {view.tokens.map(t => {
       const marker = markers.get(t.id);
       const name = t.name + ' · ' + coord(t);

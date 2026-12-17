@@ -5,7 +5,7 @@ import { Check, LocateFixed, Maximize, Minimize, Swords } from 'lucide-react';
 import { areaCells } from '@vtt/shared/table/areas.ts';
 import { canPlace, clearPath, effectCells } from '@vtt/shared/table/effect-path.ts';
 import { spellRule } from '@vtt/shared/table/combat-spells.ts';
-import { contains } from '@vtt/shared/table/footprint.ts';
+import { contains, span } from '@vtt/shared/table/footprint.ts';
 import type { SpellRange } from '@vtt/shared/table/casting.ts';
 import { feetPerCell, planMove } from '@vtt/shared/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
@@ -19,6 +19,7 @@ import { Meter, MovePreview } from '../src/table/Movement.tsx';
 import { PendingMove } from '../src/table/Opportunities.tsx';
 import { ru } from '../src/table/ru.ts';
 import { useMapZoom } from './useMapZoom.ts';
+import { useRouteCamera } from './route-camera.ts';
 import { targetDistance, visibleSpellTokens } from './spellTargets.ts';
 import { AimLayer, friendlyFire } from './AimLayer.tsx';
 import styles from './TableMap.css?inline';
@@ -68,6 +69,8 @@ function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...b
   const [pan, setPan] = useState(false);
   const title = view.locationName ?? (view.map || view.art ? ru.custom : ru.scene);
   const hud = !!view.initiative && !!board.signals;
+  useRouteCamera(scroller, hud && !view.pendingMove ? board.plan?.path?.cells : undefined,
+    span(me), grid.cols, grid.rows, zoom, board.plan?.reason === 'range');
   function centreOnHero() {
     if (!zoom) { toggleZoom(); return; }
     const frame = scroller.current;

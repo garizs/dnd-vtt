@@ -15,3 +15,57 @@
 .relief-seams .backing { stroke: #18211c; stroke-width: .135; }
 .relief-seams .hit { stroke: #fff9c2; stroke-width: .28; }
 .route-preview .relief-note { display: block; max-width: 35ch; color: inherit; line-height: 1.3; }
+
+/* Only the GM's editing layer carries survey marks and height plaques.
+   Vector strokes stay fine at high zoom and legible on a dense grid. */
+.board .relief-ink.editing {
+  --rim: clamp(1px, 3.1cqw / var(--cols), 2.4px);
+  --mark: clamp(.9px, 2.7cqw / var(--cols), 2px);
+}
+.relief-ink.editing .zone-rim {
+  fill: none; stroke: #ffcf58; stroke-linecap: square;
+  stroke-width: var(--rim); vector-effect: non-scaling-stroke;
+}
+.relief-ink.editing .zone-rim.low { stroke: #96dcff; }
+.relief-ink.editing .elevation-badge {
+  font-family: Georgia, 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums;
+  filter: drop-shadow(0 .025px .03px #0916159c);
+}
+.relief-ink.editing .relief-seams { stroke: #ffdf89; }
+.relief-ink.editing .relief-seams path {
+  vector-effect: non-scaling-stroke; stroke-width: var(--mark);
+}
+.relief-ink.editing .relief-seams .backing {
+  stroke: #23190ec9; stroke-width: calc(2.6 * var(--mark));
+}
+.relief-ink.editing .relief-seams .hit {
+  stroke: #fff3a9; stroke-opacity: .75; stroke-width: calc(5.5 * var(--mark));
+}
+.relief-ink.editing [data-edge=cliff] { stroke: #ffae6f; }
+.relief-ink.editing [data-edge=stairs] { stroke: #b0f1ff; }
+.relief-ink.editing .relief-seams :is([data-edge=stairs], [data-edge=pass], [data-edge=forward], [data-edge=back]) path:not(.backing) {
+  stroke-width: calc(1.45 * var(--mark));
+}
+.board .relief-cursor {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6;
+  fill: #ffde7344; stroke: #ffeb94; stroke-width: .04; overflow: hidden;
+  filter: drop-shadow(0 1px 1px #051213b3);
+}
+.board .terrain-aim.relief-aim[data-brush=true] { cursor: none; }
+.relief-cursor .trial-path { fill: none; stroke-width: .055; stroke-linecap: round; stroke-linejoin: round; }
+.relief-cursor .relief-brush { fill: none; stroke: #fffdf3; stroke-linecap: round; }
+.relief-cursor .relief-brush > * { vector-effect: non-scaling-stroke; stroke-width: 1.8px; }
+.relief-cursor .relief-brush circle { filter: drop-shadow(0 0 .016px #081112); }
+.relief-cursor .relief-edge-preview { stroke: #fff0bd; stroke-linecap: round; stroke-dasharray: .10 .07; }
+.relief-cursor .relief-box, .relief-cursor .footprint-rim {
+  vector-effect: non-scaling-stroke; stroke-width: 1.3px; stroke-linecap: square;
+}
+.relief-cursor .relief-footprint, .relief-cursor .relief-box { fill: #ffca4e55; stroke: #ffdf8c; }
+.relief-cursor [data-low=true] { fill: #449bfa66; stroke: #b5e4ff; }
+.relief-cursor [data-erase=true] { fill: #ff807555; stroke: #ffac8d; }
+.relief-tip {
+  display: grid; gap: 2px; padding: 6px 9px; max-width: min(230px, 60%);
+  font-size: 12px; color: #d2ddd9; border-radius: 5px; border: 1px solid #b6a47080;
+  position: absolute; z-index: 6; pointer-events: none; background: #0a1716ed;
+}
+.relief-tip strong { color: #ffdc9d; font-size: 14px; }

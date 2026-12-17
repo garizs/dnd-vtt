@@ -114,6 +114,10 @@ await rehearseTable(folder, async ({
     await gm.mouse.up();
   }
   async function edge(kind: string, from: Cell, to: Cell) {
+    if (!(await field(kind).isVisible())) {
+      if (await field('back').isVisible()) await field('back').click();
+      await field('tab-edge').click();
+    }
     await field(kind).click();
     await draw(from, to);
   }
@@ -218,11 +222,13 @@ await rehearseTable(folder, async ({
   await field('close').click();
   const before = frames();
   await field('open').click();
+  await field('ledge').click();
   await draw(point(3, 3), point(3, 7));
   await gm.keyboard.press('Escape');
   await field('apply').waitFor({ state: 'detached' });
   assert.equal(changes().length, 0, 'Esc не должен сохранить черновик');
   await field('open').click();
+  await field('ledge').click();
   await draw(point(3, 3), point(3, 7));
   const detour = await trial('Уступ со стороны дороги', C5, D5, 25);
   assert.deepEqual(detour.path.map(coord), ['C5', 'C4', 'C3', 'D3', 'D4', 'D5']);
@@ -279,6 +285,7 @@ await rehearseTable(folder, async ({
   await field('passage').click();
   await field('direction').selectOption('forward');
   await draw(point(4, 7), point(5, 7));
+  await field('field').click();
   await gm.locator('details.relief-board > summary').click();
   await field('bounds').click();
   await draw(center(point(1, 1)), center(point(14, 7)));
@@ -319,6 +326,7 @@ await rehearseTable(folder, async ({
 
   await field('open').click();
   await edge('stairs', point(3, 3), point(3, 4));
+  await field('field').click();
   await field('show').check();
   await trial('Лестница в одну клетку', C4, D4, 5);
   await trial('Широкая фигура не помещается на лестнице', point(1, 2), point(3, 2), null, 2);
@@ -426,6 +434,7 @@ await rehearseTable(folder, async ({
   }
   assert.equal(master.sent.filter(c => c.type === 'move').length, 0);
   await field('open').click();
+  await field('field').click();
   await gm.locator('details.relief-library > summary').click();
   await field('save').click();
   await field('save').click();
@@ -463,12 +472,14 @@ await rehearseTable(folder, async ({
   await trial('Лестница закрыта только в копии', C5, D5, null);
   assert.equal((await apply()).edges['2,3,E'], 'cliff');
   await field('open').click();
+  await field('field').click();
   await gm.locator('details.relief-library > summary').click();
   const library = gm.waitForResponse(r => r.url().includes('/api/table/library/relief/'));
   await field('load').click();
   assert.equal((await library).status(), 200, 'Для восстановленной карты не найдено сохранённой разметки');
   await field('accept').click();
   await trial('Лестница из библиотеки мастера', C5, D5, 15);
+  await field('field').click();
   assert.equal(await field('show').isChecked(), false, 'Показ на ТВ требует нового решения мастера');
   const fromLibrary = await apply();
   assert.deepEqual(fromLibrary.edges, stored.edges);
@@ -503,6 +514,7 @@ await rehearseTable(folder, async ({
   await gm.locator('.board > .grid[viewBox="0 0 80 60"]').first().waitFor();
   assert.equal(master.latest().grid?.cellPx, 14);
   await field('open').click();
+  await field('field').click();
   await gm.locator('details.relief-board > summary').click();
   await field('suggest').click();
   await field('accept').click();
@@ -510,6 +522,7 @@ await rehearseTable(folder, async ({
   const detectedFrame = (await apply()).bounds;
   assert.deepEqual(detectedFrame, { x: 4, y: 4, width: 72, height: 52 });
   await field('open').click();
+  await field('field').click();
   await gm.locator('details.relief-board > summary').click();
   await field('bounds').click();
   await draw(center(point(75, 21)), center(point(74, 21)));
@@ -525,6 +538,7 @@ await rehearseTable(folder, async ({
   assert.deepEqual(board.bounds, { x: 4, y: 4, width: 71, height: 52 });
   assert.equal(Object.keys(board.excluded!).length, 96);
   await field('open').click();
+  await field('field').click();
   await gm.locator('details.relief-board > summary').click();
   await field('restore').click();
   await draw(center(point(62, 8)), center(point(73, 15)));

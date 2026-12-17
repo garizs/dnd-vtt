@@ -14,6 +14,7 @@
 @import '../src/table/waypoints.css';
 @import './BattleMap.css';
 @import './AimMap.css';
+@import '../src/table/route-preview.css';
 
 /* Keep the existing board palette and inherit the sheet's light/dark controls. */
 :host {
@@ -64,6 +65,15 @@
 .phone .scroller .board { touch-action: pan-x pan-y; }
 .phone .scroller[data-map-scaled] .board { width: var(--pinch-width); max-height: none; }
 .phone .board { --gold: #f0c57c; color: #f4efdf; }
+/* The temporary camera also works from the overview. Restore the previous
+   zoom simply by dropping its attribute, including after cancellation. */
+:host([data-hud][data-choosing]) .phone > footer { display: none; }
+:host([data-hud]) .phone .scroller[data-battle][data-route-camera]:has(.board) {
+  padding: 49dvh 49vw;
+}
+:host([data-hud]) .phone .scroller[data-battle][data-route-camera] .board {
+  width: var(--route-width);
+}
 .phone .scroller.pan { cursor: grab; }
 .phone .scroller.pan .area-aim { pointer-events: none; }
 .phone footer { margin-block: -6px; gap: 6px; }

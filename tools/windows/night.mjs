@@ -299,12 +299,14 @@ async function prepare() {
   await $(gm, 'calibration-save').click();
   await gm.locator('.tile-layer img[src^="blob:"]').first().waitFor();
   await $(gm, 'relief-open').click();
+  await $(gm, 'relief-tab-edge').click();
   await $(gm, 'relief-cliff').click();
   await line(4, 2, 7);
   await $(gm, 'relief-stairs').click();
   await line(4, 4, 5);
-  await $(gm, 'relief-show').check();
   await capture(gm, '02-ridge');
+  await $(gm, 'relief-field').click();
+  await $(gm, 'relief-show').check();
   await $(gm, 'relief-apply').click();
   await $(gm, 'relief-apply').waitFor({ state: 'detached' });
   const edges = view(gm).terrain.relief.edges;
