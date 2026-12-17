@@ -123,6 +123,12 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
   }
   const base = open(home);
   const index = base.db;
+  // The private template and relief libraries live in the catalogue DB
+  // even while a different campaign is open. They have no scene journal.
+  app.addHook('onResponse', async (req, reply) => {
+    if (['POST', 'PUT', 'DELETE'].includes(req.method) && reply.statusCode >= 200 && reply.statusCode < 300
+        && req.routeOptions.url?.startsWith('/api/table/library')) base.points?.changed();
+  });
   registerLibrary(app, index, key);
   index.exec(catalogueSchema + "; INSERT OR IGNORE INTO games VALUES ('home', 'Первая кампания', 1);");
   function list() {

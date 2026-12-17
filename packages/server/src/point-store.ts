@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync,
-  rmSync, unlinkSync, writeFileSync,
+  rmSync, statfsSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
@@ -16,6 +16,8 @@ const hex = /^[a-f0-9]{64}$/;
 const sha = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const quotaError = 'Копия превышает 1 ГиБ на кампанию. Сохраните полный набор баз на другом диске.';
 const copyError = 'Не удалось создать резервную копию. Проверьте место и доступ к папке или выберите другую.';
+const freeSpaceError = 'Для копии мало места. Освободите место или выберите другую папку. Для записи партии оставьте 64 МиБ.';
+const listingError = 'Повреждён список резервных копий. Для новых копий выберите другую папку.';
 const damaged = 'Повреждена резервная копия. Выберите предыдущую точку восстановления.';
 const restoreError = 'Не удалось восстановить копию. Проверьте место, права и целостность файлов.';
 type Row = Record<string, SQLOutputValue>;
@@ -51,7 +53,8 @@ function entries(folder: string) {
 
 function readPoint(folder: string, name: string, game: string): Stored {
   const file = join(folder, name);
-  check(pointName.test(name) && lstatSync(file).size <= 16 * 1024 ** 2);
+  const stat = lstatSync(file);
+  check(pointName.test(name) && stat.isFile() && stat.size <= 16 * 1024 ** 2);
   const data = readFileSync(file);
   const id = sha(data);
   check(id + '.point' === name);
@@ -65,20 +68,20 @@ function readPoint(folder: string, name: string, game: string): Stored {
 function scan(folder: string, game: string) {
   const names = entries(folder);
   const points: Stored[] = [];
+  const sizes = new Map<string, number>();
   let warning: string | undefined;
   let bytes = 0;
   for (const name of names) {
     if (!pointName.test(name) && !blobName.test(name)) continue;
-    bytes += lstatSync(join(folder, name)).size;
-    if (!pointName.test(name)) continue;
-    try {
-      const point = readPoint(folder, name, game);
-      if (point.blobs.some(b => lstatSync(blobFile(folder, b.hash), { throwIfNoEntry: false })?.size !== b.bytes)) {
-        warning = damaged;
-      }
-      points.push(point);
-    } catch { warning = damaged; }
+    const size = lstatSync(join(folder, name)).size;
+    bytes += size;
+    if (blobName.test(name)) sizes.set(name.slice(0, 64), size);
+    else {
+      try { points.push(readPoint(folder, name, game)); }
+      catch { warning = listingError; }
+    }
   }
+  if (points.some(point => point.blobs.some(b => sizes.get(b.hash) !== b.bytes))) warning ??= damaged;
   points.sort((a, b) => b.time.localeCompare(a.time) || b.version - a.version);
   return { points, bytes, warning };
 }
@@ -106,9 +109,17 @@ function blob(folder: string, ref: BlobRef) {
   return bytes;
 }
 
+function checkFreeSpace(folder: string, bytes: number) {
+  // Running out of space for an optional point must not consume the last
+  // writable blocks needed by SQLite for current turns.
+  const space = statfsSync(folder, { bigint: true });
+  if (space.bavail * space.bsize < BigInt(bytes + 64 * 1024 ** 2)) throw Error(freeSpaceError);
+}
+
 // The only public commit is renaming the checked manifest on the same
 // filesystem. A killed writer can leave unreferenced objects, never a torn point.
 function write(folder: string, file: string, data: Uint8Array) {
+  checkFreeSpace(folder, data.length);
   const stage = join(folder, '.vtt-' + randomUUID() + '.partial');
   writeFileSync(stage, data, { flag: 'wx', flush: true });
   check(sha(readFileSync(stage)) === sha(data));
@@ -178,12 +189,13 @@ function unpack(folder: string, point: Point) {
     return blob(folder, ref);
   };
   const data = blob(folder, point.blobs[0]!);
-  const state = JSON.parse(gunzipSync(data, { maxOutputLength: maxPointBytes }).toString()) as State;
+  const expanded = gunzipSync(data, { maxOutputLength: maxPointBytes });
+  const state = JSON.parse(expanded.toString()) as State;
   check(sha(state.snapshot) === point.snapshotHash);
   const { images, maps, name } = references(state.snapshot);
   for (const id of maps) check(state.maps.some(m => m.id === id));
   for (const id of images) check(state.images.includes(id));
-  return { state, name, get };
+  return { state, name, get, expandedBytes: expanded.length };
 }
 
 // Remove only files in our private namespace. Never follow links or guess
@@ -199,6 +211,10 @@ function copy(job: Job) {
   const { folder, game, limit = maxPointBytes, count = maxPoints } = job;
   mkdirSync(folder, { recursive: true });
   const before = scan(folder, game);
+  // Without a readable manifest we cannot know which shared objects are
+  // still in use. Preserve that folder rather than grow past its quota.
+  if (before.warning === listingError) throw Error(listingError);
+  sweep(folder, before.points);
   const refs = new Map<string, BlobRef>();
   let total = 0;
   function save(data: Uint8Array) {
@@ -248,7 +264,7 @@ function copy(job: Job) {
     // Only collect after re-reading published manifests. A failed rotation
     // or interruption must never free shared assets owned by a live point.
     const current = scan(folder, game);
-    if (!current.warning) sweep(folder, current.points);
+    if (current.warning !== listingError) sweep(folder, current.points);
   }
 }
 
@@ -256,9 +272,11 @@ function restore(job: Job & { kind: 'restore' }) {
   const { game, folder, id } = job;
   check(hex.test(id));
   const point = readPoint(folder, id + '.point', game);
-  const { state, get, name } = unpack(folder, point);
+  const { state, get, name, expandedBytes } = unpack(folder, point);
   const base = dirname(folder);
+  checkFreeSpace(base, point.blobs.slice(1).reduce((bytes, ref) => bytes + ref.bytes, expandedBytes));
   const stage = mkdtempSync(join(base, '.restore-'));
+  const owned = lstatSync(stage, { bigint: true });
   const dest = join(base, 'Восстановлено-' + point.time.replaceAll(':', '-') + '-' + stage.slice(-6));
   const primary = join(stage, 'rehearsal.sqlite');
   function fill(file: string, main: boolean, selected: boolean) {
@@ -303,7 +321,10 @@ function restore(job: Job & { kind: 'restore' }) {
     renameSync(stage, dest);
     return dest;
   } catch (error) {
-    rmSync(stage, { force: true, recursive: true });
+    const current = lstatSync(stage, { bigint: true, throwIfNoEntry: false });
+    if (current?.isDirectory() && current.dev === owned.dev && current.ino === owned.ino && dirname(stage) === base) {
+      rmSync(stage, { force: true, recursive: true });
+    }
     throw error;
   }
 }
@@ -314,7 +335,9 @@ export function runPointJob(job: Job): JobResult {
     copy(job);
     return {};
   } catch (err) {
-    if (err instanceof Error && [quotaError, damaged].includes(err.message)) return { warning: err.message };
+    if (err instanceof Error && [quotaError, damaged, freeSpaceError, listingError].includes(err.message)) {
+      return { warning: err.message };
+    }
     return { warning: job.kind === 'restore' ? restoreError : copyError };
   }
 }

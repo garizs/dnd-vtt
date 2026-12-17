@@ -57,8 +57,8 @@ export class GamePoints {
     // table was rolled back and has since reused a journal number.
     const current = db.prepare('SELECT id, snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
     if (!current) return;
-    const { points, latestHash } = pointList(this.folder, this.game);
-    if (current.id !== points[0]?.version || hash(String(current.snapshot)) !== latestHash) this.changed();
+    const { points, latestHash, warning } = pointList(this.folder, this.game);
+    if (warning || current.id !== points[0]?.version || hash(String(current.snapshot)) !== latestHash) this.changed();
   }
 
   status() {
@@ -130,8 +130,12 @@ export class GamePoints {
       if (folder !== this.folder) {
         const stage = this.config + '.' + randomUUID();
         try {
-          writeFileSync(stage, folder, { flag: 'wx', flush: true });
-          renameSync(stage, this.config);
+          if (folder === this.defaultFolder) {
+            if (existsSync(this.config)) unlinkSync(this.config);
+          } else {
+            writeFileSync(stage, folder, { flag: 'wx', flush: true });
+            renameSync(stage, this.config);
+          }
         } catch {
           if (existsSync(stage)) unlinkSync(stage);
           message = 'Копия готова. Не удалось запомнить папку для следующего запуска. Освободите место на диске стола.';

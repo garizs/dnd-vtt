@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statfsSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
@@ -8,6 +8,11 @@ import { colors, defaultGrid } from '@vtt/shared/table/protocol.ts';
 import { GamePoints, copyInterval } from '../src/points.ts';
 import { runPointJob, maxPointBytes, maxPoints, pointList } from '../src/point-store.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
+
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+});
 
 const endpoint = '/api/table/campaigns/backups';
 type Table = Awaited<ReturnType<typeof setup>>;
@@ -171,6 +176,24 @@ it('rotates by count and size without touching a ZIP, keeps the last good point 
   expect(readdirSync(folder).filter(n => n.endsWith('.asset'))).toHaveLength(current.points.length);
 });
 
+it('leaves room for live writes and never collects assets if another manifest cannot be read', async () => {
+  const file = database();
+  const { gm } = await setup(file);
+  const folder = join(dirname(file), 'full');
+  const job = { kind: 'copy', file, game: 'home', folder } as const;
+  expect(runPointJob(job)).toEqual({});
+  const before = readdirSync(folder);
+  ack(await gm.send({ type: 'curtain', closed: true }));
+  const real = statfsSync(folder, { bigint: true });
+  vi.mocked(statfsSync).mockReturnValueOnce({ ...real, bavail: 1n });
+  expect(runPointJob(job).warning).toContain('мало места');
+  expect(readdirSync(folder)).toEqual(before);
+  const broken = 'f'.repeat(64) + '.point';
+  writeFileSync(join(folder, broken), 'incomplete');
+  expect(runPointJob(job).warning).toContain('список');
+  expect(readdirSync(folder).sort()).toEqual([...before, broken].sort());
+});
+
 it('can change disk on write failure, restores the original companion id and flushes shutdown exactly once', async () => {
   const file = database();
   const table = await setup(file);
@@ -226,4 +249,28 @@ it('anchors the default timer to the first write, even during continuous changes
     points.changed('finishSession');
     expect(run).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
+});
+
+it('includes an independent GM template edit with artwork even when no game command follows it', async () => {
+  const file = database();
+  const table = await setup(file);
+  const call = api(table);
+  const first = (await call(copy)).json();
+  const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: 'tomato' } }).jpeg().toBuffer();
+  const image = 'data:image/jpeg;base64,' + jpeg.toString('base64');
+  const entry = await table.app.inject({ method: 'POST', url: '/api/table/library',
+    headers: { authorization: 'Bearer ' + table.key },
+    payload: { kind: 'mob', ...hero, image, note: 'Секретный шаблон', reach: 5, ac: 12, hp: 3 } });
+  expect(entry.statusCode).toBe(200);
+  expect((await call()).json().pending).toBe(true);
+  await table.app.close();
+  const next = await setup(file);
+  const latest = (await api(next)()).json();
+  expect(latest.points).toHaveLength(2);
+  expect(latest.points[0].version).toBe(first.points[0].version);
+  const restored = (await api(next)({ kind: 'restore', id: latest.points[0].id })).json();
+  const recovered = await setup(join(restored.restored, 'rehearsal.sqlite'));
+  const info = await recovered.app.inject({ url: '/api/table/library/' + entry.json().id,
+    headers: { authorization: 'Bearer ' + recovered.key } });
+  expect(info.json()).toMatchObject({ image, note: 'Секретный шаблон' });
 });
