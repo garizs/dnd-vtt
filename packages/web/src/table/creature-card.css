@@ -13,6 +13,24 @@
   justify-content: space-between;
 }
 .creature-heading button { gap: 6px; }
+.creature-card .creature-attack { display: flex; justify-content: center; width: 100%; gap: 7px; margin-block: 3px 6px; }
+.creature-attack svg { width: 17px; height: 17px; }
+.creature-applied { color: var(--gold); font-size: 14px; margin: 2px 0 6px; }
+dialog:has(> .creature-strike) { width: min(420px, calc(100vw - 32px)); padding: 18px; }
+.creature-strike, .creature-strike label { display: grid; gap: 10px; font-size: 15px; }
+.creature-strike label { gap: 5px; min-width: 0; }
+.creature-strike select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  font: inherit;
+  color: inherit;
+  background: #222e2f;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.creature-strike small { color: var(--muted); font-size: 14px; line-height: 1.4; }
+.creature-strike label.creature-secret { display: flex; align-items: center; gap: 8px; }
 .creature-heading [role=status] { flex: 1; min-width: 0; font-size: 13px; text-align: right; color: var(--muted); }
 .creature-result { justify-content: flex-end; color: #f4efdf; }
 .creature-result span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

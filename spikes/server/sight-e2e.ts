@@ -4,7 +4,9 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Page } from 'playwright';
 import sharp from 'sharp';
-import { cols, rows } from '@vtt/shared/table/protocol.ts';
+import { cols, rows, type Command, type Response } from '@vtt/shared/table/protocol.ts';
+import { paintFog, visibleCell } from '@vtt/shared/table/fog.ts';
+import { monsterDetails } from '@vtt/server/srd/catalog.ts';
 import { args, DATA, ensureDir } from './paths.ts';
 import { rehearseTable } from './party-fixture.ts';
 
@@ -72,7 +74,30 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   const pages = [gm, tv, sheet, phone];
   const clients = [master, display, owner, guest];
   const roles = ['gm', 'tv', 'mira', 'ivar'];
-  const reports: { stage: string; visibility: Record<string, boolean>; frames: number[] }[] = [];
+  const reports: object[] = [];
+  const origin = new URL(gm.url()).origin;
+  const login = master.sent.find(cmd => cmd.type === 'login');
+  assert(login);
+  // Fixture setup only, through a second authenticated GM connection.
+  // Neither the commands nor the credentials are written to the report.
+  async function update(command: Command) {
+    const ws = new WebSocket(origin.replace(/^http/, 'ws') + '/api/table');
+    let authenticated = false;
+    try {
+      return await new Promise<string | undefined>((done, fail) => {
+        ws.onopen = () => ws.send(JSON.stringify(login));
+        ws.onerror = () => fail(Error('Fixture connection failed'));
+        ws.onmessage = ({ data }) => {
+          const frame: Response = JSON.parse(String(data));
+          if (frame.type === 'reject') return fail(Error(command.type + ' · ' + frame.reason));
+          if (frame.type !== 'ack') return;
+          if (authenticated) return done(frame.id);
+          authenticated = true;
+          ws.send(JSON.stringify({ ...command, context: master.latest().locationId }));
+        };
+      });
+    } finally { ws.close(); }
+  }
   const piece = (page: Page, id: string) => page.locator('.piece[data-id="' + id + '"]');
   const frame = (c: typeof guest) => c.received.length;
   const cursor = clients.map(frame);
@@ -84,32 +109,42 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
     const wire = JSON.stringify(messages);
     assert(!wire.includes(guard) && !wire.includes('Дозорный'), 'Leak on ' + roles[i]);
   }
-  async function check(stage: string, opened: boolean) {
+  async function check(stage: string, opened: boolean, witnesses: number, hidden = false) {
     const visibility: Record<string, boolean> = {};
+    const traffic: object[] = [];
     for (const [i, page] of pages.entries()) {
       const role = roles[i]!;
-      const expected = i === 0 || (opened && i !== 3);
+      const sight = i === 0 || (opened && witnesses >= Math.max(1, i - 1));
+      const expected = i === 0 || (!hidden && sight);
       await page.locator('.terrain-ink .' + (opened ? 'open' : 'closed')).waitFor({ state: 'attached' });
       await piece(page, guard).waitFor({ state: expected ? 'visible' : 'detached' });
       const view = clients[i]!.latest();
-      assert.equal(view.initiative?.order.includes(guard), expected);
+      const messages = clients[i]!.received.slice(cursor[i]);
+      const wire = JSON.stringify(messages);
+      assert.equal(view.initiative?.order.includes(guard), expected && !hidden, stage + ' queue ' + role);
       assert.equal(view.tokens.some(t => t.id === guard), expected);
       if (!expected) {
         assertNoLeak(i);
         assert(!(await page.locator('body').innerText()).includes('Дозорный'));
       }
       if (i > 0) {
+        assert(!wire.includes(login!.key) && !wire.includes('activeWeapons') && !wire.includes('heroMasks'));
+        assert.equal(visibleCell(view.sightMask ?? view.fog, { cols, rows }, point(10, 4)), sight, role);
+        if (i >= 2) assert.equal(master.latest().heroSight?.[i === 2 ? mira : ivar]?.includes(guard), expected);
         const mask = page.getByTestId('sight-layer');
         const box = await mask.boundingBox();
         const board = await page.locator('.board').boundingBox();
         assert(box && board && Math.abs(box.width - board.width) <= 2 && Math.abs(box.height - board.height) <= 2, role);
         assert.equal(await mask.evaluate(el => el.ownerDocument.defaultView!.getComputedStyle(el).pointerEvents), 'none');
       }
+      traffic.push({ role, frames: messages.length, references: messages.filter(m => JSON.stringify(m).includes(guard)).length,
+        queue: view.initiative?.order.includes(guard), risks: view.riskyCells?.length ?? 0,
+        trail: !!view.trail, pending: !!view.pendingMove, sight });
       visibility[role] = expected;
       await shots(page, stage + '-' + role);
     }
     assert.deepEqual(master.latest().preview, display.latest());
-    reports.push({ stage, visibility, frames: clients.map((c, i) => frame(c) - cursor[i]!) });
+    reports.push({ stage, visibility, traffic });
     cursor.splice(0, cursor.length, ...clients.map(frame));
   }
   await gm.getByTestId('map-file').setInputFiles(await fixture());
@@ -117,6 +152,9 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   await gm.getByTestId('calibration-save').click();
   for (const page of [gm, tv]) await page.locator('.terrain-ink .closed').waitFor({ state: 'attached' });
   assert.equal(master.latest().terrain?.walls.length, 3);
+  const grid = master.latest().grid!;
+  const fog = paintFog(undefined, grid, { kind: 'rect', points: [point(12, 0), point(15, 8)], radius: 0 }, false);
+  await update({ type: 'fog', mask: fog, revision: master.latest().fogRevision!, mapRevision: master.latest().mapRevision! });
   await gm.locator('.person').getByText('Мира', { exact: true }).click();
   cursor.splice(0, cursor.length, ...clients.map(frame));
   await gm.getByText('Передать ход', { exact: true }).click();
@@ -136,17 +174,54 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   await gm.mouse.click(box.x + box.width * 5 / cols, box.y + box.height * 4.5 / rows);
   const door = gm.getByTestId('terrain-toggle');
   await door.waitFor();
-  await check('01-closed', false);
+  await check('01-closed', false, 0);
+  const tiles: object[] = [];
+  const source = master.latest().art!.id;
+  for (const [i, client] of clients.entries()) {
+    if (!i) continue;
+    const key = i === 1 ? master.latest().displayKey :
+      client.received.flatMap(frame => frame.type === 'ack' && frame.key ? [frame.key] : []).at(-1);
+    assert(key);
+    const art = client.latest().art!.id;
+    async function status(id: string, col: number) {
+      const response = await pages[i]!.request.get(origin + '/api/table/tiles/' + id + '/0/' + col + '/0',
+        { headers: { Authorization: 'Bearer ' + key } });
+      assert.equal(response.headers()['cache-control'], 'no-store');
+      const code = response.status();
+      await response.dispose();
+      return code;
+    }
+    const statuses = { allowed: await status(art, 0), covered: await status(art, 1), original: await status(source, 0) };
+    assert.deepEqual(statuses, { allowed: 200, covered: 404, original: 404 });
+    tiles.push({ role: roles[i], ...statuses });
+  }
   await door.click();
   await door.filter({ hasText: 'Закрыть дверь' }).waitFor();
-  await check('02-open', true);
+  await check('02-open', true, 1);
+  const other = master.latest().tokens.find(t => t.id === ivar)!;
+  await update({ type: 'move', id: ivar, from: point(other.x, other.y), at: point(3, 4), turn: mira, relocate: true });
+  await piece(phone, guard).waitFor();
+  await check('03-both', true, 2);
   await door.click();
   await door.filter({ hasText: 'Открыть дверь' }).waitFor();
-  await check('03-closed', false);
+  await check('04-closed', false, 0);
   await phone.reload();
   await phone.getByTestId('hud-resources').waitFor();
   assert.equal(guest.latest().self, ivar);
   assertNoLeak(3);
+  await update({ type: 'hide', id: guard, hidden: true });
+  await door.click();
+  await door.filter({ hasText: 'Закрыть дверь' }).waitFor();
+  await check('05-hidden', true, 2, true);
+  await sheet.reload();
+  await sheet.getByTestId('hud-resources').waitFor();
+  await tv.reload();
+  await tv.locator('.terrain-ink .open').waitFor({ state: 'attached' });
+  await check('06-reconnected', true, 2, true);
+  await update({ type: 'hide', id: guard, hidden: false });
+  await check('07-reveal', true, 2);
+  await door.click();
+  await door.filter({ hasText: 'Открыть дверь' }).waitFor();
   await gm.getByTestId('terrain-close').click();
   await gm.getByTestId('lighting-panel').locator('summary').click();
   await gm.getByTestId('lighting-dark').click();
@@ -161,7 +236,7 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   await piece(sheet, ivar).waitFor();
   assert.equal(await piece(phone, mira).count(), 0);
   assert.equal(master.latest().lighting?.darkvision[mira], 30);
-  await shots(gm, '04-lighting-gm');
+  await shots(gm, '08-lighting-gm');
   await reset.click();
   await reset.waitFor({ state: 'detached' });
   await piece(sheet, ivar).waitFor({ state: 'detached' });
@@ -177,7 +252,37 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   await gm.getByTestId('lighting-bright').click();
   await piece(sheet, ivar).waitFor();
   await piece(phone, mira).waitFor();
-  const report = { reports, reconnect: true, ambient: true, darkvision: true, localLight: true, frames: clients.map(frame) };
+  const { mob } = monsterDetails('goblin')!;
+  const id = await update({ ...mob, type: 'add', at: point(2, 3), hidden: false });
+  assert(id);
+  await update({ type: 'turn', id });
+  await gm.getByTestId('creature-attack').click();
+  await gm.getByTestId('creature-target').selectOption(mira);
+  await shots(gm, '09-weapon-gm');
+  const before = master.latest().tokens.find(t => t.id === mira)!.health!.current;
+  await gm.getByTestId('creature-apply').click();
+  await gm.getByTestId('creature-applied').waitFor();
+  const outcome = master.latest().outcome!;
+  assert(outcome?.actor === id && outcome?.results[0]?.id === mira);
+  const hit = outcome.results[0]!;
+  assert(hit.attack?.kind === 'digital' && !hit.pending);
+  assert.equal(hit.attack.total, hit.attack.natural! + 4);
+  assert.equal(hit.hit, hit.attack.natural === 20 || hit.attack.natural !== 1 && hit.attack.total >= owner.sent.find(c => c.type === 'join')!.profile!.ac);
+  await shots(gm, '10-applied-gm');
+  await shots(tv, '10-applied-tv');
+  for (const observer of [owner, guest, display]) {
+    assert.equal(observer.latest().outcome?.id, outcome.id);
+    assert(!JSON.stringify(observer.received).includes('activeWeapons'));
+    assert(!observer.latest().outcome?.participants);
+  }
+  const after = owner.latest().tokens.find(t => t.id === mira)!.health!.current;
+  assert.equal(before - after, hit.applied);
+  await update({ type: 'undo', id: outcome.id });
+  await gm.getByTestId('creature-applied').waitFor({ state: 'detached' });
+  assert.equal(owner.latest().tokens.find(t => t.id === mira)!.health!.current, before);
+  const strike = { natural: hit.attack.natural, total: hit.attack.total, hit: hit.hit, critical: hit.critical,
+    damage: hit.amount, before, after, undone: true };
+  const report = { reports, tiles, strike, reconnect: true, ambient: true, darkvision: true, localLight: true, frames: clients.map(frame) };
   await writeFile(resolve(dest, 'vision.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));
 }, { secondSheet: true });
