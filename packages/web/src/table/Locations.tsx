@@ -296,7 +296,7 @@ function LocationForm({
           </button>}
           {grid && <small data-testid="location-map-grid">{(map ?? original)?.uvtt && 'UVTT · '}{msg`Поле ${grid.cols} × ${grid.rows}`}</small>}
           <small role={loading ? 'status' : undefined}>{loading ? msg('Готовим карту…')
-            : map ? msg`${map.width} × ${map.height} пикс. · черновик` : msg('JPG, PNG, WebP, UVTT · до 160 МиБ')}</small>
+            : map ? msg`${map.width} × ${map.height} пкс · черновик` : msg('JPG, PNG, WebP, UVTT · до 160 МиБ')}</small>
           {(map || loading || failure) && <button type="button" className="plain"
             data-testid="location-map-clear" onClick={() => {
               if (!loading && !failure) setMap(undefined);
