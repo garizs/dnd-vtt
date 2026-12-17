@@ -915,6 +915,45 @@ it('collects a private check once per seat with the confirmed initiative modifie
   privateTraffic(tv, result.id, call);
 });
 
+it('keeps another creature’s reaction intact and lets a manual repeat spend a single private die', async () => {
+  const { app, player, gm, tv, code } = await setup();
+  const other = await connect(app);
+  const claim = join(code);
+  const basic = 'act:psi-warrior-telekinetic-adept';
+  const resource = 'psi-warrior-psionic-dice';
+  const reaction = 'battle-smith-steel-defender#2';
+  const repeat = 'psi-warrior-telekinetic-adept#0';
+  // Synthetic combined character. The regular use is already spent.
+  claim.profile.resources = [
+    { id: basic, max: 1, used: 1, reset: 'short', unlimited: false },
+    { id: resource, max: 6, used: 0, reset: 'long', unlimited: false },
+  ];
+  claim.profile.spells = [];
+  claim.profile.abilities = [
+    { id: reaction, economy: 'reaction', cost: null, addsAction: false, perTurn: null },
+    { id: repeat, economy: 'bonus', cost: { res: basic, n: 1 }, addsAction: false, perTurn: null },
+  ];
+  const id = ack(await player.send(claim)).id!;
+  ack(await other.send(join(code, 'other-hero')));
+  ack(await gm.send({ type: 'turn', id }));
+  const before = structuredClone(player.view);
+  for (const key of [reaction, repeat]) {
+    const act = { ...cast(player), type: 'act' as const,
+      request: { kind: 'abilities' as const, cards: [{ id: key }] } };
+    expect(await player.send(act)).toEqual(rejected('access'));
+    expect(player.view).toEqual(before);
+  }
+  const adjust = { type: 'adjust' as const, id, context: player.view.locationId, revision: player.view.sheet!.revision,
+    change: { kind: 'counter' as const, resource, delta: 1 as const } };
+  ack(await player.send(adjust));
+  expect(await player.send(adjust)).toEqual(rejected('stale'));
+  ack(await player.send({ type: 'action', id, revision: token(player).actions?.revision ?? 0,
+    initiativeRevision: player.view.initiative!.revision, change: { kind: 'bonus' } }));
+  expect(token(player).actions).toMatchObject({ bonus: true, reaction: false });
+  expect(player.view.sheet?.resources).toMatchObject([{ id: basic, used: 1 }, { id: resource, used: 1 }]);
+  for (const client of [tv, other]) privateTraffic(client, basic, resource, reaction, repeat);
+});
+
 it('spends cards and bonus strikes once, against a confirmed profile, without exposing private counters', async () => {
   const { app, player, gm, tv, code } = await setup();
   const other = await connect(app);
