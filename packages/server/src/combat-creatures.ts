@@ -7,6 +7,7 @@ import { applyStrike } from './combat.ts';
 import { monsterFor } from './combat-defenses.ts';
 import type { Campaign, Scene } from './locations.ts';
 import { russianCards } from './srd/localized.ts';
+import { legacyRussianAttackNames } from './srd/russian.ts';
 
 // SRD 5.1 pp. 94–96, 256–257. The printed attack's page is m.page.
 // A saved copy holds editable hit, reach and damage. Link by original
@@ -20,7 +21,8 @@ function weapons(token: Token) {
   return token.stats!.creature!.attacks.map((attack, index) => {
     const line = lines[index], original = m.attacks[index];
     if (!line || !original || !attack.damage || !line.startsWith(original.name + '. ')
-        || ![original.name, russianCards[m.id]?.attacks[index]].includes(attack.name)) return null;
+        || ![original.name, russianCards[m.id]?.attacks[index], legacyRussianAttackNames[m.id]?.[index]]
+          .includes(attack.name)) return null;
     const kind = /\. (Melee or Ranged|Ranged|Melee) Weapon Attack:/.exec(line)?.[1];
     // Compound, conditional and alternative damage, special targeting and
     // spell attacks remain manual. A post-hit rider is a separate GM step.

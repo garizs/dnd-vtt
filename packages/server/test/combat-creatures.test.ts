@@ -50,6 +50,15 @@ it('only links unambiguous weapon lines by original card, ordinal and name', () 
   const copy = entry('goblin');
   copy.stats!.creature!.attacks[0]!.name = 'Своё оружие';
   expect(activeWeapons(copy)?.[0]).toBeNull();
+  // SRD 5.1 pp. 371, 384. A name change must preserve the saved copy.
+  for (const id of ['elephant', 'mammoth']) {
+    const old = entry(id);
+    expect(old.stats!.creature!.attacks[0]!.name).toBe('Удар бивнями');
+    old.stats!.creature!.attacks[0]!.name = 'Удар рогами';
+    expect(activeWeapons(old)?.[0]).toBeTruthy();
+  }
+  copy.stats!.creature!.attacks[0]!.name = 'Удар рогами';
+  expect(activeWeapons(copy)?.[0]).toBeNull();
 });
 
 it('uses the goblin scimitar once against sheet AC and temp HP and undoes the whole exchange', async () => {
