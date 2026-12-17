@@ -2,8 +2,9 @@
  * in-memory table, three TV connections. No dependency on a prior build. */
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type {} from '@fastify/static';
+import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { chromium, type Page } from 'playwright';
@@ -11,14 +12,18 @@ import { createServer } from 'vite';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { colors, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { registerTable } from '@vtt/server/table.ts';
-import { DATA, ensureDir } from './paths.ts';
+import { monsterDetails } from '@vtt/server/srd/catalog.ts';
+import { args, DATA, ensureDir } from './paths.ts';
+import { profile } from './display-fixture.ts';
 
-const out = ensureDir(resolve(DATA, 'display-combat-e2e'));
+const out = ensureDir(resolve(String(args().out ?? resolve(DATA, 'display-combat-e2e'))));
 const app = Fastify();
+const dist = args()['web-dist'];
+if (typeof dist === 'string') await app.register(fastifyStatic, { root: resolve(dist) });
 await app.register(websocket);
 const key = registerTable(app, ':memory:', () => origin);
 const origin = await app.listen({ host: '127.0.0.1', port: 0 });
-const web = await createServer({
+const web = dist ? undefined : await createServer({
   root: resolve(import.meta.dirname, '../../packages/web'), configFile: false, logLevel: 'error', appType: 'mpa',
   cacheDir: resolve(out, 'vite'),
   server: { host: '127.0.0.1', port: 0, hmr: false, proxy: { '/api': { target: origin, ws: true } } },
@@ -37,7 +42,7 @@ const web = await createServer({
     },
   }],
 });
-await web.listen();
+await web?.listen();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const errors: Error[] = [];
 const sockets = new Set<Awaited<ReturnType<typeof app.injectWS>>>();
@@ -52,6 +57,7 @@ async function seat() {
     if (message.type === 'view') view = message.view;
   });
   return {
+    messages,
     get view() { return view; },
     async send(cmd: Command) {
       const index = messages.length;
@@ -64,33 +70,9 @@ async function seat() {
   };
 }
 
-// Synthetic bonuses make the two saving throw outcomes independent of RNG.
-// The real server still rolls, spends the slot and applies the result.
-function profile(name: string, dex: number, temp: number): HeroProfile {
-  const checks = { str: 1, dex, con: 1, int: 2, wis: 0, cha: 4 };
-  const spell = { classId: 'bard', resourceId: null, fixedSlot: null, ritual: false,
-    ritualOnly: false, attack: null, concentration: false, feature: null };
-  return {
-    name, version: 1, characterId: randomUUID(), level: 6, ac: 14, initiative: 2, speed: 30,
-    hp: { current: 36, max: 44, temp }, checks, saves: checks, skills: {
-      acrobatics: 2, 'animal-handling': 0, arcana: 2, athletics: 1, deception: 4, history: 2, insight: 0,
-      intimidation: 4, investigation: 2, medicine: 0, nature: 2, perception: 0, performance: 4, persuasion: 4,
-      religion: 2, 'sleight-of-hand': 2, stealth: 2, survival: 0,
-    },
-    concentration: null, pact: null, resources: [], abilities: [], attacksPerAction: 1,
-    attacks: [{ id: 'bow', toHit: 6, critFrom: 20, offHand: false, damageType: 'piercing',
-      range: { normal: 80, long: 320 }, damage: '1d8+4' }],
-    slots: { max: [4, 3, 3, 0, 0, 0, 0, 0, 0], used: Array(9).fill(0) },
-    spells: [
-      { ...spell, id: 'fireball', level: 3, economy: 'action', save: { ability: 'dex', dc: 15 } },
-      { ...spell, id: 'healing-word', level: 1, economy: 'bonus', save: null, mod: 4 },
-    ],
-  };
-}
-
 async function screen(width: number, height: number, displayKey: string) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: width === 1366 ? 'reduce' : 'no-preference' });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(14000);
   page.on('pageerror', error => errors.push(error));
   const traffic: Response[] = [];
   page.on('websocket', socket => {
@@ -101,11 +83,12 @@ async function screen(width: number, height: number, displayKey: string) {
       traffic.push(message);
     });
   });
-  await page.goto(web.resolvedUrls!.local[0] + 'display#' + displayKey);
+  await page.goto((web?.resolvedUrls!.local[0] ?? origin + '/') + 'display#' + displayKey);
   await page.locator('[data-initiative-role=current]').getByText('Мира').waitFor();
   return { page, traffic, results: () => traffic.flatMap(m => m.type === 'view' && m.view.outcome ? [m.view.outcome] : []) };
 }
 
+const checks: { file: string; elements: number; minTextPx: number }[] = [];
 async function capture(page: Page, title: string) {
   const file = title + '-' + page.viewportSize()!.width;
   await page.screenshot({ animations: 'disabled', path: resolve(out, file + '.png') });
@@ -124,6 +107,11 @@ async function capture(page: Page, title: string) {
   }
   assert.deepEqual(await page.locator('.tv-combat-heading > *, .tv-throw > *, .tv-verdict').evaluateAll(nodes =>
     nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent)), [], file + ' · truncated');
+  const text = page.locator('.tv-impact-name, .tv-impact strong, .tv-face b, .tv-face s, .tv-verdict, .dice-value');
+  const minTextPx = await text.evaluateAll(nodes => Math.min(...nodes.map(n =>
+    parseFloat(n.ownerDocument.defaultView!.getComputedStyle(n).fontSize))));
+  assert(minTextPx >= (page.viewportSize()!.width === 1366 ? 22 : 32));
+  checks.push({ file, minTextPx, elements: await text.count() });
 }
 
 try {
@@ -173,6 +161,7 @@ try {
   await mage.send({ type: 'roll', visibility: 'gm', roll: { kind: 'physical', total: 7821 } });
   await fireball(true);
   assert(gm.view.outcome?.private);
+  const denied = gm.view.outcome.id;
   await undo();
   await fireball();
   assert(gm.view.outcome?.results.some(t => t.id === hidden), 'Hidden target missed by test area');
@@ -223,7 +212,7 @@ try {
     aim: { target: b, mode: 'advantage' } });
   await all(async ({ page, results }) => {
     const attack = page.locator('.dice-display[data-stage=attack]');
-    await attack.waitFor();
+    await attack.locator('.tv-verdict').waitFor();
     const result = results().at(-1)!.results[0]!;
     assert.equal(await attack.locator('.dice-value').innerText(), String(result.attack!.total));
     assert.equal(await attack.locator('.tv-verdict').innerText(),
@@ -247,6 +236,46 @@ try {
   await mage.send({ type: 'roll', visibility: 'public', roll: { kind: 'physical', total: 16 } });
   await reconnect.page.getByTestId('dice-display').getByText('Физический бросок').waitFor();
   assert.equal(await reconnect.page.getByTestId('tv-faces').count(), 0);
+  await gm.send({ type: 'invite', open: false });
+  await gm.send({ ...monsterDetails('goblin')!.mob, type: 'add', hidden: false, name: 'Страж', at: { x: 3, y: 4 } });
+  const foe = gm.view.tokens.find(t => t.name === 'Страж')!.id;
+  await gm.send({ type: 'turn', id: foe });
+  const creature = async (secret: boolean) => gm.send({
+    type: 'creatureAttack', context: gm.view.locationId!, id: foe, target: id,
+    healthRevision: gm.view.tokens.find(t => t.id === id)!.healthRevision ?? 0,
+    initiativeRevision: gm.view.initiativeRevision!, revision: gm.view.tokens.find(t => t.id === foe)!.actions?.revision ?? 0,
+    mode: 'normal', attack: 0, private: secret,
+  });
+  await creature(true);
+  const secretAttack = gm.view.outcome!.id;
+  await undo();
+  await creature(false);
+  const openAttack = gm.view.outcome!;
+  await all(async ({ page, results }) => {
+    const banner = page.locator('.dice-display[data-stage=attack]').filter({ hasText: 'Страж → Мира' });
+    await banner.locator('.tv-verdict').waitFor();
+    assert.equal(results().at(-1)!.id, openAttack.id);
+    assert.equal(await banner.locator('.dice-value').innerText(), String(openAttack.results[0]!.attack!.total));
+    assert.equal(await page.locator('.tv-pin[data-focus=actor]').getAttribute('data-piece'), foe);
+    assert.equal(await page.locator('.tv-pin[data-focus=target]').getAttribute('data-piece'), id);
+  });
+  await gm.send({ type: 'curtain', closed: true });
+  await all(async ({ page }) => {
+    await page.locator('.camera-stage').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.dice-display, .tv-impact').count(), 0);
+  });
+  await gm.send({ type: 'curtain', closed: false });
+  await all(async ({ page }) => {
+    await page.locator('.camera-stage').waitFor();
+    assert.equal(await page.locator('.dice-display, .tv-impact').count(), 0);
+  });
+  for (const traffic of [first.messages, second.messages, ...pages.map(p => p.traffic)]) {
+    const wire = JSON.stringify(traffic);
+    for (const secret of [secretAttack, denied, hidden, 'Вожак', 'Личный бросок', '"total":7821', key, gm.view.displayKey!,
+      '"casts"', '"participants"', '"dc"', '"ac"', '"pending"']) {
+      assert(!wire.includes(secret), 'Secret on a spectator stream');
+    }
+  }
   for (const { traffic } of pages) {
     const wire = JSON.stringify(traffic);
     for (const secret of [hidden, 'Вожак', 'Личный бросок', '"total":7821', mageProfile.characterId, key, gm.view.displayKey!,
@@ -255,10 +284,17 @@ try {
     }
   }
   assert.deepEqual(errors, []);
+  writeFileSync(resolve(out, 'checks.json'), JSON.stringify({
+    browser: browser.version(), checks, hidden: true, privateRoll: true, privateCombat: true, undo: true,
+    playerFrames: [first.messages.length, second.messages.length], reconnect: true, curtain: true,
+    physical: true, creatureAttack: true, privateCreature: true,
+    TV: pages.map(({ page, traffic, results }) => ({ viewport: page.viewportSize(),
+      reduced: page.viewportSize()!.width === 1366, frames: traffic.length, publicEvents: results().length })),
+  }, null, 2));
   console.log('OK · TV combat, 1366 × 768, 1920 × 1080, 3840 × 2160, hidden target, private roll, undo and reconnect ·', out);
 } finally {
   for (const socket of sockets) socket.terminate();
   await browser.close();
-  await web.close();
+  await web?.close();
   await app.close();
 }

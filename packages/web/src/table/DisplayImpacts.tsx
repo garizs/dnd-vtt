@@ -39,25 +39,61 @@ function place(layer: HTMLElement, stage: HTMLElement) {
   }
   const banner = layer.parentElement!.querySelector<HTMLElement>('.dice-display');
   if (banner) {
-    const w = banner.offsetWidth, h = banner.offsetHeight;
     const focus = pins.flatMap(pin => pieces.get(pin.dataset.piece!) ?? []);
-    const choices = [height - h - gap, gap].flatMap(y => [gap, width - w - gap].map(x => {
-      const box = { x, y, width: w, height: h };
-      return { ...box, cost: covered(box, focus) * 1000 + covered(box, figures) };
-    }));
-    const best = choices.sort((a, b) => a.cost - b.cost)[0]!;
+    const fit = (wide: boolean) => {
+      banner.toggleAttribute('data-wide', wide);
+      const w = banner.offsetWidth, h = banner.offsetHeight;
+      const choices = [height - h - gap, gap].flatMap(y => [gap, width - w - gap, (width - w) / 2].map(x => {
+        const box = { x, y, width: w, height: h };
+        return { ...box, cost: covered(box, focus) * 1000 + covered(box, figures) };
+      }));
+      return choices.sort((a, b) => a.cost - b.cost)[0]!;
+    };
+    let best = fit(false);
+    if (best.cost && banner.classList.contains('tv-combat')) {
+      const wide = fit(true);
+      if (wide.cost < best.cost) best = wide;
+      else banner.removeAttribute('data-wide');
+    }
     banner.style.left = best.x + 'px';
     banner.style.top = best.y + 'px';
     occupied.push(best);
   }
-  for (const pin of pins) {
+  const badges = pins.flatMap(pin => {
     const p = pieces.get(pin.dataset.piece!);
     pin.hidden = !p;
-    if (!p) continue;
+    if (!p) return [];
     Object.assign(pin.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' });
     const badge = pin.querySelector<HTMLElement>('.tv-impact');
-    if (!badge) continue;
-    const w = badge.offsetWidth, h = badge.offsetHeight;
+    return badge ? [{ pin, p, badge, w: badge.offsetWidth, h: badge.offsetHeight }] : [];
+  });
+  // For neighbours, centre the entire row above the group in map order.
+  // Placing the first number directly above its piece can force a later
+  // entry to the wrong side of the group or behind another leader line.
+  const row = new Map<HTMLElement, Box>();
+  if (badges.length > 1) {
+    const sorted = [...badges].sort((a, b) => cx(a.p) - cx(b.p));
+    const top = Math.min(...sorted.map(({ p }) => p.y));
+    const right = cx(sorted.at(-1)!.p), left = cx(sorted[0]!.p);
+    const span = sorted.reduce((n, { w }) => n + w + gap, -gap);
+    if (span + 2 * gap < width && right - left < span && sorted.every(({ p }) => p.y - top < p.height / 2)) {
+      const step = Math.max(...sorted.map(({ p }) => p.height));
+      for (const above of [3 * gap, step + 2 * gap, 2 * step + 2 * gap]) {
+        let x = Math.max(gap, Math.min(width - span - gap, (left + right - span) / 2));
+        for (const { pin, w, h } of sorted) {
+          const box = { x, y: top - h - above, width: w, height: h };
+          if (box.y < gap || covered(box, occupied) || covered(box, figures)) {
+            row.clear();
+            break;
+          }
+          row.set(pin, box);
+          x += w + gap;
+        }
+        if (row.size) break;
+      }
+    }
+  }
+  for (const { pin, p, badge, w, h } of badges) {
     // Prefer directly above, then adjacent free space. Already placed numbers
     // and the dice result take precedence over nearby portrait edges.
     const dx = (p.width + w) / 2 + gap, dy = (p.height + h) / 2 + gap;
@@ -75,24 +111,32 @@ function place(layer: HTMLElement, stage: HTMLElement) {
         };
         // Favour two labels side by side. Stacking can send the upper
         // label's leader line behind the lower label in a tight group.
-        const leader = Math.hypot(cx(box) - cx(p), (cy(box) - cy(p) + dy) * 3);
+        const leader = Math.hypot(cx(box) - cx(p), (cy(box) - cy(p) + dy) * 4);
         return { ...box, cost: (covered(box, occupied) + overlap(p, box)) * 1000
           + covered(box, figures) + leader };
       }));
-    const best = choices.sort((a, b) => a.cost - b.cost)[0]!;
+    const best = row.get(pin) ?? choices.sort((a, b) => a.cost - b.cost)[0]!;
     occupied.push(best);
     badge.style.left = best.x - p.x + 'px';
     badge.style.top = best.y - p.y + 'px';
     const link = pin.querySelector<HTMLElement>('.tv-impact-link')!;
-    const x = cx(best) - cx(p), y = cy(best) - cy(p);
+    const x = row.size
+      ? Math.max(best.x + gap * 2, Math.min(best.x + best.width - gap * 2, cx(p))) - cx(p)
+      : cx(best) - cx(p);
+    const y = row.size ? best.y + best.height - gap - p.y : cy(best) - cy(p);
     const distance = Math.hypot(x, y);
-    const rim = distance / Math.max(1, 2 * Math.abs(x) / p.width, 2 * Math.abs(y) / p.height);
+    const rim = row.size ? 0 : distance / Math.max(1, 2 * Math.abs(x) / p.width, 2 * Math.abs(y) / p.height);
+    link.style.top = row.size ? '0' : '50%';
     link.style.width = distance - rim + 'px';
     link.style.transform = 'rotate(' + Math.atan2(y, x) + 'rad) translateX(' + rim + 'px)';
   }
 }
 
-export type Impact = DisplayImpact | { id: string; token: string; healed: number };
+export type Impact = (DisplayImpact & { reduced?: boolean; restored?: number; temp?: number })
+  | { id: string; token: string; healed: number };
+function signed(value: number) {
+  return value < 0 ? '−' + Math.abs(value) : value ? '+' + value : '0';
+}
 type Props = {
   impacts: Impact[];
   tokens: Token[];
@@ -129,12 +173,20 @@ export function DisplayImpacts({ impacts, tokens, actor, targets, afterRoll }: P
         data-after-roll={afterRoll && hit && focus === 'target' || undefined}>
         {hit && <>
           <span className="tv-impact-link" />
-          <div className="tv-impact" key={hit.id} data-testid="tv-impact" role="status">
-            <span className="sr-only">{token.name} · </span>
-            {'corrected' in hit ? <strong>{msg('Отменено')}</strong>
+          <div className="tv-impact" key={hit.id + ('corrected' in hit ? '-undo' : '')} data-testid="tv-impact" role="status">
+            <b className="tv-impact-name">{token.name}</b>
+            {'corrected' in hit ? hit.restored === undefined ? <strong className="tv-cancelled">{msg('Отменено')}</strong> : <>
+              <strong data-testid="tv-restored">{signed(hit.restored)}</strong>
+              {hit.temp ? <span className="tv-shield">
+                <Shield aria-hidden="true" />{msg('Временные хиты')} {signed(hit.temp)}
+              </span> : null}
+            </>
               : 'healed' in hit ? <strong data-testid="tv-gain">{'+' + hit.healed}</strong> : <>
               <strong data-testid="tv-loss">{hit.lost ? '−' + hit.lost : '0'}</strong>
-              {hit.absorbed > 0 && <span data-testid="tv-absorbed"><Shield aria-label={msg('Временные хиты')} />−{hit.absorbed}</span>}
+              {hit.absorbed > 0 && <span className="tv-shield">
+                <Shield aria-hidden="true" />{msg('Временные хиты')} <span data-testid="tv-absorbed">−{hit.absorbed}</span>
+              </span>}
+              {hit.reduced && <span className="tv-reduced">{msg('Урон снижен')}</span>}
             </>}
           </div>
         </>}

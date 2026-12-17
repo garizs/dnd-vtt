@@ -9,11 +9,11 @@ import { chromium, type Locator, type Page } from 'playwright';
 import type { WebSocket } from 'ws';
 import { registerTable } from '@vtt/server/table.ts';
 import { colors, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
-import { DATA, ensureDir, WEB_DIST } from './paths.ts';
+import { args, DATA, ensureDir, WEB_DIST } from './paths.ts';
 
-const out = ensureDir(resolve(DATA, 'display-events-e2e'));
+const out = ensureDir(resolve(String(args().out ?? resolve(DATA, 'display-events-e2e'))));
 const app = Fastify();
-await app.register(fastifyStatic, { root: WEB_DIST });
+await app.register(fastifyStatic, { root: resolve(String(args()['web-dist'] ?? WEB_DIST)) });
 await app.register(websocket);
 const key = registerTable(app, ':memory:', () => origin);
 const origin = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -88,7 +88,7 @@ try {
     await page.locator('[data-initiative-role=current]').getByText('Лада').waitFor();
     assert.equal(await page.getByTestId('dice-display').count(), 0);
   }
-  await tv.locator('.invitation p').filter({ hasText: '«Стол»' }).waitFor();
+  await tv.locator('.invitation img[alt*="QR"]').waitFor();
   if (!withQR) {
     await command(setup, { type: 'invite', open: false });
     for (const page of [tv, quiet]) await page.locator('.invitation').waitFor({ state: 'hidden' });

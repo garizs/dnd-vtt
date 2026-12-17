@@ -145,3 +145,63 @@ it('shows only public free rolls with a still visible author and target', () => 
     expect(renderToStaticMarkup(<DisplayRoll view={{ ...open, ...changes }} />)).toBe('');
   }
 });
+
+it('preserves the active save when a previous target disappears and never leaves hidden steps', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(100);
+  try {
+    const send = createCombatFeeds('display');
+    const initial = view(area);
+    send(initial);
+    const [first, second, last] = combatFeed(initial).queue;
+    clock.mockReturnValue(first!.until + 600);
+    const behindDoor = { ...view(), tokens: [hero(actor), hero(b)] };
+    send(behindDoor);
+    const pending = combatFeed(behindDoor).queue;
+    expect(pending.map(({ kind, until }) => [kind, until])).toEqual([
+      ['save', second!.until], ['damage', last!.until],
+    ]);
+    expect(JSON.stringify(pending)).not.toContain(a);
+    const open = view({ ...area, private: true, id: 'secret' });
+    send(open);
+    expect(combatFeed(open).queue).toEqual(pending);
+    const correction = view({ ...area, results: [area.results[1]!], undone: true });
+    send(correction);
+    expect(combatFeed(correction).queue.map(f => f.kind)).toEqual(['undone']);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('keeps outstanding checks beyond the history limit and retires the queue after completion', () => {
+  const send = createCombatFeeds('display');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(20);
+  try {
+    for (let i = 1; i <= 26; i++) send(view({ ...area, id: String(i) }));
+    const latest = view();
+    send(latest);
+    const feed = combatFeed(latest);
+    expect(feed.queue).toHaveLength(26 * 3);
+    expect(playback(feed, 100)?.event.id).toBe('1');
+    clock.mockReturnValue(feed.queue.at(-1)!.until);
+    const next = view(area);
+    send(next);
+    expect(combatFeed(next).events).toHaveLength(24);
+    expect(combatFeed(next).queue).toHaveLength(3);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('shows the server modifier and retained die, distinguishes mitigation from absorption and a zero loss', () => {
+  const result = render({ ...area, results: [
+    { id: a, amount: 5, applied: 5 }, { id: b, amount: 10, applied: 0, absorbed: 10 },
+  ] });
+  expect(result.match(/Урон снижен/g)).toHaveLength(1);
+  expect(result).toMatch(/Общий урон.*Волк.*−5.*Урон снижен.*Страж.*tv-loss">0.*Временные хиты.*−10/);
+  const attack = render({ actor, id: 'low', label: 'Лук', results: [
+    { id: b, hit: false, attack: { ...d20, mode: 'disadvantage', natural: 8, total: 12,
+      groups: [{ sign: 1, values: [8, 18], dropped: 1 }, { sign: 1, values: [4] }] } },
+  ] });
+  expect(attack).toMatch(/Промах.*>12<.*Помеха.*>8<\/b>.*>18<\/s>.*tv-modifier">4/);
+  expect(attack.match(/<canvas/g)).toHaveLength(2);
+});

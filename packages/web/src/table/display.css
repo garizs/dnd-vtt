@@ -9,8 +9,8 @@
 }
 .display > .stage { grid-area: 3 / 1; }
 .display .tag {
-  display: block; top: auto; bottom: 0; padding: 0 .16em; max-width: 192cqw;
-  margin-inline: .1em; box-shadow: 0 .05em .1em #0007;
+  display: block; top: auto; bottom: 0; padding: 0 .08em; max-width: 192cqw;
+  margin-inline: 0; box-shadow: 0 .05em .1em #0007; letter-spacing: -.018em;
   font-size: var(--tv-text); text-align: center; line-height: 1.08;
 }
 .display .piece .avatar { align-self: start; width: 76%; }
@@ -180,30 +180,28 @@
 .tv-caption { min-width: 0; }
 .tv-caption > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tv-caption strong { font-size: 1.12em; }
-.tv-faces { grid-column: 1 / -1; display: flex; align-items: center; gap: .28em; overflow: hidden; color: #e7ebe7; }
-.tv-term { display: flex; align-items: center; gap: .24em; }
-.tv-modifier { font-weight: 700; }
+.tv-faces {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: .24em;
+  flex-wrap: wrap; color: #e7ebe7; padding: .16em 0;
+}
+.tv-term { display: flex; align-items: center; gap: .2em; font-weight: 700; }
+.tv-modifier { font-size: 1.24em; }
 .tv-face {
-  position: relative; isolation: isolate; display: grid; place-items: center;
-  min-width: 1.85em; height: 1.85em; padding: 0 .32em; font-weight: 800;
-  color: #122224; line-height: 1;
-  --outline: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  position: relative; display: grid; place-items: center; width: 3.2em; height: 3.2em;
+  line-height: 1; color: #211707; font-weight: 800; isolation: isolate;
 }
-.tv-face::before, .tv-face::after {
-  content: ''; z-index: -1; position: absolute; inset: 0; clip-path: var(--outline); background: #ffe29b;
+.tv-face canvas {
+  position: absolute; width: 100%; height: 100%; inset: 0; z-index: -1;
+  filter: drop-shadow(.05em .1em .065em #000b);
 }
-.tv-face::after {
-  inset: .075em; background: linear-gradient(135deg, #fffa 12%, transparent 12% 78%, #8e61242b 78%),
-    linear-gradient(162deg, #fff5d4, #f8cb7a);
+.tv-face :is(b, s) {
+  background: none; padding: 0; color: inherit; font-size: 1.22em;
+  font-weight: 850; text-shadow: 0 0 .14em #fff7bf, 0 0 .09em #ffe4a7;
 }
-.tv-face[data-die="6"] { --outline: inset(5% round .22em); }
-.tv-face:is([data-die="8"], [data-die="12"]) {
-  --outline: polygon(28% 2%, 72% 2%, 98% 28%, 98% 72%, 72% 98%, 28% 98%, 2% 72%, 2% 28%);
-}
-.tv-face[data-dropped] { color: #d4dcdc; }
-.tv-face[data-dropped]::before { background: #768a87; }
-.tv-face[data-dropped]::after { background: #233232; }
-.tv-face s { text-decoration: line-through .1em #ffb4a5; }
+.tv-face[data-dropped] { color: #e1eeee; }
+.tv-face s { text-decoration: line-through .13em #ff9a86; text-shadow: none; }
+.tv-faces[data-many] .tv-face { width: 2.46em; height: 2.46em; }
+.tv-faces[data-many] .tv-face :is(b, s) { font-size: 1.04em; }
 .tv-more { color: #d1d9d7; white-space: nowrap; }
 .dice-natural {
   flex: none; padding: .25em .52em; font-weight: 600; color: #ffb4a5;
@@ -232,24 +230,53 @@
 }
 .tv-combat-heading strong { color: #fff9ea; font-size: 1.12em; }
 .tv-combat-heading small { margin-top: .12em; }
-.tv-verdict { display: flex; align-items: center; gap: .34em; font-size: 1.24em; line-height: 1.1; }
-.tv-verdict svg { width: 1.06em; height: 1.06em; flex-shrink: 0; }
+.tv-stage { display: grid; }
+.tv-rolling { visibility: hidden; color: #ffdb8b; }
+.tv-verdict, .tv-rolling { grid-area: 1 / 1; display: flex; align-items: center; gap: .34em; font-size: 1.24em; line-height: 1.1; }
+.tv-stage svg { width: 1.06em; height: 1.06em; flex-shrink: 0; }
 .tv-combat-roll {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .6em;
   border-top: .06em solid #d3e5e337; padding-top: .32em;
 }
-.tv-throw .tv-faces { margin-top: .16em; flex-wrap: wrap; row-gap: .08em; }
+.tv-throw .tv-faces { margin-top: .16em; row-gap: .08em; }
+.tv-combat:has(.tv-faces[data-many]), .tv-combat[data-wide] {
+  grid-template-columns: minmax(0, 1fr) auto; column-gap: .72em;
+  max-width: min(34em, calc(100% - 1em)); align-items: center;
+}
+.tv-combat-roll { grid-column: 1 / -1; }
+.tv-combat:has(.tv-faces[data-many]) .tv-combat-roll { grid-template-columns: auto auto; justify-content: start; }
 .tv-combat .tv-sum .dice-value { line-height: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .dice-display { animation: dice-show .18s ease-out; }
-  .tv-face { animation: dice-land .49s cubic-bezier(.18,.65,.3,1) calc(var(--order) * 42ms) backwards; }
-  .dice-display:has(.tv-faces) .dice-value { animation: dice-face .52s ease-out .28s; }
+  .tv-face {
+    animation: dice-land .88s linear calc(.18s + var(--order) * 21ms) both;
+  }
+  .tv-face > :is(b, s) { animation: dice-result .14s ease-out calc(.91s + var(--order) * 21ms) backwards; }
+  .dice-display:has(.tv-faces) :is(.dice-value, .dice-natural) {
+    animation: dice-result .22s ease-out 1.19s backwards;
+  }
+  .tv-combat[data-verdict]:has(.tv-faces) {
+    animation: dice-show .18s ease-out, dice-neutral 1.32s step-end;
+  }
+  .tv-rolling { animation: dice-stage 1.32s step-end; }
+  .tv-rolling + .tv-verdict { animation: dice-result .24s ease-out 1.32s backwards, dice-wait 1.32s step-end; }
 }
-@keyframes dice-show { from { opacity: 0; transform: translateY(.3em); } }
+@keyframes dice-show { from { opacity: 0; transform: translateY(.18em); } }
+@keyframes dice-neutral { from { border-color: #ffdb8b; color: #ffdb8b; } }
+@keyframes dice-stage { from { visibility: visible; } }
+@keyframes dice-wait { from { visibility: hidden; } }
+/* A short throw and two diminishing rebounds. The canvas reads this same
+   timeline to spin the polyhedron and settle as the server value appears. */
 @keyframes dice-land {
-  0% { transform: perspective(7em) rotateX(95deg) rotateZ(-120deg) scale(.45); opacity: 0; }
-  50% { transform: perspective(7em) rotateX(-18deg) rotateZ(12deg) scale(1.04); opacity: 1; }
-  74% { transform: perspective(7em) rotateX(7deg) rotateZ(-5deg) scale(.93); }
-  100% { transform: perspective(7em) rotateX(0) rotateZ(0) scale(1); }
+  0% { transform: translate(-1.2em, .05em) scale(.6); opacity: 0; animation-timing-function: ease-out; }
+  27% { transform: translate(-.61em, -.84em) scale(.97); opacity: 1; animation-timing-function: ease-in; }
+  55% { transform: translate(-.21em, .05em) scale(1); animation-timing-function: ease-out; }
+  69% { transform: translate(-.1em, -.26em); animation-timing-function: ease-in; }
+  83% { transform: translate(-.04em, .03em); animation-timing-function: ease-out; }
+  91% { transform: translate(-.01em, -.065em); animation-timing-function: ease-in; }
+  100% { transform: translate(0, 0); }
 }
-@keyframes dice-face { 45% { transform: scale(1.12); text-shadow: 0 0 .35em currentColor; } }
+@keyframes dice-result {
+  from { opacity: 0; transform: scale(.78); }
+  70% { opacity: 1; transform: scale(1.06); }
+}

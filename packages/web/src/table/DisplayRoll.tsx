@@ -5,6 +5,7 @@ import type { CombatRoll } from '@vtt/shared/table/combat-result.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { description, naturalClass, participant } from './Dice.tsx';
 import { combatFeed } from './DisplayFeed.ts';
+import { DisplayDie } from './DisplayDie.tsx';
 import { DisplayImpacts, type Impact } from './DisplayImpacts.tsx';
 import { playback } from './DisplaySequence.ts';
 import { msg } from './i18n.ts';
@@ -18,12 +19,13 @@ function RolledFaces({ roll }: { roll: Extract<CombatRoll, { kind: 'digital' }> 
   })));
   // Bound the area of the map used by exceptional rolls (up to 50 dice).
   const shown = faces.slice(0, 8);
-  return <div className="tv-faces" data-testid="tv-faces">
+  return <div className="tv-faces" data-testid="tv-faces" data-many={shown.length > 4 || undefined}>
     {shown.map(({ value, sides, sign, dropped }, i) => <span className="tv-term" key={i}>
-      {sign < 0 ? '−' : sign && i > 0 ? '+' : null}
+      {sign < 0 ? '−' : sign > 0 && i > 0 ? '+' : null}
       {sides ? <span className="tv-face" data-die={sides} data-dropped={dropped || undefined}
         style={{ '--order': i } as CSSProperties}>
-        {dropped ? <s title={msg('Не учитывается')}>{value}</s> : value}
+        <DisplayDie sides={sides} index={i} dropped={dropped} />
+        {dropped ? <s title={msg('Не учитывается')}>{value}</s> : <b>{value}</b>}
       </span> : <span className="tv-modifier">{value}</span>}
     </span>)}
     {faces.length > shown.length && <span className="tv-more">{msg('ещё ')}{faces.length - shown.length}</span>}
@@ -41,14 +43,17 @@ const verdicts = {
 
 type Frame = NonNullable<ReturnType<typeof playback>>;
 
-function effects({ kind, targets, event, until }: Frame) {
+function effects({ kind, targets, event, until, roll }: Frame) {
   const effects: Impact[] = [];
-  for (const { id: token, applied, absorbed } of targets) {
+  for (const { id: token, applied, absorbed, amount, healing, hit } of targets) {
     const base = { id: event.id, token, expiresAt: until };
-    if (kind === 'undone') effects.push({ ...base, corrected: true });
+    if (kind === 'undone') effects.push({ ...base, corrected: true,
+      restored: applied === undefined || hit === false ? undefined : healing ? -applied : applied,
+      temp: absorbed });
     if (applied === undefined) continue;
     if (kind === 'healing') effects.push({ ...base, healed: applied });
-    if (kind === 'damage') effects.push({ ...base, lost: applied, absorbed: absorbed ?? 0 });
+    if (kind === 'damage') effects.push({ ...base, lost: applied, absorbed: absorbed ?? 0,
+      reduced: !!roll && amount !== undefined && amount < roll.total });
   }
   return effects;
 }
@@ -56,6 +61,8 @@ function effects({ kind, targets, event, until }: Frame) {
 function CombatBanner({ view, frame }: { view: View; frame: Frame }) {
   const { event, verdict, targets, kind, roll } = frame;
   const [Icon, title] = verdict ? verdicts[verdict] : stages[kind];
+  const [Stage, action] = stages[kind];
+  const shared = kind === 'damage' && event.shared;
   const names = new Map(view.tokens.map(token => [token.id, token.name]));
   const subject = targets.map(t => names.get(t.id)).join(', ');
   return <section className="dice-display tv-combat" data-testid="dice-display"
@@ -64,7 +71,11 @@ function CombatBanner({ view, frame }: { view: View; frame: Frame }) {
       <strong>{names.get(event.actor)}{subject && ' → ' + subject}</strong>
       <small>{event.label}{kind === 'save' && verdict && msg(' · Спасбросок')}</small>
     </div>
-    <strong className="tv-verdict"><Icon aria-hidden="true" />{title}</strong>
+    <div className="tv-stage">
+      {verdict && roll?.kind === 'digital' &&
+        <strong className="tv-rolling" aria-hidden="true"><Stage />{action}</strong>}
+      <strong className="tv-verdict"><Icon aria-hidden="true" />{shared ? msg('Общий урон') : title}</strong>
+    </div>
     {roll && <div className="tv-combat-roll">
       <div className="tv-sum"><small>{msg('Итог')}</small><strong className="dice-value">{roll.total}</strong></div>
       <div className="tv-throw">
@@ -103,7 +114,7 @@ export function DisplayRoll({ view }: { view: View }) {
     return () => window.clearTimeout(timer);
   }, [until]);
   // Never fall back to a GM's unfiltered state when rendering a preview.
-  if (view.activeId || view.paused || view.curtain || view.presentation || view.self) return null;
+  if (view.activeId || view.paused || view.curtain || view.presentation || view.fogged || view.self) return null;
   if (frame) {
     const targets = frame.targets.map(t => t.id);
     const key = [frame.event.id, frame.kind, frame.event.shared && frame.kind === 'damage' ? '' : targets[0]].join('/');

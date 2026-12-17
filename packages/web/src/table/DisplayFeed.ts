@@ -1,13 +1,15 @@
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
+import { schedule } from './DisplaySequence.ts';
 
 type Feed = {
   session: object;
   events: readonly CombatEvent[];
   received: ReadonlyMap<string, number>;
+  queue: ReturnType<typeof schedule>;
 };
 const feeds = new WeakMap<View, Feed>();
-const empty = (): Feed => ({ session: {}, events: [], received: new Map() });
+const empty = (): Feed => ({ session: {}, events: [], received: new Map(), queue: [] });
 const limit = 24;
 
 /** One inbox per socket and projection. React may batch two views even
@@ -42,16 +44,27 @@ function inbox(role: 'gm' | 'play' | 'display') {
     }
     const incoming = view.outcome;
     let events = feed.events.flatMap(allowed);
+    let added: CombatEvent | undefined;
     if (incoming) {
       const prior = events.find(item => item.id === incoming.id);
       if (!prior || incoming.undone && !prior.undone) {
-        events = events.filter(item => item.id !== incoming.id).concat(allowed(incoming)).slice(-limit);
+        [added] = allowed(incoming);
+        events = events.filter(item => item.id !== incoming.id);
+        if (added) events.push(added);
+        if (events.length > limit) {
+          // Trim history only. A burst may still be playing its first event.
+          const now = Date.now();
+          const playing = new Set(feed.queue.filter(frame => frame.until > now).map(frame => frame.event.id));
+          events = events.filter((event, i) => i >= events.length - limit || playing.has(event.id));
+        }
       }
     }
     if (events.length !== feed.events.length || events.some((event, i) => event !== feed.events[i])) {
+      const now = Date.now();
       const received = new Map(events.map(event =>
-        [event.id, event === incoming ? Date.now() : feed.received.get(event.id) ?? Date.now()]));
-      feed = { session: feed.session, events, received };
+        [event.id, event === added ? now : feed.received.get(event.id) ?? now]));
+      const queue = role === 'display' ? schedule(feed.queue, events, added, now) : [];
+      feed = { session: feed.session, events, received, queue };
     }
     feeds.set(view, feed);
   };
