@@ -1,14 +1,19 @@
 import { msg } from './i18n.ts';
+import { ru } from './ru.ts';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, BookMarked, BookOpen, ChevronRight, GripVertical, MapPinPlus, Search, X } from 'lucide-react';
+import { ArrowLeft, BookMarked, BookOpen, ChevronRight, GripVertical, MapPinPlus, Pencil, Search, X } from 'lucide-react';
 import { sizeNames, type MobTemplate, type MonsterDetails, type MonsterSummary } from '@vtt/shared/table/bestiary.ts';
 import { libraryClient, type LibrarySummary } from '@vtt/shared/table/library.ts';
 import { catalog } from './catalog.ts';
 import { libraryFetch, mode } from './connection.ts';
 import { SrdStatBlock } from './SrdStatBlock.tsx';
+import { ToolButton } from './GMHints.tsx';
 import './bestiary.css';
 
-type Props = { disabled: boolean; close: () => void; choose: (mob: MobTemplate) => void };
+type Props = {
+  disabled: boolean; close: () => void; choose: (mob: MobTemplate) => void;
+  manual: () => void; canCreate: boolean;
+};
 type Row = MonsterSummary | Extract<LibrarySummary, { kind: 'mob' }>;
 const library = libraryClient(libraryFetch);
 const sizes = Object.values(sizeNames);
@@ -16,7 +21,7 @@ const rating = (cr: string) => cr.startsWith('1/') ? 1 / Number(cr.slice(2)) : N
 const explain = (err: unknown) => err instanceof Error && !(err instanceof TypeError)
   ? err.message : msg('Проверьте связь со столом и попробуйте ещё раз.');
 
-function Card({ monster, disabled, choose }: Omit<Props, 'close'> & { monster: MonsterSummary }) {
+function Card({ monster, disabled, choose }: Pick<Props, 'disabled' | 'choose'> & { monster: MonsterSummary }) {
   const [detail, setDetail] = useState<MonsterDetails>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -43,12 +48,14 @@ function Card({ monster, disabled, choose }: Omit<Props, 'close'> & { monster: M
       </> : !detail ? <small role="status">{msg('Открываем карточку…')}</small> :
         <SrdStatBlock text={detail.text} />}
     </article>
-    <button className="primary" data-testid="bestiary-choose" disabled={disabled || !detail}
-      onClick={() => detail && choose(detail.mob)}><MapPinPlus />{msg('На карту')}</button>
+    <ToolButton className="primary" data-testid="bestiary-choose" disabled={disabled || !detail}
+      title={disabled ? msg('Нет свободного места или стол занят.') : !detail ? msg('Дождитесь загрузки карточки.')
+        : msg('Проверить клетку и видимость перед размещением. Параметры уже заполнены.')}
+      onClick={() => detail && choose(detail.mob)}><MapPinPlus />{msg('На карту')}</ToolButton>
   </>;
 }
 
-export function Bestiary({ disabled, close, choose }: Props) {
+export function Bestiary({ disabled, close, choose, manual, canCreate }: Props) {
   const [personal, setPersonal] = useState(false);
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<Row[]>();
@@ -98,9 +105,9 @@ export function Bestiary({ disabled, close, choose }: Props) {
   // Retain the selected option when a search narrows the available facets.
   if (type) types.add(type);
   if (cr) ratings.add(cr);
-  function reset() {
+  function reset(keepQuery = false) {
     previous.current = null;
-    setQuery('');
+    if (!keepQuery) setQuery('');
     setType('');
     setSize('');
     setCr('');
@@ -147,7 +154,7 @@ export function Bestiary({ disabled, close, choose }: Props) {
   return <section className="bestiary" data-testid="bestiary" aria-label={msg("Бестиарий")} onKeyDown={key}>
     <header>
       {monster ? <button autoFocus className="plain" data-testid="bestiary-back" onClick={() => setMonster(undefined)}>
-        <ArrowLeft />{msg('К списку')}</button> : <h2>{msg('Бестиарий')}</h2>}
+        <ArrowLeft />{msg('К списку')}</button> : <h2>{ru.add}</h2>}
       <button className="icon" data-testid="bestiary-close" aria-label={msg("Закрыть бестиарий")} title={msg("Закрыть бестиарий · Esc")}
         onClick={close}><X /></button>
     </header>
@@ -155,9 +162,9 @@ export function Bestiary({ disabled, close, choose }: Props) {
     <div className="bestiary-picker" hidden={!!monster}>
       <div className="bestiary-sources">
         <button data-testid="bestiary-srd" aria-pressed={!personal} disabled={busy}
-          onClick={() => { if (personal) { reset(); setPersonal(false); } }}><BookOpen />SRD 5.1</button>
+          onClick={() => { if (personal) { reset(true); setPersonal(false); } }}><BookOpen />{msg('Бестиарий')}</button>
         <button data-testid="bestiary-personal" aria-pressed={personal} disabled={busy}
-          onClick={() => { if (!personal) { reset(); setPersonal(true); } }}><BookMarked />{msg('Свои')}</button>
+          onClick={() => { if (!personal) { reset(true); setPersonal(true); } }}><BookMarked />{msg('Мои шаблоны')}</button>
       </div>
       <div className="bestiary-search"><Search />
         <input type="search" data-testid="bestiary-search" aria-label={msg("Поиск существ")} maxLength={80} ref={search}
@@ -185,12 +192,14 @@ export function Bestiary({ disabled, close, choose }: Props) {
         <button onClick={() => setRefresh(n => n + 1)}>{msg('Обновить')}</button>
       </div> : <>
         <div className="bestiary-count">
-          <small role="status">{!visible ? msg('Ищем…') : msg('Найдено ') + visible.length}</small>
-          {(query || type || size || cr) && <button className="plain" disabled={busy} onClick={reset}>{msg('Сбросить поиск')}</button>}
+          <small role="status"><span>{personal ? msg('Личная библиотека') : msg('Встроенный · SRD 5.1')}</span>
+            <span>{!visible ? msg('Ищем…') : msg('Найдено ') + visible.length}</span></small>
+          {(query || type || size || cr) && <button className="plain" disabled={busy} onClick={() => reset()}>{msg('Сбросить поиск')}</button>}
         </div>
-        {visible && !visible.length && <div>
-          {query || type || size || cr ? <p>{msg('По этим условиям никого нет.')}</p>
-            : <p>{msg('В редакторе существа нажмите «В библиотеку». Копия появится здесь во всех кампаниях.')}</p>}
+        {visible && !visible.length && <div className="bestiary-empty" data-testid="bestiary-empty">
+          {!personal ? <p>{msg('В бестиарии SRD нет совпадений. Проверьте написание и фильтры, откройте «Мои шаблоны» или создайте существо вручную.')}</p>
+            : query ? <p>{msg('Среди ваших шаблонов нет совпадений. Откройте «Бестиарий» с тем же запросом или создайте существо вручную.')}</p>
+            : <p>{msg('Личная библиотека пуста. Чтобы сохранить шаблон для всех кампаний, нажмите «В библиотеку» в карточке существа.')}</p>}
         </div>}
         <div className="bestiary-list" ref={list}>
           {visible?.map(row => {
@@ -213,8 +222,11 @@ export function Bestiary({ disabled, close, choose }: Props) {
           })}
         </div>
       </>}
-      <small>{personal ? msg('Выберите существо, чтобы изменить копию перед размещением.')
-        : msg('Нажмите на имя для просмотра или перетащите существо на карту.')}</small>
+      {!!visible?.length && <small>{personal ? msg('Выберите существо, чтобы изменить копию перед размещением.')
+        : msg('Откройте карточку или перетащите существо на карту.')}</small>}
+      <ToolButton className="bestiary-manual" data-testid="bestiary-manual" disabled={disabled || busy || !canCreate}
+        title={!canCreate ? msg('Освободите клетку для новой фигуры.') : msg('Задать имя и параметры самостоятельно.')}
+        onClick={manual}><Pencil />{ru.newMob}</ToolButton>
     </div>
     {monster && <Card monster={monster} choose={choose} disabled={disabled} />}
   </section>;

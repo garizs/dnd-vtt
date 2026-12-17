@@ -5,6 +5,7 @@ import { coord, defaultGrid, sameCell, type Cell, type View } from '@vtt/shared/
 import { clearLine, distance, maxSignalPoints } from '@vtt/shared/table/distance.ts';
 import { visibleToken } from '@vtt/shared/table/fog.ts';
 import type { Send } from './connection.ts';
+import { ToolButton } from './GMHints.tsx';
 import './signals.css';
 
 export type BoardSignals = {
@@ -34,10 +35,14 @@ export function useSignals(view: View, send: Send, disabled: boolean) {
   const open = () => { if (!disabled && !blocked) update([]); };
   const undo = () => { if (points?.length && !disabled) update(points.slice(0, -1)); };
   const locked = blocked || disabled;
-  const controls = <button type="button" className="ruler-open" data-testid="ruler-open" aria-label={msg("Линейка")}
+  const Button = gm ? ToolButton : 'button';
+  const reason = view.curtain ? msg('Сначала верните карту игрокам.')
+    : gm && view.activeId !== view.locationId ? msg('Линейка доступна в локации, которую видят игроки.')
+    : locked ? msg('Дождитесь завершения движения и возобновления игры.') : undefined;
+  const controls = <Button type="button" className="ruler-open" data-testid="ruler-open" aria-label={msg("Линейка")}
     aria-keyshortcuts={gm ? 'R' : undefined} aria-pressed={active} disabled={locked}
-    title={active ? msg('Закрыть линейку') : msg('Линейка') + (gm ? ' · R' : '') + msg('. Удерживайте клетку, чтобы указать её группе.')}
-    onClick={active ? close : open}><Ruler /><span>{msg('Линейка')}</span></button>;
+    title={reason ?? (active ? msg('Закрыть линейку') : msg('Линейка') + (gm ? ' · R' : '') + msg('. Удерживайте клетку, чтобы указать её группе.'))}
+    onClick={active ? close : open}><Ruler /><span>{msg('Линейка')}</span></Button>;
   const board: BoardSignals = {
     controls,
     points: active ? points : undefined,
@@ -60,12 +65,16 @@ export function useSignals(view: View, send: Send, disabled: boolean) {
         ? msg('Укажите следующую клетку.') : points.length >= maxSignalPoints ? msg`Максимальное число точек — ${maxSignalPoints}.`
         : msg('Добавьте точки или покажите путь без перемещения.'))}</small>
     </div>
-    <button type="button" data-testid="ruler-undo" disabled={locked || !points.length}
-      title={msg("Убрать последнюю точку")} aria-label={msg("Убрать последнюю точку")} onClick={undo}><Undo2 /></button>
-    <button type="button" data-testid="ruler-clear" disabled={locked || !points.length}
-      title={msg("Очистить путь")} aria-label={msg("Очистить путь")} onClick={() => update([])}><Eraser /></button>
-    <button type="button" className="primary" data-testid="ruler-send" disabled={locked || points.length < 2 || obscured}
-      onClick={() => send({ type: 'signal', points }, close)}><SendIcon />{msg('Показать всем')}</button>
+    <Button type="button" data-testid="ruler-undo" disabled={locked || !points.length}
+      title={reason ?? (points.length ? msg('Убрать последнюю точку') : msg('Для отмены сначала укажите точку.'))}
+      aria-label={msg("Убрать последнюю точку")} onClick={undo}><Undo2 /></Button>
+    <Button type="button" data-testid="ruler-clear" disabled={locked || !points.length}
+      title={reason ?? (points.length ? msg('Очистить путь') : msg('Путь уже пуст.'))}
+      aria-label={msg("Очистить путь")} onClick={() => update([])}><Eraser /></Button>
+    <Button type="button" className="primary" data-testid="ruler-send" disabled={locked || points.length < 2 || obscured}
+      title={reason ?? (obscured ? msg('Выберите открытый путь.') : points.length < 2 ? msg('Укажите начало и конец пути.')
+        : msg('Показать путь группе без перемещения фигур.'))}
+      onClick={() => send({ type: 'signal', points }, close)}><SendIcon />{msg('Показать всем')}</Button>
     <button type="button" data-testid="ruler-close" title={msg("Закрыть линейку")} aria-label={msg("Закрыть линейку")}
       onClick={close}><X /></button>
   </div> : undefined;

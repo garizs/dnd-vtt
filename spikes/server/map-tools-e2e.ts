@@ -82,7 +82,7 @@ await rehearseTable('map-tools-e2e', async ({
   assert(!master.sent.some(c => c.type === 'camera' || c.type === 'move' || c.type === 'signal'));
   await send.click();
   await checkFrame(tv, screen, target);
-  await reset.and(gm.locator(':enabled')).waitFor();
+  await reset.and(gm.locator(':enabled:not([aria-disabled=true])')).waitFor();
   const shared = display.latest().camera;
   assert(shared && shared.zoom === target.zoom);
   assert.deepEqual(master.latest().camera, shared);
@@ -268,7 +268,7 @@ await rehearseTable('map-tools-e2e', async ({
   }
   await follow.click();
   await follow.and(gm.locator('[aria-pressed=false]')).waitFor();
-  await reset.and(gm.locator(':disabled')).waitFor();
+  await reset.and(gm.locator(':disabled, [aria-disabled=true]')).waitFor();
   await tv.waitForFunction(stage => stage.scrollWidth === stage.clientWidth && stage.scrollHeight === stage.clientHeight,
     await tv.locator('.camera-stage').elementHandle());
   assert.equal(display.latest().camera, undefined);

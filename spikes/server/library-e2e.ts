@@ -49,7 +49,10 @@ try {
   const picker = library('picker');
   const save = library('form');
   const editor = gm.locator('form.editor');
-  const add = gm.getByRole('button', { name: /Добавить моба/ });
+  async function createManually() {
+    await gm.getByTestId('bestiary-open').click();
+    await gm.getByTestId('bestiary-manual').click();
+  }
   const esc = () => gm.keyboard.press('Escape');
   async function fits(form: Locator) {
     const size = await form.evaluate(el => {
@@ -79,7 +82,7 @@ try {
   await phone.keyboard.press('Escape');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.locator('.board').waitFor();
-  await add.click();
+  await createManually();
   await editor.getByLabel('Имя').fill(mob);
   await editor.getByLabel('Скорость').fill('25');
   await editor.locator('input[type=file]').setInputFiles(resolve(WEB_DIST, 'icon-192.png'));
@@ -134,7 +137,7 @@ try {
   await gm.getByTestId('campaign-name').fill('Вторая группа');
   await gm.getByTestId('campaign-save').click();
   await gm.getByTestId('campaign-open').filter({ hasText: 'Вторая группа' }).waitFor();
-  await add.click();
+  await createManually();
   await editor.getByLabel('Количество').fill('2');
   await library('open').click();
   await picker.getByLabel('Поиск в библиотеке').fill('не найдено');
@@ -174,7 +177,7 @@ try {
   assert.deepEqual(changed.health, first.health);
   assert.equal(changed.portrait, first.portrait);
 
-  await add.click();
+  await createManually();
   await library('open').click();
   await library('delete').click();
   await picker.getByText('Отмена').click();

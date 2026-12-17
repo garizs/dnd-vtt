@@ -297,9 +297,10 @@ try {
   await finish.getByRole('button', { name: 'Завершить бой', exact: true }).click();
   await gm.getByTitle('Вожак · N3').waitFor();
   await rehearseOpportunities(gm, tv, phone, other, capture);
-  await gm.getByText('Добавить моба').click();
+  await gm.getByTestId('bestiary-open').click();
+  await gm.getByTestId('bestiary-manual').click();
   await gm.getByLabel('Имя').fill('Тролль');
-  await gm.locator('summary').click();
+  await gm.locator('form.editor summary').click();
   await gm.getByLabel('Заметка мастера').fill('Пароль');
   await gm.getByText('Поставить на карту').click();
   await gm.locator('.details h3').getByText('Тролль').waitFor();
@@ -329,10 +330,11 @@ try {
   await gm.locator('.details').getByText('Показать').click();
   await tv.locator('.piece', { hasText: 'Тень' }).locator('img').waitFor();
   await rehearseMaps(gm, tv, phone, other, capture, rehearseFog);
-  await gm.getByText('Добавить моба').click();
+  await gm.getByTestId('bestiary-open').click();
+  await gm.getByTestId('bestiary-manual').click();
   await gm.getByLabel('Имя').fill('Страж');
   await gm.getByLabel('Количество').fill('3');
-  await gm.locator('summary').click();
+  await gm.locator('form.editor summary').click();
   await gm.getByLabel('Максимум хитов').fill('18');
   await gm.getByLabel('Скорость').fill('10');
   await gm.getByLabel('Показать группу и начать бой').check();

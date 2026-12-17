@@ -6,7 +6,19 @@
   flex-direction: column;
   gap: 10px;
 }
-.bestiary { min-height: 420px; }
+.bestiary { min-height: 490px; }
+.bestiary .bestiary-sources button { padding-inline: 3px; gap: 5px; }
+.bestiary .bestiary-count { min-height: 38px; }
+.bestiary-count small { display: grid; }
+.bestiary-count small span:first-child { font-size: 12px; color: var(--gold); }
+.bestiary-empty { overflow: auto; }
+.bestiary-empty p { font-size: 14px; }
+.bestiary-manual { color: var(--gold); border-color: #726244; }
+.bestiary-row[draggable=true] > * { pointer-events: none; }
+@media (max-height: 680px) {
+  .bestiary, .bestiary-picker:not([hidden]) { gap: 6px; }
+  .bestiary { min-height: 410px; }
+}
 .bestiary header .plain { padding-inline: 4px; }
 .bestiary small { font-weight: 400; font-size: 13px; }
 .bestiary-sources, .bestiary-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

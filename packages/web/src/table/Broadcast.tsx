@@ -5,14 +5,14 @@ import { ArrowDown, ArrowUp, Expand, Eye, EyeOff, Monitor, Pin, PinOff, ScanEye,
 import type { View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Editor.tsx';
+import { ToolButton } from './GMHints.tsx';
 import './broadcast.css';
 
 const text = {
-  display: msg('Экран стола'),
+  display: msg('Открыть ТВ'),
   pause: msg('Приватная пауза'),
   resume: msg('Открыть игрокам'),
-  openStatus: msg('Показ игрокам открыт'),
-  closedStatus: msg('Пауза · ТВ и телефоны закрыты'),
+  closedStatus: msg('Пауза · заставка'),
   preview: msg('Глазами игроков'),
   pin: msg('Закрепить мини-превью ТВ'),
   unpin: msg('Свернуть мини-превью ТВ'),
@@ -24,7 +24,7 @@ const text = {
   frame: msg('Кадр общего экрана 1920 × 1080'),
   future: msg('После открытия игроки увидят этот кадр. Пока на ТВ и телефонах заставка. Можно готовить сцену.'),
   current: msg('Этот кадр открыт игрокам на общем экране.'),
-  transfer: msg('Откройте отдельное окно «Экран стола» и передайте его или выделенный экран ПК на ТВ.'),
+  transfer: msg('«Открыть ТВ» запускает отдельное окно. Перенесите его на телевизор или выберите для трансляции.'),
   separate: msg('Оставьте интерфейс мастера на своём экране.'),
   windows: msg('Окна экрана стола на ПК'),
   noWindows: msg('Если окно не появилось, разрешите всплывающие окна.'),
@@ -76,12 +76,13 @@ type BroadcastProps = {
   disabled: boolean;
   error: string;
   live: ReactNode;
+  publication: ReactNode;
   children: ReactNode;
 };
 
 type Mode = 'draft' | 'live';
 
-export function Broadcast({ view, send, disabled, error, children, live }: BroadcastProps) {
+export function Broadcast({ view, send, disabled, error, children, live, publication }: BroadcastProps) {
   const [preview, setPreview] = useState<Mode>();
   const [dock, setDock] = useState<HTMLElement | null>(null);
   const [top, setTop] = useState(false);
@@ -91,8 +92,25 @@ export function Broadcast({ view, send, disabled, error, children, live }: Broad
   const closed = !!view.curtain;
   const preparing = !view.presentation && view.activeId !== view.locationId;
   const liveName = view.locations?.find(scene => scene.id === view.activeId)?.name ?? '';
-  const liveLabel = closed ? msg('На ТВ · Заставка') : view.presentation ? msg('На ТВ · Изображение') : msg('На ТВ · ') + liveName;
+  const publicContent = closed ? text.closedStatus : view.presentation ? msg('Изображение · пауза')
+    : view.invite ? msg('Карта и QR') : msg('Карта');
+  const liveLabel = !closed && !view.presentation ? publicContent + ' · ' + liveName : publicContent;
   const windows = view.displays ?? 0;
+  const [opening, setOpening] = useState<{ previous: number }>();
+  const [blocked, setBlocked] = useState(false);
+  const displayLink = '/display#' + view.displayKey;
+  useEffect(() => {
+    if (!opening) return;
+    if (windows > opening.previous) {
+      setOpening(undefined);
+      setBlocked(false);
+      return;
+    }
+    // noopener always returns null. A display handshake, not a window
+    // reference or a preview iframe, confirms that an extra viewer joined.
+    const timer = window.setTimeout(() => setBlocked(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [opening, windows]);
   const label = closed ? text.resume : text.pause;
   const changeScene = preview === 'draft' && preparing;
   const close = () => setPreview(undefined);
@@ -150,34 +168,46 @@ export function Broadcast({ view, send, disabled, error, children, live }: Broad
   function openWindow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    setOpening({ previous: windows });
+    setBlocked(false);
     // With noopener the result is null even when the window opens successfully.
     window.open(event.currentTarget.href, '_blank', 'popup,noopener,noreferrer,width=1280,height=720');
   }
 
   return <>
-    <div className={'broadcast-control' + (closed ? ' is-private' : '')}>
+    <div className={'broadcast-control' + (closed ? ' is-private' : '')} role="group" aria-label={msg('Общий экран')}>
+      <small className="broadcast-status" role="status" data-testid="broadcast-status" title={liveLabel}>
+        <span>{msg('Экранов · ')}<strong data-testid="broadcast-count">{windows}</strong></span>
+        <span data-testid={view.presentation ? 'presentation-status' : undefined}>{preparing ? liveLabel : publicContent}</span>
+      </small>
       <div className="broadcast-buttons">
-        <a className="button primary" href={'/display#' + view.displayKey} target="_blank" rel="noopener noreferrer"
-          data-testid="broadcast-open" onClick={openWindow}><Monitor />{text.display}<b title={text.windows}>{windows}</b></a>
-        <button type="button" className="broadcast-pause" disabled={disabled} aria-pressed={closed}
-          data-testid="broadcast-curtain" onClick={() => toggle()}>
-          {closed ? <Eye /> : <EyeOff />}{label}
+        <a className="button" href={displayLink} target="_blank" rel="noopener noreferrer"
+          title={msg('Открыть отдельное окно стола для телевизора. Перенесите его на второй экран.')}
+          data-testid="broadcast-open" onClick={openWindow}><Monitor />{text.display}</a>
+        <button type="button" ref={open} className="broadcast-watch" aria-label={text.preview}
+          title={msg('Посмотреть кадр у себя. Игроки не увидят изменений · G')}
+          aria-keyshortcuts="G" aria-haspopup="dialog" data-testid="broadcast-preview" onClick={() => inspect('draft')}>
+          <ScanEye />{msg('Просмотр')}<kbd>G</kbd>
         </button>
-        <button ref={pin} type="button" className="icon" title={dock ? text.unpin : text.pin} aria-label={text.pin}
+        <button ref={pin} type="button" className="icon" title={dock ? text.unpin : text.pin} aria-label={dock ? text.unpin : text.pin}
           data-testid="broadcast-pin" aria-pressed={!!dock} onClick={event => setDock(dock ? null : event.currentTarget.closest('.gm'))}>
           {dock ? <PinOff /> : <Pin />}
         </button>
-      </div>
-      <div className="broadcast-info">
-        <small className="broadcast-status" role="status" data-testid="broadcast-status">
-          {closed ? text.closedStatus : preparing ? msg('У игроков · ') + liveName : text.openStatus}
-        </small>
-        <button type="button" ref={open} className="broadcast-watch" aria-label={text.preview}
-          aria-keyshortcuts="G" aria-haspopup="dialog" data-testid="broadcast-preview" onClick={() => inspect('draft')}>
-          <ScanEye />{text.preview}<kbd>G</kbd>
-        </button>
+        {publication}
+        <ToolButton className="broadcast-pause" disabled={disabled} aria-pressed={closed}
+          title={closed ? view.presentation ? msg('Открыть на ТВ подготовленное изображение. Ходы останутся на паузе.')
+            : msg`Убрать заставку и вернуть игроков в «${liveName}».`
+            : msg('Скрыть карту за заставкой на ТВ и телефонах. Игроки не смогут действовать.')}
+          data-testid="broadcast-curtain" onClick={() => toggle()}>
+          {closed ? <Eye /> : <EyeOff />}{label}
+        </ToolButton>
       </div>
     </div>
+    {blocked && <Modal title={msg('Экран не подключился')} close={() => { setBlocked(false); setOpening(undefined); }}>
+      <p data-testid="broadcast-blocked">{msg('Если окно не появилось, разрешите всплывающие окна для этого стола или откройте ТВ во вкладке. Перенесите на телевизор только её.')}</p>
+      <a className="button primary" href={displayLink} target="_blank" rel="noopener noreferrer"
+        onClick={() => { setBlocked(false); setOpening({ previous: windows }); }}>{msg('Открыть ТВ во вкладке')}</a>
+    </Modal>}
     {dock && createPortal(
       <aside className="broadcast-mini" aria-label={text.live} data-testid="broadcast-mini" data-position={top ? 'top' : 'bottom'}
         onKeyDown={event => {
@@ -224,7 +254,7 @@ export function Broadcast({ view, send, disabled, error, children, live }: Broad
         </div>
         {error && <small role="alert">{error}</small>}
         <div className="broadcast-preview-actions">
-          <small>1920 × 1080</small>
+          <button type="button" onClick={close} data-testid="broadcast-back">{msg('Вернуться к столу мастера')}</button>
           <button type="button" className={closed ? 'primary' : ''} disabled={disabled}
             data-testid="broadcast-preview-curtain" onClick={() => toggle(true)}>
             {closed || changeScene ? <Eye /> : <EyeOff />}{changeScene ? (closed ? msg('Сменить за заставкой') : msg('В игру')) : label}

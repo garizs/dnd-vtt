@@ -1,21 +1,23 @@
-.top:has(.broadcast-control) { flex-wrap: wrap; }
-.broadcast-control { display: grid; gap: 2px; max-width: 100%; }
-.broadcast-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.broadcast-buttons > .button, .broadcast-buttons > button { white-space: nowrap; padding-inline: 11px; }
-.broadcast-buttons .button b { background: #342c1e24; color: #46391f; min-width: 23px; padding-inline: 6px; }
-.broadcast-buttons > .icon { min-width: 42px; padding-inline: 10px; color: var(--muted); }
-.broadcast-info { display: flex; align-items: center; justify-content: space-between; gap: 6px; contain: inline-size; }
+.broadcast-control, .broadcast-buttons {
+  display: flex; align-items: center; gap: var(--bar-gap); max-width: 100%; flex-wrap: wrap;
+}
+.broadcast-control { padding-inline-start: 14px; border-left: 1px solid var(--edge); }
+.broadcast-buttons > .icon { color: var(--muted); margin-left: calc(-1 * var(--bar-gap)); }
+.broadcast-buttons .broadcast-watch { border-radius: 8px 0 0 8px; }
+.broadcast-buttons .broadcast-watch + .icon { border: 1px solid #3d4a4b; border-left: none; border-radius: 0 8px 8px 0; }
 .broadcast-status {
-  font-size: 11px; padding-left: 3px; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: grid; width: clamp(150px, 13vw, 230px); font-size: 12px; color: var(--muted);
 }
-.broadcast-status::before {
-  content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
-  margin-right: 6px; vertical-align: middle; background: #89b4a9;
+.broadcast-status span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.broadcast-status span:first-child { color: #d9e4dc; font-weight: 600; }
+.broadcast-status span:first-child::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  margin-right: 7px; vertical-align: middle; background: #89ceb8;
 }
-.is-private .broadcast-status { color: var(--gold); }
-.is-private .broadcast-status::before { background: var(--gold); }
-.broadcast-watch { flex: none; padding: 2px 4px; font-size: 12px; min-height: 26px; gap: 6px; background: none; border: 0; }
+.is-private .broadcast-status span { color: var(--gold); }
+.is-private .broadcast-status span:first-child::before { background: var(--gold); }
+.broadcast-buttons > .button { color: #b1e8d3; border-color: #51786c; background: #243e36; }
+.broadcast-buttons > .button:hover { background: #325a4d; }
 .broadcast-watch svg { width: 16px; height: 16px; }
 .broadcast-watch kbd { padding: 0 4px; border-radius: 4px; border: 1px solid #52605e; font: 11px/16px system-ui; }
 .broadcast-buttons [aria-pressed=true], .broadcast-modes [aria-pressed=true] {

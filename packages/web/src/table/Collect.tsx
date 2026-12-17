@@ -8,6 +8,7 @@ import { sortInitiative } from '@vtt/shared/table/initiative.ts';
 import { coord, defaultGrid, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 import { Modal } from './Modal.tsx';
+import { ToolButton } from './GMHints.tsx';
 import { InitiativeInput, scoreDetail } from './PlayerScore.tsx';
 import type { Send } from './connection.ts';
 import { ru } from './ru.ts';
@@ -38,12 +39,13 @@ export function Collect({ view, send, disabled, ...rest }: Props) {
     }
   }
   return <>
-    <button type="button" ref={trigger} data-testid="collect-open" className="wide collect-open"
-      title={readOnly || undefined} disabled={disabled || (!call && (!!readOnly || view.initiativeRevision === undefined))}
+    <ToolButton ref={trigger} data-testid="collect-open" className="wide collect-open"
+      title={readOnly || msg('Получить броски с телефонов и задать результаты вручную до начала боя.')}
+      disabled={disabled || (!call && (!!readOnly || view.initiativeRevision === undefined))}
       onClick={show}>
       <Dices />{call ? <>{msg('Сбор инициативы ')}<b>{Object.keys(call.entries).length}{msg(' из ')}{available.length}</b></>
         : msg('Собрать инициативу')}
-    </button>
+    </ToolButton>
     {open && call && <CollectionDialog key={call.id} {...rest} close={() => setOpen(false)}
       {...{ view, call, send, disabled, readOnly, available }} />}
   </>;

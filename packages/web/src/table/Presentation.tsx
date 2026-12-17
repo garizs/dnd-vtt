@@ -12,10 +12,8 @@ const text = {
   open: msg('Показать на ТВ'),
   replace: msg('Заменить показ'),
   back: msg('Вернуть карту'),
-  onTV: msg('На ТВ'),
-  paused: msg('Ходы и движение на паузе'),
-  title: msg('Портрет или раздатка'),
-  preview: msg('Предварительный кадр ТВ'),
+  title: msg('Показать на ТВ · портрет или изображение'),
+  preview: msg('Предпросмотр · видит только мастер'),
   empty: msg('Выберите изображение'),
   upload: msg('Загрузить изображение'),
   formats: msg('JPG, PNG или WebP · до 20 МБ. Изображение целиком, без обрезки.'),
@@ -23,7 +21,7 @@ const text = {
   noPortraits: msg('У видимых участников пока нет портретов.'),
   caption: msg('Публичная подпись'),
   optional: msg('Необязательно · до 80 символов'),
-  privacy: msg('На ТВ попадут только изображение и эта подпись. Имя и заметки участника не добавляются.'),
+  privacy: msg('Выберите портрет видимого участника или загрузите письмо, улику, рисунок. Зрители увидят только изображение и публичную подпись.'),
   pauseNotice: msg('Пока на ТВ изображение, ходы и движение на паузе. Вернуть карту можно одной кнопкой.'),
   badImage: msg('Не удалось открыть изображение. Выберите JPG, PNG или WebP до 20 МБ.'),
   unavailable: msg('Этот портрет больше недоступен для показа. Выберите другое изображение.'),
@@ -127,14 +125,13 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
   }
 
   return <>
-    <div className={'show-control' + (active ? ' showing' : '')}>
-      {active && <span className="show-state" role="status" data-testid="presentation-status">
-        <strong><Pause />{view.curtain ? msg('За заставкой') : text.onTV}</strong><small>{text.paused}</small>
-      </span>}
-      <button type="button" data-testid="presentation-open" onClick={showEditor} disabled={disabled}>
+    <div className="show-control">
+      <button type="button" data-testid="presentation-open" onClick={showEditor} disabled={disabled}
+        title={msg('Сначала приватный просмотр портрета или изображения. Показ на ТВ приостановит ходы и движение.')}>
         {active ? <Replace /> : <ImagePlus />}{action}
       </button>
       {active && <button type="button" className="show-return" data-testid="presentation-clear" disabled={disabled}
+        title={view.curtain ? msg('Убрать изображение за заставкой. Пауза сохранится.') : msg('Вернуть на ТВ карту и возобновить ход.')}
         onClick={() => send({ type: 'present', image: null, caption: '' })}><ArrowLeft />{text.back}</button>}
     </div>
     {open && <Modal title={text.title} close={close}>
@@ -190,7 +187,7 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
           </section>
         </div>
         <p className="show-pause"><Pause />{view.curtain
-          ? msg('Заставка останется на экранах. Чтобы начать показ, нажмите «Открыть игрокам».')
+          ? msg('Для показа нажмите «Открыть игрокам». Ходы и движение останутся на паузе до возврата карты.')
           : text.pauseNotice}</p>
         <div className="show-errors" aria-live="polite">
           {fileError && <small role="alert">{text.badImage}</small>}
@@ -199,7 +196,8 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
         </div>
         <div className="show-actions">
           <button type="button" onClick={close}>{text.cancel}</button>
-          <button type="submit" className="primary" disabled={!ready} data-testid="presentation-submit">
+          <button type="submit" className="primary" disabled={!ready} data-testid="presentation-submit"
+            title={ready ? text.pauseNotice : loading ? text.loading : text.empty}>
             <Monitor />{action}
           </button>
         </div>

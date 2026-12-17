@@ -1,0 +1,153 @@
+/* The status of the public display has its own space. It never changes the
+   baseline of the tools, including while an invitation or handout is live. */
+.gm > .top {
+  --bar-gap: 8px;
+  gap: var(--bar-gap); padding: 12px clamp(12px, 1.4vw, 24px); flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.gm .top :is(button, a.button):not(dialog *) {
+  white-space: nowrap; height: 42px; padding: 5px 11px; gap: 7px;
+}
+.gm .top button.icon:not(dialog *) { padding-inline: 8px; }
+.gm .top .brand { white-space: nowrap; }
+.gm .top .brand h1 { font-size: 24px; }
+.gm .top .brand > svg { width: 26px; height: 26px; }
+.gm .top [data-testid=invite-open] b { font-size: 12px; padding: 2px 7px; }
+@media (max-width: 1600px) {
+  .gm > .top { --bar-gap: 6px; padding: 9px 12px; }
+  .gm .top :is(button, a.button):not(dialog *) { font-size: 13px; padding-inline: 8px; gap: 5px; }
+  .gm .top .brand .campaign-trigger { max-width: 174px; }
+  .gm .top .brand h1 { font-size: 20px; }
+  .gm .broadcast-control { padding-left: 8px; }
+  .gm .broadcast-status { width: 144px; }
+  .gm .top .broadcast-buttons:has(.show-return) svg { display: none; }
+  .gm .top .broadcast-buttons:has(.show-return) .icon svg { display: block; }
+}
+@media (min-width: 1251px) {
+  .gm .broadcast-control:not(:has(.show-control)) .broadcast-status { width: 226px; }
+}
+@media (max-width: 1350px) {
+  .gm .top .brand h1, .gm .top .brand > svg { display: none; }
+}
+@media (min-width: 1351px) and (max-width: 1420px) {
+  .gm .top .brand > svg { display: none; }
+  .gm .top .brand h1 { font-size: 18px; }
+}
+@media (max-width: 1250px) {
+  .gm .broadcast-control { display: contents; }
+  .gm .broadcast-status {
+    order: 2; width: 100%; display: flex; align-items: center; gap: 12px; justify-content: flex-end;
+  }
+  .gm .broadcast-status span:first-child { flex: none; }
+  .gm .broadcast-buttons { border-left: 1px solid var(--edge); padding-left: 6px; }
+  .gm .top .broadcast-buttons :is(button:not(.icon), a.button):not(dialog *) svg { display: none; }
+  .gm .top .broadcast-buttons:has(.show-return) :is(button, a.button):not(dialog *) { padding-inline: 5px; }
+}
+@media (max-width: 980px) {
+  .gm .broadcast-buttons { border: 0; padding-left: 0; }
+  .gm .broadcast-status { justify-content: flex-start; }
+}
+.gm:not(.gm-relief) .workspace { gap: 10px; padding: 12px clamp(12px, 1.3vw, 22px); }
+.gm:not(.gm-relief) .workspace footer { min-height: 40px; gap: 10px; }
+.gm .scene { gap: 7px; justify-content: flex-start; }
+.gm .scene .location-control { min-width: 0; gap: 6px; }
+.gm .scene .location-current { min-width: 100px; }
+.gm .scene .location-add, .gm .scene .location-publish {
+  white-space: nowrap; padding-inline: 9px; gap: 5px;
+}
+.gm .scene .location-add { color: var(--gold); border-color: #756240; }
+.gm .locations-intro { max-width: 100%; overflow-wrap: anywhere; }
+.gm .locations-intro strong, .gm .locations-browser > strong { color: var(--gold); }
+@container (max-width: 1340px) {
+  .gm .scene :is(button, .button):not(dialog *) { font-size: 13px; padding-inline: 8px; gap: 5px; }
+  .gm .location-current h2 { font-size: 20px; }
+  .gm .location-current { max-width: 220px; }
+}
+@container (max-width: 1100px) {
+  .gm .scene .location-current h2 { font-size: 17px; }
+  .gm .scene .location-current { max-width: 210px; }
+  .gm .scene .location-control { flex: 1 1 432px; }
+  .gm .scene .location-control ~ .spacer { flex: 0; }
+  .gm .scene .relief-open span { display: inline; }
+}
+@container (min-width: 942px) and (max-width: 1100px) {
+  .gm .scene :is(button, .button):not(dialog *) { padding-inline: 6px; }
+}
+@container (min-width: 1341px) {
+  .gm .scene .location-control .location-current { max-width: min(44cqw, 590px); }
+}
+@container (max-width: 941px) {
+  .gm .scene .location-control { flex: 1 0 100%; }
+  .gm .scene .location-current h2 { font-size: 20px; }
+  .gm .scene .location-current { flex: 1; max-width: 100%; }
+  .gm .scene .location-control ~ .spacer { display: none; }
+  .gm .scene .map-tools { margin-left: auto; }
+  .gm .scene :is(.ruler-open, .mark-open, .fog-open, .terrain-open) span { display: inline; }
+  .gm .scene :is(button, .button):not(dialog *) { min-height: 36px; padding-block: 6px; }
+}
+@container (max-width: 772px) {
+  .gm .scene :is(.ruler-open, .mark-open, .fog-open, .terrain-open:not(.relief-open)) span { display: none; }
+}
+@media (max-width: 680px) {
+  .gm .scene .location-control { flex-wrap: wrap; }
+}
+
+/* Combat does not scroll away with the roster, light sources or stat block. */
+.gm > .panel.gm-roster {
+  padding: 0; gap: 0; overflow: hidden; min-width: 0; min-height: 0;
+  --inset: clamp(12px, 1.1vw, 20px);
+}
+.gm-turn {
+  flex: none; padding: var(--inset); display: grid; gap: 8px; border-bottom: 1px solid #465451;
+  background: linear-gradient(110deg, #222e2d, #1c2827);
+}
+.gm-turn .turn { border: 0; padding: 0; min-width: 0; }
+.gm-turn .turn:not(.initiative-gm) { gap: 6px; }
+.gm-turn .turn small { font-size: 13px; }
+.gm-turn .turn .combat-start, .gm-turn .turn .combat-end {
+  color: #ffe1a9; background: #393225; border-color: #8e744c;
+  padding: 6px 12px; min-height: 38px; font-size: 14px; white-space: nowrap;
+}
+.gm-turn .turn .combat-end { color: #ffc4b2; background: #392a25; border-color: #845c4f; }
+.gm-turn .turn :is(.combat-start,.combat-end):hover { filter: brightness(1.2); }
+.gm-turn .initiative-pair { gap: 8px; }
+.gm-turn .initiative-person > div { grid-template-columns: minmax(0, 1fr); }
+.roster-scroll {
+  padding: var(--inset); min-height: 0; overflow: auto; flex: 1; display: flex;
+  flex-direction: column; gap: 12px; scrollbar-width: thin; scrollbar-color: #65766f transparent;
+}
+.roster-scroll > * { flex-shrink: 0; min-width: 0; }
+.gm-roster .list { flex: 1 0 auto; }
+.gm-roster .list:has(+ .details) { flex: none; max-height: 155px; min-height: 0; scrollbar-width: thin; }
+.gm-roster .roster-add button { white-space: nowrap; padding-inline: 7px; font-size: 13px; }
+.gm-roster .details > header h3 { min-width: 0; overflow-wrap: anywhere; }
+.gm .lighting-panel:not([open]) {
+  padding-block: 5px; background: transparent; border-color: transparent; color: var(--muted); font-size: 14px;
+}
+@media (max-height: 800px) and (min-width: 981px) {
+  .gm:not(.gm-relief) .workspace { padding-block: 8px; gap: 7px; }
+  .gm .gm-turn { padding-block: 9px; }
+  .gm .roster-scroll { padding-block: 8px; gap: 8px; }
+  .gm .gm-roster .list:has(+ .details) { max-height: 108px; }
+  .gm .gm-turn .initiative-gm { padding: 0; gap: 6px; }
+  .gm .roster-scroll .roster-add button { min-height: 38px; }
+  .gm .roster-scroll .row .person { padding-block: 6px; }
+  .gm .camera-master { gap: 6px; }
+}
+@media (max-height: 620px) and (min-width: 981px) {
+  .gm .workspace footer { font-size: 13px; }
+  .gm .camera-controls button { font-size: 12px; padding-inline: 7px; }
+  .gm .camera-controls .camera-fit { min-width: 76px; }
+  .gm .roster-scroll .list:has(+ .details) { max-height: 76px; }
+}
+@media (max-width: 980px) {
+  .gm > .panel.gm-roster { overflow: visible; }
+}
+.gm button[aria-disabled=true] { opacity: .62; cursor: help; }
+.gm .camera-send[aria-disabled=true] { color: var(--muted); }
+.session-stop-note { display: block; font-size: 13px; margin: 10px 0; }
+.gm-hint {
+  position: fixed; z-index: 60; pointer-events: none; width: max-content; max-width: min(288px, calc(100vw - 16px));
+  padding: 8px 11px; background: #101818; color: #f1ead7; border: 1px solid #746648; border-radius: 8px;
+  box-shadow: 0 6px 16px #0006; font: 13px/1.45 system-ui, sans-serif; white-space: normal; overflow-wrap: anywhere;
+}

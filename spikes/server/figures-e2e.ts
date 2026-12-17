@@ -149,7 +149,8 @@ await rehearseTable('figures-e2e', async ({
 
   // Place a group, shrink the figures, then stack them on a free cell.
   await gm.locator('.details > header').getByTitle('Закрыть').click();
-  await gm.getByText('Добавить моба', { exact: true }).click();
+  await gm.getByText('Добавить существо', { exact: true }).click();
+  await gm.getByTestId('bestiary-manual').click();
   const editor = gm.locator('form.editor');
   await editor.getByLabel('Имя', { exact: true }).fill('Светлячок');
   await editor.getByLabel('Количество').fill('4');

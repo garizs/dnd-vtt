@@ -22,7 +22,7 @@ const text = {
   music: msg('Музыка · YouTube'),
   musicHint: msg('Музыка запускается на ПК мастера при показе локации. Нужен интернет. При приватной подготовке музыка не запускается.'),
   behindCurtain: msg('Локация сменится за заставкой. Откройте её отдельно кнопкой «Открыть игрокам».'),
-  private: msg('Нажмите на название для настройки. Чтобы перейти всей группой, нажмите «В игру» в списке или «Показать игрокам» на столе.'),
+  private: msg('Откройте локацию по имени. Смена карты заменит фон только здесь. Для отдельной сцены создайте новую локацию в этой же кампании.'),
 };
 
 type Props = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
@@ -73,19 +73,26 @@ export function Locations({ view, images, send, disabled, error }: Props) {
           title={loading.name} data-testid="location-progress">{preloadLabel(progress)} · {loading.name}</small>}
       </div>
       <button type="button" className="location-open" data-testid="locations-open" disabled={disabled}
+        title={msg('Открыть существующую локацию, её карту, сетку и музыку.')}
         onClick={() => setOpen(current ? { id: current.id } : 'create')}><MapPin />{text.title}</button>
+      {!preparing && <button type="button" className="location-add" data-testid="location-add" disabled={disabled}
+        title={msg('Подготовить новую сцену в текущей кампании. Игроки останутся на прежней карте.')}
+        onClick={() => setOpen('create')}><Plus />{text.create}</button>}
       {preparing ? <button type="button" className="primary location-publish" disabled={disabled}
         title={showHint} data-testid="location-show" onClick={() => send({ type: 'showScene', id: current.id })}>
         <Eye />{text.show}
-      </button> : current && <button type="button" className="icon location-music" disabled={disabled}
+      </button> : current?.music && <button type="button" className="icon location-music" disabled={disabled}
         aria-label={msg("Настроить музыку локации")} title={current.music ? msg('Изменить музыку локации') : msg('Добавить музыку локации')}
         data-testid="location-music" onClick={() => setOpen({ id: current.id })}><Music2 /></button>}
     </div>
     {open && <Modal title={text.library} close={() => { if (canDiscard()) setOpen(undefined); }}>
       <div className="locations-dialog" data-testid="locations-dialog" onKeyDown={event => event.stopPropagation()}>
-        <p className="locations-intro">{text.private}</p>
+        <p className="locations-intro"><strong>{view.campaign?.name}</strong> · {text.private}</p>
         <div className="locations-layout">
           <section className="locations-browser" aria-label={msg("Список локаций")}>
+            <button type="button" className="location-new" disabled={disabled || open === 'create'} data-testid="location-new"
+              onClick={() => { if (canDiscard()) setOpen('create'); }}><Plus />{text.create}</button>
+            <strong>{msg('Открыть локацию')}</strong>
             <div className="locations-list" data-testid="locations-list">
               {locations.map((location, index) => <div className={'location-row' + (editing?.id === location.id ? ' is-selected' : '')}
                 ref={editing?.id === location.id ? selectedRow : undefined}
@@ -125,8 +132,7 @@ export function Locations({ view, images, send, disabled, error }: Props) {
             {locations.some(l => l.preload && l.id !== view.activeId) && <small className="location-preload-hint">
               {msg('Можно заранее загрузить обзор одной карты. Игроки и ТВ получат её только при показе. Новая загрузка заменит предыдущую.')}
             </small>}
-            <button type="button" className="location-new" disabled={disabled || open === 'create'} data-testid="location-new"
-              onClick={() => { if (canDiscard()) setOpen('create'); }}><Plus />{text.create}</button>
+            <small>{msg('«Подготовить» откроет сцену только у мастера. «В игру» переведёт на неё всю группу.')}</small>
           </section>
           <section className="locations-settings" aria-label={open === 'create' ? text.create : msg('Настройки локации')}>
             {changed && <button type="button" className="plain" disabled={disabled}
@@ -318,7 +324,7 @@ function LocationForm({
       {badMusic && <small role="alert" id={inputId + '-music-error'}>{msg('Вставьте ссылку на видео YouTube.')}</small>}
       <p className="location-music-hint" id={inputId + '-music-hint'}><Music2 />{text.musicHint}</p>
       <button type="submit" className="primary wide" disabled={!valid || disabled} data-testid="location-save">
-        {map && live ? msg('Сохранить и показать игрокам') : location ? msg('Сохранить') : msg('Добавить в библиотеку')}
+        {map && live ? msg('Сохранить и показать игрокам') : location ? msg('Сохранить') : msg('Создать и подготовить приватно')}
       </button>
       <small className="location-saved" role="status">{map ? notice : saved ? msg('Изменения сохранены') : !location ? msg('Новая локация откроется только у мастера.')
         : dirty && location.id !== activeId ? msg('Сохраните изменения перед показом игрокам.') : '\u00a0'}</small>

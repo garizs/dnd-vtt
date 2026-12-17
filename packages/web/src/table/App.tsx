@@ -2,8 +2,8 @@ import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  BookOpen, CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
-  Minimize, Monitor, Pencil, Plus, QrCode, RotateCcw, Star, Swords, Trash2, Undo2, X,
+  CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
+  Minimize, Pencil, Plus, QrCode, RotateCcw, Star, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '@vtt/shared/table/protocol.ts';
 import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
@@ -53,6 +53,8 @@ import { useFogTool } from './Fog.tsx';
 import { useMarkTool } from './Marks.tsx';
 import { Groups } from './Groups.tsx';
 import { Bestiary } from './Bestiary.tsx';
+import { GMHints, ToolButton } from './GMHints.tsx';
+import './gm.css';
 import { CreatureCard } from './CreatureCard.tsx';
 import { RevealControls } from './RevealControls.tsx';
 import { catalog } from './catalog.ts';
@@ -218,6 +220,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       return;
     }
     select(undefined);
+    setBestiary(false);
     place(dest);
     setModal(kind);
   }
@@ -419,8 +422,15 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     return () => document.removeEventListener('keydown', key);
   });
   const alert = error && <small role="alert">{error}</small>;
+  const turnBlocked = disabled || !!view.paused || !!pending;
+  const startHint = !first ? msg('Добавьте или откройте хотя бы одну неповерженную фигуру.')
+    : pending ? ru.pending : msg`Сразу передать ход участнику «${first.name}». Для бросков сначала соберите инициативу.`;
+  const undoHint = view.paused ? msg('Чтобы отменить действие, сначала верните карту.')
+    : drawing ? msg('Завершите работу с инструментом карты, чтобы отменить действие на столе.')
+    : view.undo ? msg('Отменить ') + view.undo.label + ' · Ctrl+Z' : msg('Нет действий для отмены · Ctrl+Z');
   const editingRelief = terrain.placement?.tool === 'relief' ? terrain.placement : undefined;
   return <main className={editingRelief ? 'gm gm-relief' : 'gm'}>
+    <GMHints />
     {editingRelief && <header className="relief-top">
       <div className="brand"><Dices /><h1>{ru.title}</h1></div>
       <span className="relief-location" title={title(view)}>{title(view)}</span>
@@ -429,17 +439,19 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     <header className="top">
       <div className="brand"><Dices /><h1>{ru.title}</h1><Campaigns view={view} disabled={disabled} /></div>
       <span className="spacer" />
-      <button type="button" className="icon" data-testid="undo" onClick={undoLast}
-        disabled={disabled || !view.undo || drawing || view.paused}
-        title={view.undo ? msg('Отменить ') + view.undo.label + ' · Ctrl+Z' : msg('Нет действий для отмены · Ctrl+Z')}>
+      <ToolButton className="icon" data-testid="undo" onClick={undoLast}
+        disabled={disabled || !view.undo || drawing || view.paused} aria-label={undoHint} title={undoHint}>
         <Undo2 />
-      </button>
+      </ToolButton>
       <Dice view={view} send={send} disabled={disabled || !!view.paused} error={error} />
-      {!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
-      <button disabled={view.paused} onClick={() => setModal('invite')}><QrCode />{ru.invite}
+      <ToolButton data-testid="invite-open" disabled={view.paused} onClick={() => setModal('invite')}
+        title={view.paused ? msg('Верните карту, чтобы пригласить игроков.')
+          : msg('Подключить игроков по QR или коду, принять заявки и завершить сессию.')}>
+        <QrCode />{ru.invite}{!!view.activeTransfers && msg(' · Сессия')}
         <b>{view.lobby?.requests.length ? msg('Ждут ') + view.lobby.requests.length : view.online?.length}</b>
-      </button>
+      </ToolButton>
       <Broadcast view={view} send={send} disabled={disabled} error={error}
+        publication={!preparing && <GMShow view={view} images={images} selected={current} send={send} disabled={disabled} error={error} />}
         live={view.curtain ? <Intermission phone={false} handout={false} />
           : live && <Display key={live.locationId} view={live} images={images} />}>
         {view.preview && <Display view={view.preview} images={images} hideInvite={view.curtain} />}
@@ -478,24 +490,27 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         disabled={disabled} send={send} setWaypoints={setWaypoints} cancel={cancelPlan} /> :
         <footer>{drawing ? <span>{terrain.placement?.tool === 'relief' ? msg('Рельеф · Ctrl+Z — отменить') : terrain.placement ? msg('Стены и местность · Ctrl+Z — отменить') : marks.placement ? msg('Метки') : fog.placement ? msg('Туман · Ctrl+Z — отменить правку') : msg('Примерка')}{msg(' · Esc — выйти')}</span> : hp.undoButton ?? <span>{pending ? msg('Выберите реакции справа или разрешите пройти без них.')
           : current?.health?.max && !lockedHero ? msg('Введите число. Enter — урон, Shift + Enter — лечение.')
-          : current ? ru.gmHint : ru.cellHint}</span>}
+          : current ? ru.gmHint : msg('Выберите клетку для фигуры. Удерживайте кнопку для подсказки.')}</span>}
           {sessionFeed}
-          <span className={view.displays ? 'connected' : ''}><Monitor />{ru.tv} · {view.displays}</span>
         </footer>}
     </section>
     {browsing ? <aside className="panel catalog-panel">
-      <Bestiary disabled={disabled || !occupied.some(n => n < tinyCapacity)} close={exitCatalog} choose={placeMonster} />
-    </aside> : terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
+      <Bestiary disabled={disabled || !occupied.some(n => n < tinyCapacity)} close={exitCatalog} choose={placeMonster}
+        manual={() => addAtCell('add')} canCreate={!!available} />
+    </aside> : terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel gm-roster" inert={view.paused}>
+      <section className="gm-turn" aria-label={msg('Управление боем')}>
+      {active && view.initiative
+        ? <GMInitiative view={view} send={send} images={images} disabled={turnBlocked} />
+        : !view.initiativeCall && <div className="turn"><Swords /><small>{ru.free}</small>
+          <ToolButton className="combat-start" data-testid="combat-start" title={startHint} disabled={turnBlocked || !first}
+            onClick={() => first && send({ type: 'turn', id: first.id, revision: null }, () => choose(first.id))}>{ru.startCombat}</ToolButton>
+        </div>}
+      <Collect view={view} images={images} send={send} disabled={turnBlocked} error={error} />
+      </section>
+      <div className="roster-scroll" key={view.locationId}>
       <CombatLog {...{ view, disabled, send, error }} edit={token => { choose(token.id); hp.open(token); }} />
       <Casts {...{ view, disabled, send, error }} />
-      <LightingPanel key={view.locationId} view={view} at={at ?? current} send={send}
-        disabled={disabled || !!pending || !!view.paused} />
-      {active && view.initiative
-        ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
-        : !view.initiativeCall && <div className="turn"><Swords /><small>{ru.free}</small>
-          {first && <button onClick={() => send({ type: 'turn', id: first.id, revision: null }, () => choose(first.id))}>{ru.startCombat}</button>}
-        </div>}
-      <Collect view={view} images={images} send={send} disabled={disabled || !!pending} error={error} />
+      <LightingPanel view={view} at={at ?? current} send={send} disabled={turnBlocked} />
       {pending && active ? <MoveDecision key={pending.request} actor={active} pending={pending}
         tokens={view.tokens} images={images} send={send} disabled={disabled}>
         <HealthButton token={active} disabled={disabled || (preparing && active.kind === 'hero')} open={() => hp.open(active)} />
@@ -503,20 +518,21 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           online={!!view.online?.includes(active.id)} error={error} />}
       </MoveDecision> : <>
         <header className="roster-title"><h2>{ru.everyone}</h2><b>{view.tokens.length}</b>
-          <button className="catalog-open" data-testid="bestiary-open" type="button" ref={catalogButton}
-            disabled={disabled || drawing} title={msg("Бестиарий · B")} aria-keyshortcuts="B" onClick={browse}>
-            <BookOpen />{msg('Бестиарий')}</button>
+          <span className="spacer" />
           <Groups key={view.locationId} view={view} images={images} send={send} error={error} selected={current?.id}
             disabled={disabled || !!view.paused || !!pending} /></header>
         <div className="roster-add">
-          <button className="primary" disabled={!available} onClick={() => addAtCell('add')}>
-            <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</button>
-          <button disabled={!available || heroLimit || preparing} title={preparing ? ru.party : heroLimit ? ru.full : ru.createHero}
-            onClick={() => addAtCell('hero')}><Plus />{ru.hero}</button>
+          <ToolButton className="primary" data-testid="bestiary-open" ref={catalogButton}
+            disabled={disabled || drawing} title={drawing ? msg('Сначала закройте инструмент карты.')
+              : msg('Выбрать из бестиария, взять свой шаблон или создать вручную · B')} aria-keyshortcuts="B" onClick={browse}>
+            <Plus />{ru.add}{at && !current && ' · ' + coord(at)}</ToolButton>
+          <ToolButton disabled={disabled || !available || heroLimit || preparing}
+            title={preparing ? ru.party : heroLimit ? ru.full : !available ? msg('Нет свободных клеток.') : ru.createHero}
+            onClick={() => addAtCell('hero')}><Plus />{ru.hero}</ToolButton>
         </div>
         <div className="list">
-          {!view.tokens.length && <p>{view.curtain || !view.invite
-            ? msg('Выберите клетку и добавьте моба. Чтобы подключить игроков, нажмите «Пригласить».') : ru.noOne}</p>}
+          {!view.tokens.length && <p>{preparing ? msg('Выберите клетку и добавьте существо. Когда всё готово, нажмите «Показать игрокам».')
+            : msg('Выберите клетку для фигуры. Через «Пригласить» игроки подключат своих героев.')}</p>}
           {view.tokens.map(t => <div className={'row' + (t.id === id ? ' chosen' : '')} key={t.id} data-token-id={t.id}>
             <button className="person" onClick={() => choose(id === t.id ? undefined : t.id)}
               aria-haspopup="menu" onKeyDown={event => {
@@ -532,7 +548,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
                 tokenMenu(t.id, event.clientX || rect.left, event.clientY || rect.bottom);
               }}>
               <Avatar token={t} images={images} view={view} />
-              <span><strong>{t.name}</strong><small>{coord(t)}
+            <span><strong title={t.name}>{t.name}</strong><small>{coord(t)}
                 {t.kind === 'hero' && ' · ' + (view.gmHeroes?.includes(t.id) ? ru.atPC : view.online?.includes(t.id) ? ru.online : ru.offlineHero)}
                 {t.stats?.ac != null && ' · ' + ru.ac + ' ' + t.stats.ac}
                 {t.defeated && msg(' · Повержен')}
@@ -579,7 +595,9 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">
             {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
-              : !current.defeated && !view.initiativeCall && <button onClick={() => passTurn(current)}>
+              : !current.defeated && !view.initiativeCall && <button onClick={() => passTurn(current)}
+                title={active === current ? msg('Обновить движение и действия текущей фигуры. Очередь не сдвинется.')
+                  : active ? msg('Сразу передать ход этой фигуре, пропустив остальных.') : msg('Начать бой с этой фигуры.')}>
                 <Swords />{active === current ? ru.restart : ru.turn}</button>}
             <button disabled={lockedHero} onClick={() => setModal('edit')} title={lockedHero ? ru.party : ru.edit}><Pencil />{ru.edit}</button>
             <button disabled={lockedHero} className="icon danger" title={lockedHero ? ru.party : ru.remove} onClick={() => setModal('remove')}><Trash2 /></button>
@@ -587,6 +605,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
         </section>}
         {!view.curtain && view.invite && <button className="wide plain" onClick={() => send({ type: 'invite', open: false })}>{ru.hideQR}</button>}
       </>}
+      </div>
     </aside>}
     {hp.dialog}
     {menu && current?.id === menu.id && interactive && <TokenMenu token={current} view={view} x={menu.x} y={menu.y}
@@ -601,6 +620,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
           {view.invite ? ru.stop : ru.start}</button>
       </>}
       <button className="plain wide" data-testid="readiness-open" onClick={() => setModal('check')}>{msg('Проверить связь и файлы')}</button>
+      <small className="session-stop-note">{msg('Конец боя оставляет стол открытым. Чтобы закрыть приложение после встречи, нажмите Ctrl+C в окне сервера.')}</small>
       <About />
     </Modal>}
     {modal === 'check' && <Modal title={msg("Проверка перед игрой")} close={close}>
@@ -613,7 +633,7 @@ function Master({ view, images, send, disabled, error }: TableProps) {
       <Editor heroAt={at} disabled={disabled} send={send} done={newId => { choose(newId); close(); }} />
       {alert}
     </Modal>}
-    {(modal === 'add' || modal === 'edit') && <Modal title={modal === 'add' ? ru.newMob : ru.edit} close={close}>
+    {(modal === 'add' || modal === 'edit') && <Modal title={modal === 'add' ? msg('Новое существо') : ru.edit} close={close}>
       <Editor inCombat={!!active || !!view.initiativeCall} token={copy ?? current} template={template} dropped={dropped} at={modal === 'add' ? at : undefined} disabled={disabled}
         src={images.get((copy ?? current)?.portrait ?? '')} send={send} done={newId => { choose(newId ?? id); close(); }} />
       {alert}

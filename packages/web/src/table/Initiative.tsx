@@ -7,6 +7,7 @@ import { Avatar } from './Board.tsx';
 import { DisplayPortrait } from './DisplayLobby.tsx';
 import { EnemyStrip } from './EnemyCard.tsx';
 import { Modal } from './Modal.tsx';
+import { ToolButton } from './GMHints.tsx';
 import type { Send } from './connection.ts';
 import './initiative.css';
 
@@ -154,9 +155,10 @@ function EndCombat({ view, initiative, images, send, disabled, close }: Props & 
   const blocked = disabled || conflict || !!view.pendingMove || !view.locationId;
   return <Modal title={text.endCombat} close={close}>
     <div className="initiative-editor">
-      <p>{msg('Участники сохранят позиции, хиты и отметку «Повержен». Расход движения и действий сбросится.')}</p>
+      <p>{msg('Игроки вернутся к листам. Игра продолжится без очереди. Позиции, хиты и отметки «Повержен» сохранятся, движение и действия обновятся.')}</p>
+      <small>{msg('Для окончания встречи откройте «Пригласить» → «Завершить сессию». Это отдельное действие.')}</small>
       {mobs.length > 0 && <div>
-        <strong>{msg('Кого убрать с карты?')}</strong>
+        <strong>{msg('Убрать с карты только отмеченных')}</strong>
         <div className="end-combat-list" role="group" aria-label={msg("Убрать с карты")}>
           {mobs.map(token => <label key={token.id} className="check">
             <input type="checkbox" checked={remove.includes(token.id)} disabled={blocked}
@@ -242,20 +244,26 @@ export function GMInitiative({ view, images, send, disabled }: Props) {
   return <>
     <section className="turn initiative-gm" data-initiative="gm" aria-label={text.initiative}>
       <header><span data-initiative-role="round"><Swords />{text.round} {initiative.round}</span>
-        <button className="plain" title={text.endCombat} disabled={disabled}
-          onClick={() => setEditing('end')}>{text.endCombat}</button></header>
+        <ToolButton className="combat-end" title={text.endCombat} disabled={disabled}
+          data-testid="combat-end" data-hint={view.pendingMove ? msg('Сначала решите запрос на перемещение.')
+            : msg('Выбрать, кого убрать, и закончить бой. Сессия продолжится.')}
+          onClick={() => setEditing('end')}>{text.endCombat}</ToolButton></header>
       <div className="initiative-pair">
         <Person token={active} {...{ images, view }} label={text.current} role="current" />
         {next && <Person token={next} {...{ images, view }} label={text.next} role="next" />}
       </div>
       <div className="actions">
-        <button className="primary wide" title={text.nextTurn + msg(' · Пробел')} disabled={disabled}
+        <ToolButton className="primary wide" title={text.nextTurn + msg(' · Пробел')} disabled={disabled}
+          data-hint={view.pendingMove ? msg('Сначала решите запрос на перемещение.')
+            : msg`Передать ход участнику «${next?.name ?? active.name}» · Пробел`}
           onClick={() => send({ type: 'advance', id: active.id, revision: initiative.revision })}>
-          <ArrowRight />{text.nextTurn}</button>
-        <button className="icon" ref={delayButton} disabled={disabled || !canDelay} data-testid="delay-open" aria-label={msg("Задержать ход")}
+          <ArrowRight />{text.nextTurn}</ToolButton>
+        <ToolButton className="icon" ref={delayButton} disabled={disabled || !canDelay} data-testid="delay-open" aria-label={msg("Задержать ход")}
           title={msg("Задержать ход · Один раз за раунд до расхода движения и действий, пока есть следующие участники")}
-          onClick={() => setEditing('delay')}><ClockArrowDown /></button>
-        <button className="wide plain" disabled={disabled} onClick={() => setEditing('initiative')}><ListOrdered />{text.initiative}</button>
+          onClick={() => setEditing('delay')}><ClockArrowDown /></ToolButton>
+        <ToolButton className="wide plain" disabled={disabled} title={view.pendingMove ? msg('Сначала решите запрос на перемещение.')
+          : msg('Изменить результаты и порядок без сброса текущего хода.')}
+          onClick={() => setEditing('initiative')}><ListOrdered />{text.initiative}</ToolButton>
       </div>
     </section>
     {editing === 'initiative' && <InitiativeEditor {...{ view, initiative, images, send, disabled }} close={() => setEditing(undefined)} />}

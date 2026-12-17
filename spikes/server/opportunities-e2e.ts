@@ -110,7 +110,8 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
   await tv.getByTitle('Гром · I5').waitFor();
   await grom.getByText('15 / 30 фт').waitFor();
   assert.equal(await decision.count(), 0);
-  await gm.getByText('Добавить моба').click();
+  await gm.getByText('Добавить существо').click();
+  await gm.getByTestId('bestiary-manual').click();
   await gm.getByLabel('Имя').fill('Приманка');
   await gm.getByText('Поставить на карту').click();
   await gm.locator('.details h3').getByText('Приманка').waitFor();

@@ -4,6 +4,7 @@ import { Check, Focus, Hand, Maximize, Minus, Monitor, MonitorUp, Plus } from 'l
 import { displayCamera, fullMap, maxZoom, panCamera, zoomCamera } from '@vtt/shared/table/camera.ts';
 import { defaultGrid, type Camera, type View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
+import { ToolButton } from './GMHints.tsx';
 import './camera.css';
 
 type Props = { view: View; send?: Send; disabled?: boolean; inert?: boolean; children: ReactNode };
@@ -101,7 +102,8 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
   const blocked = disabled || inert || view.paused || view.curtain || !view.locationId ||
     view.activeId !== view.locationId || view.cameraRevision == null;
   const reason = view.curtain ? msg('Сначала откройте показ игрокам')
-    : view.activeId !== view.locationId ? msg('Доступно в текущей локации игроков') : undefined;
+    : view.activeId !== view.locationId ? msg('Телевизор показывает другую локацию. Сначала выведите эту в игру.')
+    : blocked ? msg('Дождитесь возобновления игры и связи со столом.') : undefined;
   const following = !!view.camera?.follow;
   const shared = !reason && !following && view.camera?.zoom === local.zoom && view.camera.x === local.x && view.camera.y === local.y;
   function broadcast(next: Camera | null) {
@@ -109,17 +111,20 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
   }
   return <div className="camera-master" inert={inert}>
     <div className="camera-controls" role="group" aria-label={msg("Камера карты")}>
-      <button type="button" data-testid="camera-out" title={msg("Отдалить карту")} disabled={local.zoom === 1}
-        onClick={() => zoom(1 / 1.5)}><Minus /></button>
+      <ToolButton data-testid="camera-out" title={local.zoom === 1 ? msg('Карта уже видна целиком.') : msg('Отдалить карту у мастера')}
+        aria-label={msg('Отдалить карту')} disabled={local.zoom === 1}
+        onClick={() => zoom(1 / 1.5)}><Minus /></ToolButton>
       <button type="button" className="camera-fit" data-testid="camera-fit" title={msg("Вписать карту у мастера")}
         aria-label={msg("Вписать карту у мастера")} onClick={() => { setLocal(fullMap); setHand(false); }}>
         <Maximize />{Math.round(local.zoom * 100)}%
       </button>
-      <button type="button" data-testid="camera-in" title={msg("Приблизить карту")} disabled={local.zoom === maxZoom}
-        onClick={() => zoom(1.5)}><Plus /></button>
-      <button type="button" data-testid="camera-pan" aria-pressed={panning} disabled={local.zoom === 1}
-        title={msg("Двигать карту мышью или стрелками · Shift или средняя кнопка без смены инструмента")}
+      <ToolButton data-testid="camera-in" title={local.zoom === maxZoom ? msg('Достигнут максимальный масштаб.') : msg('Приблизить карту у мастера')}
+        aria-label={msg('Приблизить карту')} disabled={local.zoom === maxZoom}
+        onClick={() => zoom(1.5)}><Plus /></ToolButton>
+      <ToolButton data-testid="camera-pan" aria-label={msg("Двигать карту")} aria-pressed={panning} disabled={local.zoom === 1}
+        title={local.zoom === 1 ? msg('Сначала приблизьте карту у мастера.') : msg("Двигать карту мышью или стрелками · Shift или средняя кнопка без смены инструмента")}
         onClick={() => setHand(!hand)} onKeyDown={event => {
+          if (local.zoom === 1) return;
           const dx = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0;
           const dy = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
           if (!dx && !dy) return;
@@ -127,23 +132,24 @@ export function CameraStage({ view, send, disabled, inert, children }: Props) {
           const frame = ref.current!.getBoundingClientRect();
           const map = ref.current!.firstElementChild!.getBoundingClientRect();
           setLocal(panCamera(local, frame, map, dx * frame.width / 5, dy * frame.height / 5));
-        }}><Hand /></button>
+        }}><Hand /></ToolButton>
       <span className="spacer" />
-      <button type="button" className="camera-send" data-testid="camera-send" disabled={blocked || local.zoom === 1 || shared}
-        title={reason ?? (shared ? msg('Этот ракурс уже на экране стола') : msg('Передать текущий ракурс на экран стола'))}
+      <ToolButton className="camera-send" data-testid="camera-send" disabled={blocked || local.zoom === 1 || shared}
+        title={reason ?? (local.zoom === 1 ? msg('Сначала приблизьте карту. Для общего плана нажмите «Вся карта на ТВ».')
+          : shared ? msg('Этот ракурс уже на экране стола') : msg('Передать текущий ракурс на экран стола'))}
         onClick={() => broadcast(local)}>
         {shared ? <Check /> : <MonitorUp />}{msg('Мой вид на ТВ')}
-      </button>
-      <button type="button" data-testid="camera-follow" aria-pressed={following} disabled={blocked}
+      </ToolButton>
+      <ToolButton data-testid="camera-follow" aria-pressed={following} disabled={blocked}
         title={reason ?? (following ? msg('Отключить слежение и показать всю карту на ТВ')
           : msg('На ТВ следить за фигурой, чей сейчас ход. Если она скрыта, показать всю карту'))}
         onClick={() => broadcast(following ? null : { ...fullMap, follow: true, zoom: local.zoom > 1 ? local.zoom : 2 })}>
         <Focus />{msg('Следить на ТВ')}
-      </button>
-      <button type="button" data-testid="camera-reset" disabled={blocked || !view.camera}
-        title={reason ?? msg('Показать на ТВ всю карту, сохранив ракурс мастера')} onClick={() => broadcast(null)}>
+      </ToolButton>
+      <ToolButton data-testid="camera-reset" disabled={blocked || !view.camera}
+        title={reason ?? (!view.camera ? msg('На ТВ уже видна вся карта.') : msg('Показать на ТВ всю карту, сохранив ракурс мастера'))} onClick={() => broadcast(null)}>
         <Monitor />{msg('Вся карта на ТВ')}
-      </button>
+      </ToolButton>
     </div>
     {stage}
   </div>;

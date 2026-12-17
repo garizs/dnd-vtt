@@ -2,7 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Repository root `.data/` — git-ignored: certificates, DuckDNS token, tiles, reports. */
-export const DATA = resolve(import.meta.dirname, '../../.data');
+// A concurrent rehearsal should not overwrite screenshots from other runs.
+// The development server never takes its data or certificate path from this option.
+const testData = process.argv[1]?.endsWith('-e2e.ts') && process.env.VTT_TEST_DATA;
+export const DATA = testData ? resolve(testData) : resolve(import.meta.dirname, '../../.data');
 export const CERT_DIR = resolve(DATA, 'cert');
 export const TILES_DIR = resolve(DATA, 'tiles');
 export const REPORTS_DIR = resolve(DATA, 'reports');

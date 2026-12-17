@@ -71,7 +71,8 @@ async function placeSentries(gm: Page) {
     box.x + (x + .5) * box.width / 16, box.y + (y + .5) * box.height / 16,
   );
   await cell(10, 9);
-  await gm.getByRole('button', { name: 'Добавить моба · K10' }).click();
+  await gm.getByRole('button', { name: 'Добавить существо · K10' }).click();
+  await gm.getByTestId('bestiary-manual').click();
   const editor = gm.locator('form.editor');
   await editor.getByLabel('Имя').fill(sentry);
   await editor.getByLabel('Количество').fill('2');

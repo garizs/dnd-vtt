@@ -32,7 +32,8 @@ await rehearseTable('reveal-e2e', async ({
   const box = await board.boundingBox();
   assert(box);
   await board.click({ position: { x: box.width * 7.5 / cols, y: box.height * 3.5 / rows } });
-  await gm.getByRole('button', { name: 'Добавить моба · H4' }).click();
+  await gm.getByRole('button', { name: 'Добавить существо · H4' }).click();
+  await gm.getByTestId('bestiary-manual').click();
   const editor = gm.locator('form.editor');
   const image = await sharp({ create: { width: 128, height: 128, channels: 3, background: '#62568c' } }).png().toBuffer();
   await editor.locator('.portraitRow input[type=file]').setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: image });
