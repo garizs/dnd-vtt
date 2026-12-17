@@ -32,7 +32,7 @@ export type SpellSelection = { targets: string[]; area?: Area };
 type SpellProps = MapProps & {
   value: SpellSelection;
   onChange: (value: SpellSelection) => void;
-  aoe?: { type: string; size: number } | null;
+  aoe?: { type: string; size: number; name?: string } | null;
   range?: SpellRange;
   single?: boolean;
   harmful?: boolean;
@@ -310,6 +310,8 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
   const preset = aoe && area.safeParse({
     kind: aoe.type, size: aoe.size, width: feetPerCell, angle: 0, origin: { x: me.x, y: me.y },
   }).data;
+  const groundShape = aoe?.name === msg('квадрат на земле') ? msg('Квадрат на земле')
+    : aoe?.name === msg('круг на земле') ? msg('Круг на земле') : undefined;
   const directed = preview && preview.kind !== 'sphere' && preview.kind !== 'cylinder';
   function aim(fields: Partial<Area>) {
     if (template && !disabled) onChange({ targets: [], area: { ...template, ...fields } });
@@ -354,7 +356,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
         onClick={() => template && onChange({ targets: [] })}>{msg('Цели')}</button>
       <button type="button" disabled={disabled} aria-pressed={!!template}
         onClick={() => !template && onChange({ targets: [], area: preset })}>
-        {shapeNames[preset.kind]} · {preset.size}{msg(' фт')}
+        {groundShape ?? shapeNames[preset.kind]} · {preset.size}{msg(' фт')}
       </button>
     </div>}
     <p className="aim-hint">{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
