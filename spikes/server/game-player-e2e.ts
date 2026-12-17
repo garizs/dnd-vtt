@@ -113,14 +113,19 @@ try {
     });
     await local.waitForFunction(selected + '.exhaustion === ' + exhaustion);
   }
+  await send({ type: 'curtain', closed: true });
   await send({ type: 'finishSession' });
+  await local.getByTestId('game-result-waiting').waitFor();
+  assert.equal(await local.getByTestId('game-result-download').count(), 0);
+  await send({ type: 'curtain', closed: false });
   const created = await download(local);
   assert.equal(created.kind, 'dnd-created');
   assert.equal(created.character.money.gp, 35);
   assert.equal(created.character.xp, 150);
   assert.equal(created.character.inventory.filter((item: { equipped: boolean }) => item.equipped).length, before - 1);
   await capture(local, '03-new-result');
-  await local.close();
+  await local.getByRole('button', { name: 'Выйти из-за стола' }).tap();
+  await local.getByTestId('game-import').waitFor();
 
   // Reuse the validated, synthetic character returned by the table. Only the
   // transfer ID and timestamp vary between these two personal exports.
@@ -135,7 +140,9 @@ try {
       })),
     };
   };
-  const player = await phone();
+  // Keep the same device and origin. A previous player's credential must
+  // neither auto-authorise the new file nor create a duplicate hero.
+  const player = local;
   for (const n of [1, 2]) {
     await send({ type: 'startSession' });
     const code = view!.invite!.slice(-4);
@@ -148,13 +155,17 @@ try {
       await player.getByTestId('game-preview').waitFor();
       await player.getByRole('button', { name: 'Закрыть', exact: true }).tap();
       assert.equal(view!.lobby!.requests.length, 0);
-      assert.equal(await player.locator('button.card').count(), 0);
+      assert.equal(await player.locator('button.card').count(), 1);
     }
     await player.getByTestId('game-file').setInputFiles(file(n));
     await player.getByTestId('game-preview').waitFor();
     assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
     await capture(player, '04-preview');
     await player.getByTestId('sheet-join').tap();
+    if (n === 1) {
+      await player.getByTestId('lobby-withdraw').tap();
+      await player.getByTestId('sheet-join').tap();
+    }
     await accept(player);
     assert.deepEqual(view!.lobby!.sheetHeroes, [id]);
     if (n === 2) await send({ type: 'curtain', closed: true });
