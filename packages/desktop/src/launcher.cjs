@@ -21,9 +21,15 @@ async function start() {
 }
 
 start().catch(error => {
-  console.error(error.code === 'EADDRINUSE'
-    ? 'Стол уже запущен или порт занят. В первом окне нажмите M и Enter для входа или Ctrl+C для сохранения и остановки.'
-    : 'Не удалось запустить стол. ' + (error.code ?? error.name) + ' ' + error.message);
+  if (error.code === 'EADDRINUSE') {
+    console.error('Стол уже запущен или порт занят. В первом окне нажмите M и Enter для входа или Ctrl+C для сохранения и остановки.');
+  } else {
+    console.error('Не удалось запустить стол.');
+    if (error.code === 'ENOSPC') console.error('Освободите место на диске и запустите стол снова.');
+    if (error.code === 'EACCES' || error.code === 'EPERM') console.error('Проверьте права доступа к папке приложения.');
+    console.error('Технические сведения');
+    console.error(error.code ?? error.name, error.message);
+  }
   process.exitCode = 1;
   if (process.stdin.isTTY) {
     console.error('Нажмите Enter, чтобы закрыть окно ошибки.');
