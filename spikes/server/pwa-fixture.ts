@@ -96,7 +96,23 @@ export async function withOfflinePwa<T>(
       assert(await page.evaluate('isSecureContext'));
       if (!setting) {
         assert(publicOrigin, 'Chromium не распознал публичный адрес листа.');
-        await page.waitForFunction("navigator.serviceWorker.getRegistration().then(r => r?.active?.state === 'activated')");
+        // A Promise in a string predicate can be truthy before installation.
+        // Wait for the scope, then observe an actual activation before closing.
+        const scope = await page.evaluate(`new Promise((done, fail) => {
+          const timeout = setTimeout(() => fail(Error('Не завершилась установка офлайн-листа.')), 15000);
+          navigator.serviceWorker.ready.then(registration => {
+            const worker = registration.active;
+            const ready = () => {
+              if (worker.state !== 'activated') return;
+              clearTimeout(timeout);
+              worker.removeEventListener('statechange', ready);
+              done(registration.scope);
+            };
+            worker.addEventListener('statechange', ready);
+            ready();
+          }).catch(fail);
+        })`);
+        assert.equal(scope, url);
       } else assert(response.fromServiceWorker(), 'Холодный запуск не обслужен service worker.');
       return page;
     }

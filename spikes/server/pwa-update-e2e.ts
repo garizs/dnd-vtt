@@ -6,7 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import type { Page } from 'playwright';
 import { withOfflinePwa } from './pwa-fixture.ts';
 
-const [before, after] = process.argv.slice(2).map(path => resolve(path));
+const [before, after] = process.argv.slice(2, 4).map(path => resolve(path));
+const fromTable = process.argv.includes('--from-table');
 assert(before && after, 'Укажите каталоги предыдущей и обновлённой сборок листа.');
 const name = 'Элла';
 const note = 'Личная запись. Ключ от сада лежит у мельника.';
@@ -44,7 +45,7 @@ async function createHero(page: Page) {
   await page.getByLabel('Сколько хитов').fill('3');
   await page.getByRole('button', { name: 'Урон', exact: true }).tap();
   assert.equal(await joinTable(page).count(), 0);
-  assert.equal(await page.getByTestId('sheet-open-session').count(), 0);
+  assert.equal(await page.getByTestId('sheet-open-session').count(), fromTable ? 1 : 0);
   const { count, selected, hero } = await saved(page);
   assert(count === 1 && selected && selected === hero.id && hero.name === name && hero.story.history === note);
   // Human fighter 1, CON 11, 10 HP before damage (PHB 2014 pp. 31, 71, 196).
@@ -69,8 +70,9 @@ try {
     async function check(page: Page) {
       assert(page.url() === url);
       assert.equal(await entry(page), next);
-      await page.waitForFunction(`navigator.serviceWorker.getRegistration().then(r =>
-        r?.active?.state === 'activated' && r.active === navigator.serviceWorker.controller && !r.waiting)`);
+      await page.waitForFunction("navigator.serviceWorker.controller?.state === 'activated'");
+      assert(await page.evaluate(`navigator.serviceWorker.ready.then(r =>
+        r.active === navigator.serviceWorker.controller && !r.waiting)`));
       await page.locator('.topbar').getByText(name, { exact: true }).waitFor();
       await tab(page, 'Лор');
       await page.getByText(note, { exact: true }).waitFor();
