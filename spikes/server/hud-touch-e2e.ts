@@ -106,7 +106,7 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
     return { name, w: b.width, h: b.height, available: el.contains(root.elementFromPoint(x, y)),
       overflow: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
   }));
-  async function record(stage: string, check?: Locator) {
+  async function record(stage: string, check?: Locator, connection?: object) {
     await paint();
     const source = await test('aim-dialog').isVisible() ? aim : map;
     const surface = await box(source.locator('.scroller'));
@@ -131,7 +131,7 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
         all.map(el => { const r = el.getBoundingClientRect(); return { y: r.y, bottom: r.bottom }; }));
       for (const t of targets) assert(t.y >= window.top - 1 && t.bottom <= window.bottom + 1, JSON.stringify({ t, window, label, stage }));
     }
-    frames.push({ stage, surface, board, window,
+    frames.push({ stage, surface, board, window, connection,
       panel: source === map && await panel.isVisible() ? await box(panel) : undefined, buttons });
     return board;
   }
@@ -296,6 +296,51 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
     const stock = await test('hud-resources').innerText();
     assert(result.includes('Страж'));
     await phone.getByRole('button', { name: 'Закрыть результат' }).tap();
+    {
+      // After spending an action the player can still read the confirmed
+      // board during a real socket interruption, but cannot end the turn.
+      const link = test('hud-disconnected');
+      const end = map.getByRole('button', { name: 'Завершить ход' });
+      await phone.context().setOffline(true);
+      await link.waitFor();
+      assert(await end.isDisabled());
+      assert(!await test('player-link').isVisible());
+      assert.match(await link.innerText(), /Нет связи.*данные доступны для чтения/);
+      const alert = phone.locator('.map-alerts');
+      const rect = await box(alert);
+      const controls = {
+        initiative: await box(map.locator('.initiative-phone')), end: await box(end),
+        sheet: await box(test('hud-sheet')), fullscreen: await box(test('combat-fullscreen')),
+      };
+      for (const r of Object.values(controls)) {
+        assert(r.x + r.width <= rect.x || rect.x + rect.width <= r.x ||
+          r.y + r.height <= rect.y || rect.y + rect.height <= r.y, JSON.stringify({ rect, r }));
+      }
+      assert(await alert.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+      await record('08-offline', idle, {
+        alert: rect, text: await link.innerText(), controls, disabled: await end.isDisabled(), stock,
+      });
+      // A drawer moves the connection indicator to the map side. The
+      // return control must remain usable on both sides of the breakpoint.
+      await hud(phone, 'items');
+      const close = test('hud-close');
+      await close.waitFor();
+      assert(!await link.isVisible());
+      const badge = await box(test('player-link'));
+      const button = await box(close);
+      assert(badge.x + badge.width <= button.x || badge.y + badge.height <= button.y);
+      await close.tap();
+      await link.waitFor();
+      await phone.context().setOffline(false);
+      await link.waitFor({ state: 'hidden' });
+      assert(await end.isEnabled());
+      assert.equal(view!.turn, self.id);
+      assert.equal(await test('hud-resources').innerText(), stock);
+      assert.equal(casts().length, 1);
+      await record('08-reconnected', idle, {
+        disabled: await end.isDisabled(), stock: await test('hud-resources').innerText(), casts: casts().length,
+      });
+    }
     if (mage) {
       await hud(phone, 'spells');
       await phone.locator('[data-spell=fireball][data-available=false]').filter({ hasText: 'потрачено' }).waitFor();

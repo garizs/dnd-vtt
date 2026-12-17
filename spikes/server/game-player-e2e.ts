@@ -65,7 +65,12 @@ async function download(page: Page) {
   await page.getByTestId('game-result').waitFor();
   const started = page.waitForEvent('download');
   await page.getByTestId('game-result-download').tap();
-  const file = JSON.parse(await readFile(await (await started).path(), 'utf8'));
+  const download = await started;
+  const filename = page.getByTestId('game-result-filename');
+  await filename.waitFor();
+  assert((await filename.innerText()).includes(download.suggestedFilename()));
+  assert(await filename.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const file = JSON.parse(await readFile(await download.path(), 'utf8'));
   assert(!JSON.stringify(file).includes(key));
   return file;
 }
