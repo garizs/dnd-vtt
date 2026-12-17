@@ -83,7 +83,7 @@ export function CombatLogEntry({ view, event, disabled, send, edit, error, close
   const scene = view.locations?.find(l => l.id === view.activeId);
   const locked = disabled || !!view.paused || !!view.pendingMove;
   const cast = !preparing && !event.undone && view.casts?.find(c => c.outcomeId === event.id);
-  const canUndo = !preparing && !event.undone && view.undo?.id === event.id;
+  const canUndo = !preparing && !event.undone && (view.undo?.id === event.id || view.combatUndo === event.id);
   const manual = cast && !event.results.length
     ? (cast.snapshot?.targets.map(t => t.id) ?? cast.targets) : [];
   function adjust(token: Token) {
@@ -100,6 +100,7 @@ export function CombatLogEntry({ view, event, disabled, send, edit, error, close
     {preparing && <button disabled={locked} onClick={() => send({ type: 'selectScene', id: view.activeId! })}
       data-testid="gm-result-scene">{msg('Перейти к бою')}{scene && ' · ' + scene.name}<ChevronRight /></button>}
     {event.pending && <div className="gm-log-ruling">{event.pending}</div>}
+    {event.rider && !event.undone && <div className="gm-log-ruling">{event.rider}</div>}
     {event.shared && <RollLine label={msg('Общий урон')} roll={event.shared} />}
     {!event.pending && !event.results.length && <small>{msg('Нет затронутых целей.')}</small>}
     {event.results.map(row => {
@@ -153,7 +154,7 @@ export function CombatLogEntry({ view, event, disabled, send, edit, error, close
           <Undo2 />{msg('Отменить всё применение')}
         </button>
         <small>{msg('Вернутся потраченные ресурсы и хиты всех целей. Ручная правка хитов меняет только выбранную цель.')}</small>
-      </div> : <small>{msg('Отменить применение целиком можно только до следующего изменения.')}</small>}
+      </div> : <small>{msg('Отмена недоступна. Проверьте последующие изменения хитов, ресурсов и хода.')}</small>}
     </>}
   </section>;
 }

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { combatSpellIds } from '@vtt/shared/table/combat-spells.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { colors, type Token } from '@vtt/shared/table/protocol.ts';
 import { adjustedDamage, monsterSave, protection } from '../src/combat-defenses.ts';
@@ -125,21 +126,67 @@ it('applies the 5-foot critical to paralysis or unconsciousness, never stun alon
 });
 
 // SRD 5.1 pp. 100–101, 123, 127, 132–133, 144, 153, 157, 159, 161,
-// 169, 176, 178–179. Guard against accidental range/shape drift.
-it('pins the level, range and server-owned area of all twelve supported spells', () => {
+// 169, 176, 178–179. Additions on pp. 114, 124–125, 151–152, 154, 163, 174, 187.
+it('pins the level, range and server-owned area of every supported spell', () => {
   const rows = [
     ['fire-bolt', 0, 120], ['inflict-wounds', 1, 'touch'], ['magic-missile', 1, 120],
     ['healing-word', 1, 60], ['cure-wounds', 1, 'touch'], ['poison-spray', 0, 10], ['sacred-flame', 0, 60],
     ['burning-hands', 1, 'self', 'cone', 15], ['shatter', 2, 60, 'sphere', 10],
     ['fireball', 3, 150, 'sphere', 20], ['lightning-bolt', 3, 'self', 'line', 100, 5],
     ['cone-of-cold', 5, 'self', 'cone', 60],
+    ['acid-splash', 0, 60], ['chill-touch', 0, 120], ['ray-of-frost', 0, 60], ['guiding-bolt', 1, 120],
+    ['hellish-rebuke', 1, 60], ['mass-healing-word', 3, 60],
+    ['circle-of-death', 6, 150, 'sphere', 60], ['thunderwave', 1, 'self', 'cube', 15],
   ] as const;
+  expect(combatSpellIds.slice().sort()).toEqual(rows.map(row => row[0]).sort());
   for (const [id, level, range, kind, size, width] of rows) {
     const rule = spellRule(id)!;
-    expect(rule).toMatchObject({ level, range, economy: id === 'healing-word' ? 'bonus' : 'action' });
+    expect(rule).toMatchObject({ level, range,
+      economy: id.endsWith('healing-word') ? 'bonus' : id === 'hellish-rebuke' ? 'reaction' : 'action' });
     expect(rule.area).toEqual(kind && { kind, size, ...(width && { width }) });
   }
   expect(spellRule('constructor')).toBeUndefined();
+});
+
+// SRD 5.1 pp. 124, 151–152, 174. Temporary effects remain explicit.
+it('resolves primary spell attacks and keeps follow-up separate from the hit and damage', () => {
+  for (const id of ['chill-touch', 'ray-of-frost', 'guiding-bolt']) {
+    const bolt = id === 'guiding-bolt';
+    const source = spell(id, bolt ? 2 : 0);
+    expect(spellRule(id)?.rider).toBeTruthy();
+    expect(one(source, mob('wolf'), [1])).toMatchObject({ hit: false, amount: 0 });
+    const dice = bolt ? 10 : 4;
+    expect(one(source, mob('wolf'), [20, ...Array(dice).fill(3)])).toMatchObject({
+      hit: true, critical: true, damage: { formula: bolt ? '10d6' : '4d8' }, amount: dice * 3,
+    });
+  }
+});
+
+// SRD 5.1 pp. 96, 114, 124–125, 154, 187. Distinct save, shared area damage.
+it('uses the correct slot scaling and save result for a cube, a sphere, two acid targets and a reaction', () => {
+  for (const [id, formula, count] of [['thunderwave', '3d8', 3], ['circle-of-death', '10d6', 10],
+    ['acid-splash', '2d6', 2]] as const) {
+    const source = spell(id, id === 'circle-of-death' ? 7 : id === 'thunderwave' ? 2 : 0);
+    const result = resolve(source, [hero(), mob('wolf', true)], [...Array(count).fill(3), 20, 1]);
+    expect(result.shared).toMatchObject({ formula, total: count * 3 });
+    expect(result.results).toMatchObject([
+      { saved: true, amount: id === 'acid-splash' ? 0 : Math.floor(count * 3 / 2) },
+      { saved: false, amount: count * 3 },
+    ]);
+  }
+  expect(one(spell('hellish-rebuke', 2), hero(), [20, 1, 2, 4])).toMatchObject({
+    saved: true, amount: 3, damage: { formula: '3d10', total: 7 },
+  });
+});
+
+// SRD 5.1 p. 163. Six chosen creatures at most, no undead.
+it('heals multiple chosen recipients and leaves excluded types unchanged', () => {
+  const source = spell('mass-healing-word', 4);
+  const result = resolve(source, [hero(), mob('zombie'), mob('wolf')], [4, 1, 1, 1]);
+  expect(result.results).toMatchObject([
+    { healing: { formula: '2d4+4' }, amount: 9 }, { amount: 0 }, { amount: 6 },
+  ]);
+  expect(resolve(source, Array.from({ length: 7 }, () => hero()), []).pending).toBeTruthy();
 });
 
 // SRD 5.1 pp. 144, 157. Cantrips use character level, not slot level.

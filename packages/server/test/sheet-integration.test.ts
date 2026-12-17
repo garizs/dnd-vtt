@@ -199,7 +199,7 @@ function privateTraffic(client: Client, ...secrets: string[]) {
   for (const secret of secrets) expect(wire).not.toContain(secret);
 }
 
-async function skirmish() {
+async function skirmish(withAlly = false) {
   const game = await setup();
   const { gm, player, code } = game;
   const claim = join(code);
@@ -207,6 +207,7 @@ async function skirmish() {
   claim.profile.spells = [
     { ...template, id: 'shatter', concentration: false, save: { ability: 'con', dc: 15 } },
     { ...template, id: 'magic-missile', level: 1, concentration: false, save: null },
+    { ...template, id: 'acid-splash', level: 0, concentration: false, save: { ability: 'dex', dc: 14 } },
   ];
   claim.profile.attacks.push({ id: 'bow', toHit: 6, critFrom: 20, range: { normal: 80, long: 320 },
     damageType: 'piercing', damage: '1d6+3', offHand: false });
@@ -218,8 +219,16 @@ async function skirmish() {
     return gm.view.tokens.find(t => t.name === name)!.id;
   };
   const visible = await add(false, 6), hidden = await add(true, 7);
+  const ally = await connect(game.app);
+  if (withAlly) {
+    const friend = join(code, 'ally');
+    friend.profile.hp = { current: 48, max: 49, temp: 1 };
+    const id = ack(await ally.send(friend)).id!;
+    const { x, y } = token(gm, id);
+    ack(await gm.send({ type: 'move', id, from: { x, y }, at: { x: 6, y: 2 }, turn: null, relocate: true }));
+  }
   ack(await gm.send({ type: 'turn', id: login.id! }));
-  return { ...game, login, visible, hidden };
+  return { ...game, login, visible, hidden, ally };
 }
 
 // SRD 5.1 pp. 96, 178–179. One damage roll, one save per creature,
@@ -266,6 +275,96 @@ it('resolves a sphere privately, deduplicates a retry and undoes the entire stri
   expect(await gm.send({ type: 'undo', id: all.id })).toEqual(rejected('stale'));
   privateTraffic(rejoined, hidden, 'Гоблин в укрытии');
   privateTraffic(tv, hidden, 'Гоблин в укрытии');
+});
+
+// SRD 5.1 pp. 96–98, 178–179. The correction is independent of revealing
+// the third target and moving the first. A private save must never reappear.
+it('undoes an area hitting friend, enemy and secret after a reveal, a corrected hit and an independent move', async () => {
+  const { app, player, gm, tv, login, visible, hidden, ally } = await skirmish(true);
+  const friend = ally.view.self!;
+  const base = cast(player);
+  const cmd: Cast = { ...base, request: { ...base.request, spellId: 'shatter' },
+    area: { ...sphere, origin: { x: 7, y: 3 }, size: 10 }, label: 'Дребезги', resolve: { mode: 'normal' } };
+  const slots = token(player).slots!.levels;
+  ack(await player.send(cmd));
+  const event = gm.view.outcome!;
+  expect(event.results.map(r => r.id)).toEqual([visible, hidden, friend]);
+  for (const row of event.results) {
+    expect(row.save).toBeDefined();
+    expect(row.saved).toBe(row.save!.total >= 15);
+    const amount = Math.floor(event.shared!.total / (row.saved ? 2 : 1));
+    const absorbed = row.id === friend ? 1 : 0;
+    expect(row).toMatchObject({ amount, absorbed, applied: amount - absorbed });
+    expect(token(gm, row.id).health).toMatchObject({ current: (row.id === friend ? 48 : 50) - amount + absorbed, temp: 0 });
+  }
+  for (const c of [tv, player, ally]) {
+    expect(c.view.outcome?.results.map(r => r.id)).toEqual([visible, friend]);
+    privateTraffic(c, hidden, 'Гоблин в укрытии', '"combatUndo"', '"participants"');
+  }
+  const after = token(gm, hidden).health!;
+  ack(await gm.send({ type: 'hide', id: hidden, hidden: false }));
+  expect(token(gm, hidden).health).toEqual(after);
+  expect(gm.view.combatUndo).toBe(event.id);
+  for (const c of [tv, player, ally]) {
+    expect(token(c, hidden)).toBeDefined();
+    expect(c.view.outcome).toBeUndefined();
+    expect(c.view.combatUndo).toBeUndefined();
+  }
+  ack(await gm.send({ type: 'move', id: visible, from: { x: 6, y: 3 }, at: { x: 9, y: 3 },
+    turn: login.id!, relocate: true }));
+  ack(await gm.send({ type: 'health', id: hidden, revision: token(gm, hidden).healthRevision!,
+    change: { kind: 'heal', amount: 1 } }));
+  expect(token(gm, hidden).health!.current).toBe(after.current + 1);
+  expect(gm.view.combatUndo).toBeUndefined();
+  expect(await gm.send({ type: 'undo', id: event.id })).toEqual(rejected('stale'));
+  expect(await player.send({ type: 'undo', id: event.id })).toEqual(rejected('access'));
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(token(gm, hidden).health).toEqual(after);
+  expect(gm.view.combatUndo).toBe(event.id);
+  await player.close();
+  const back = await connect(app);
+  ack(await back.send({ type: 'login', key: login.key! }));
+  ack(await back.send(cmd));
+  expect(back.view.outcome).toBeUndefined();
+  expect(token(gm, hidden).health).toEqual(after);
+  ack(await gm.send({ type: 'undo', id: event.id }));
+  expect(gm.view.combatUndo).toBeUndefined();
+  for (const view of [tv.view, ally.view, gm.view.preview!]) {
+    expect(view.outcome?.undone).toBe(true);
+    expect(view.outcome?.results.map(r => r.id)).toEqual([visible, friend]);
+    expect(JSON.stringify(view.outcome)).not.toContain(hidden);
+  }
+  expect(back.view.outcome).toBeUndefined();
+  expect(token(gm, visible)).toMatchObject({ x: 9, y: 3, health: { current: 50 } });
+  expect(token(gm, hidden)).toMatchObject({ hidden: false, health: { current: 50 } });
+  expect(token(ally).health).toEqual({ max: 49, current: 48, temp: 1 });
+  expect(token(back).slots?.levels).toEqual(slots);
+  expect(token(back).actions?.action).toBeNull();
+  expect(await back.send(cmd)).toEqual(rejected('stale'));
+  expect(await gm.send({ type: 'undo', id: event.id })).toEqual(rejected('stale'));
+});
+
+// SRD 5.1 pp. 96, 114. A failed draft cannot consume the action.
+it('checks both acid targets for visibility, range and adjacency before spending the action', async () => {
+  const { gm, player, visible, hidden } = await skirmish();
+  const base = cast(player);
+  const cmd: Cast = { ...base, request: { ...base.request, spellId: 'acid-splash', source: null },
+    targets: [visible, hidden], label: 'Брызги кислоты', resolve: { mode: 'normal' } };
+  const before = structuredClone(token(player));
+  expect(await player.send(cmd)).toEqual(rejected('access'));
+  ack(await gm.send({ type: 'hide', id: hidden, hidden: false }));
+  cmd.initiativeRevision = player.view.initiative!.revision;
+  expect(await player.send({ ...cmd, targets: [visible, cmd.id] })).toEqual(rejected('range'));
+  expect(await player.send({ ...cmd, targets: [...cmd.targets, cmd.id] })).toEqual(rejected('invalid'));
+  expect(token(player)).toEqual(before);
+  ack(await player.send(cmd));
+  expect(gm.view.outcome!.results.map(r => r.id)).toEqual(cmd.targets);
+  expect(gm.view.outcome!.shared).toMatchObject({ formula: '2d6' });
+  expect(token(player).slots).toEqual(before.slots);
+  expect(token(player).actions?.action).toBe('used');
+  const result = gm.view.outcome!.id;
+  ack(await gm.send({ type: 'advance', id: cmd.id, revision: gm.view.initiative!.revision }));
+  expect(await gm.send({ type: 'undo', id: result })).toEqual(rejected('stale'));
 });
 
 it('checks direct targets on the server and keeps private attack rolls off the TV', async () => {

@@ -84,8 +84,13 @@ export function battle(campaign: Campaign, scene: Scene, actor: Token,
         if (measure(t) > max || !clearPath(scene, actor, t)) return 'range';
         targets.push(t);
       }
-      if (targets.length !== 1) return source.spell.id === 'magic-missile'
+      if (targets.length > (rule.maxTargets ?? 1)) return source.spell.id === 'magic-missile'
         ? ruling('Распределите снаряды между целями и примените урон вручную.') : 'invalid';
+      // SRD 5.1 p. 114. Both creatures must be within range of the caster
+      // and within 5 feet of one another, using their actual footprints.
+      if (rule.targetGap && targets.length === 2
+          && distanceToTarget(targets[0]!, targets[1]!, campaign.alternating) > rule.targetGap) return 'range';
+      if (source.spell.id === 'hellish-rebuke' && targets.includes(actor)) return 'invalid';
     }
   } else return 'invalid';
 
@@ -93,6 +98,7 @@ export function battle(campaign: Campaign, scene: Scene, actor: Token,
     targets: targets.map(token => ({ token, profile: campaign.sheets?.[token.id]?.profile, distance: measure(token) })),
   });
   const event: CombatEvent = { ...base, ...calculation };
+  if (source.kind === 'spell' && !event.pending) event.rider = spellRule(source.spell.id)?.rider;
   for (const row of event.results) {
     if (row.amount === 0 && !row.pending) row.applied = 0;
     if (!row.amount || row.pending) continue;

@@ -89,6 +89,15 @@ it('never edits a draft, deleted target, stale undo ticket, or already undone re
   expect(undone).not.toMatch(/gm-result-undo|gm-result-edit/);
 });
 
+it('keeps the last safe combat reversal alongside another GM edit and names manual follow-up', () => {
+  const entry = { ...event, rider: 'Проверьте отталкивание.' };
+  const current = { ...view, undo: { id: 'door', label: 'дверь' }, combatUndo: entry.id };
+  expect(details(entry, current)).toContain('gm-result-undo');
+  expect(details(entry, current)).toContain(entry.rider);
+  expect(details({ ...entry, undone: true }, current)).not.toContain(entry.rider);
+  expect(details({ ...entry, id: 'older' }, current)).not.toContain('gm-result-undo');
+});
+
 it('limits the private journal to GM feeds and clears it on an actual scene change', () => {
   const incoming = createCombatFeeds('gm');
   incoming({ ...view, outcome: event });

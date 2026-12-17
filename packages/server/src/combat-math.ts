@@ -50,9 +50,9 @@ function formulaFor(source: CombatSource, heroLevel: number) {
   if (source.kind === 'attack') return source.attack.damage;
   const { spell, level } = source;
   const rule = spellRule(spell.id)!;
-  // Cantrip thresholds in SRD 5.1 pp. 144, 169, 176. Every levelled
-  // spell in combat-spells.ts adds one die (one dart for magic missile) per higher slot.
-  const count = rule.level ? rule.dice + level - rule.level
+  // Cantrip thresholds in SRD 5.1 pp. 114, 124, 144, 169, 174, 176.
+  // Circle of Death adds two dice per higher slot (pp. 124–125).
+  const count = rule.level ? rule.dice + (level - rule.level) * (rule.dicePerSlot ?? 1)
     : heroLevel >= 17 ? 4 : heroLevel >= 11 ? 3 : heroLevel >= 5 ? 2 : 1;
   const bonus = spell.id === 'magic-missile' ? count : rule.type === 'heal' ? spell.mod! : 0;
   return count + 'd' + rule.sides + signed(bonus);
@@ -214,15 +214,19 @@ export function resolveCombat(input: CombatInput): CombatResolution {
   const { source, targets, profile, face = sides => randomInt(1, sides + 1) } = input;
   const pending = input.manual ? 'Примените результат вручную с учётом бросков и особых правил.' : manualReason(source);
   if (pending) return { pending, results: [] };
-  const area = source.kind === 'spell' && spellRule(source.spell.id)!.area;
-  if (!area && targets.length !== 1) {
+  const rule = source.kind === 'spell' ? spellRule(source.spell.id)! : undefined;
+  if (!rule?.area && (!targets.length || targets.length > (rule?.maxTargets ?? 1))) {
     return { pending: source.kind === 'spell' && source.spell.id === 'magic-missile'
       ? 'Распределите снаряды между выбранными целями.' : 'Уточните одну цель применения.', results: [] };
   }
   const formula = formulaFor(source, profile.level);
   // SRD 5.1 p. 96. Roll exactly once for the entire area, even if no
   // creature is visible. No extra result, die or tick encodes a hidden count.
-  const shared = area ? effectRoll(formula, face)! : undefined;
+  // Acid Splash damages two nearby creatures simultaneously (pp. 96, 114).
+  // Mass Healing Word heals chosen targets, with a separate roll per recipient.
+  // Use the same representation for one or two creatures. A bystander
+  // seeing only one must not infer the second from the shape of the event.
+  const shared = rule?.area || rule?.targetGap ? effectRoll(formula, face)! : undefined;
   const results = targets.map(target => targetResult(input, target, formula, face, shared));
   return shared ? { shared, results } : { results };
 }

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { rollDice, type Roll, type RollCommand } from '@vtt/shared/table/dice.ts';
 import { currentScene, type Campaign } from './locations.ts';
-import { defaultGrid } from '@vtt/shared/table/protocol.ts';
+import { defaultGrid, type View } from '@vtt/shared/table/protocol.ts';
 import { visibleToken } from '@vtt/shared/table/fog.ts';
 import { canSee } from './vision.ts';
 
@@ -10,13 +10,28 @@ type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
 const publicLimit = 12;
 const privateLimit = 6;
 
-export function visibleRolls(rolls: Roll[] | undefined, seat: Seat) {
-  if (!rolls?.length) return;
-  if (seat.role === 'gm') return rolls;
-  const visible = rolls.filter(r => r.visibility === 'public'
-    || (seat.role === 'play' && r.visibility === 'gm' && r.authorId === seat.id));
-  if (!visible.length) return;
-  return seat.role === 'display' ? visible.slice(0, 1) : visible;
+// Public rolls involving a figure are visible only to actual witnesses.
+// Keep a bounded inbox per connection. A hidden roll cannot evict the
+// oldest visible roll, reveal itself by sending a frame or appear later
+// when a door opens. A reconnect has no proof it saw past figures.
+export class PlayerRolls {
+  private witnessed?: Roll[];
+
+  project(view: View, history: Roll[] | undefined, incoming?: Roll) {
+    if (view.paused || !view.self) {
+      this.witnessed = [];
+      return;
+    }
+    const names = new Map(view.tokens.map(t => [t.id, t.name]));
+    const visible = (r: Roll) => (!r.authorId || names.has(r.authorId)) && (!r.targetId || names.has(r.targetId));
+    this.witnessed ??= history?.filter(r => r.visibility === 'public' && !r.authorId && !r.targetId) ?? [];
+    const inbox = this.witnessed.filter(visible);
+    if (incoming?.visibility === 'public' && visible(incoming) && inbox[0]?.id !== incoming.id) inbox.unshift(incoming);
+    this.witnessed = inbox.slice(0, publicLimit);
+    const privateRolls = history?.filter(r => r.visibility === 'gm' && r.authorId === view.self && visible(r)) ?? [];
+    const rolls = [...this.witnessed, ...privateRolls].sort((a, b) => b.at - a.at);
+    if (rolls.length) view.rolls = rolls.map(r => r.authorId ? { ...r, author: names.get(r.authorId)! } : r);
+  }
 }
 
 export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targetId }: RollCommand) {

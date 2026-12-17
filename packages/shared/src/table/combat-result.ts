@@ -29,6 +29,8 @@ export type CombatResolution = {
 export type CombatEvent = {
   /** GM only, from the active scene, even when another location is being prepared. */
   participants?: { id: string; name: string; hidden?: boolean }[];
+  /** GM only. Follow-up outside this instantaneous HP calculation. */
+  rider?: string;
   id: string;
   actor: string;
   label: string;

@@ -7,13 +7,14 @@ import {
 } from '@vtt/shared/table/initiative.ts';
 import { actionsOf, applyAction, reviseActions } from '@vtt/shared/table/actions.ts';
 import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
-import { addRoll, visibleRolls } from './dice.ts';
+import { addRoll, PlayerRolls } from './dice.ts';
 import { DisplayEvents, type DisplayEvent } from './display-events.ts';
 import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { excludedCell } from '@vtt/shared/table/relief.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import { applyHealth, battle, combatFor } from './combat.ts';
+import { CombatUndo } from './combat-undo.ts';
 import { coveredTargets } from '@vtt/shared/table/effect-path.ts';
 import { openGames } from './campaigns.ts';
 import { registerReadiness } from './readiness.ts';
@@ -147,9 +148,7 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
     mapRevision: seat.role === 'gm' ? scene.mapRevision ?? 0 : undefined,
     camera: seat.role === 'play' ? undefined : scene.camera,
     cameraRevision: gm ? scene.cameraRevision ?? 0 : undefined,
-    rolls: seat.role === 'display' ? undefined : visibleRolls(gm ? campaign.rolls : campaign.rolls?.filter(r =>
-      (!r.authorId || visible.has(r.authorId)) && (!r.targetId || visible.has(r.targetId))), seat)
-      ?.map(r => !gm && r.authorId ? { ...r, author: tokens.find(t => t.id === r.authorId)!.name } : r),
+    rolls: gm ? campaign.rolls : undefined,
     // Clients determine hits from their own visible roster. No private target IDs on the wire.
     area: scene.area,
     areaRevision: seat.role === 'gm' ? scene.areaRevision ?? 0 : undefined,
@@ -190,6 +189,7 @@ export function registerTable(app: FastifyInstance, file: string,
   let { db, save, read, insert, maps } = games.active;
   registerReadiness(app, () => ({ db, campaign }), gmKey);
   let undo: Undo | undefined;
+  let combatUndo: CombatUndo | undefined;
   function image(data: string | null | undefined) {
     if (!data) return null;
     const hash = createHash('sha256').update(data).digest('hex');
@@ -222,7 +222,10 @@ export function registerTable(app: FastifyInstance, file: string,
   // Only the GM drags figures. Phones preview locally, then confirm a move.
   // Keep the reservation on its owning connection, never in SQLite or public views.
   type Drag = { scene: string; hero: string; until: number };
-  const clients = new Map<WebSocket, { seat: Seat; sent: Set<string>; previous?: string; drag?: Drag; events?: DisplayEvents; lastReport?: CombatEvent }>();
+  const clients = new Map<WebSocket, {
+    seat: Seat; sent: Set<string>; previous?: string; drag?: Drag; events?: DisplayEvents;
+    lastReport?: CombatEvent; lastPreview?: CombatEvent; rolls?: PlayerRolls;
+  }>();
   const attempts = new Map<string, { since: number; count: number }>();
   const lobby = createLobby(send);
   const signals = createSignals(publish);
@@ -233,6 +236,7 @@ export function registerTable(app: FastifyInstance, file: string,
   games.register(() => campaign, (game, next, switched) => {
     campaign = next;
     undo = undefined;
+    combatUndo = undefined;
     if (switched) {
       signals.reset();
       ({ db, save, read, insert, maps } = game);
@@ -291,6 +295,7 @@ export function registerTable(app: FastifyInstance, file: string,
       const view = projectFor(campaign, scene, seat, invite);
       // Outside projectFor so even a paused owner can collect their file.
       if (seat.role === 'play') {
+        (client.rolls ??= new PlayerRolls()).project(view, campaign.rolls, event?.kind === 'roll' ? event.roll : undefined);
         view.sessionResult = resultFor(campaign, seat.id);
         if (view.sessionResult || campaign.sheets?.[seat.id]?.closed) view.sessionFinished = true;
       }
@@ -315,6 +320,7 @@ export function registerTable(app: FastifyInstance, file: string,
         view.activeId = campaign.activeId;
         view.casts = scene.casts;
         view.undo = undo?.ticket;
+        if (combatUndo?.available(campaign)) view.combatUndo = combatUndo.event.id;
         view.opportunities = campaign.opportunities !== false;
         view.terrainSource = !!scene.asset && maps.hasGeometry(scene.asset);
         if (scene.pendingMove) {
@@ -372,10 +378,21 @@ export function registerTable(app: FastifyInstance, file: string,
       } else if (outcome && client.lastReport?.id === outcome.id) {
         view.outcome = combatFor({ ...client.lastReport, undone: true }, seat, view);
         delete client.lastReport;
+      } else if (client.lastReport) {
+        // Losing sight permanently prunes an earlier result on this socket.
+        client.lastReport = combatFor(client.lastReport, seat, view);
       }
       if (seat.role === 'gm' && display && display.locationId === campaign.activeId && view.outcome
           && !campaign.curtain && !campaign.presentation) {
-        display.outcome = combatFor(view.outcome, { role: 'display' }, display);
+        if (!view.outcome.undone) {
+          display.outcome = combatFor(view.outcome, { role: 'display' }, display);
+          client.lastPreview = display.outcome;
+        } else if (client.lastPreview?.id === view.outcome.id) {
+          display.outcome = combatFor({ ...client.lastPreview, undone: true }, { role: 'display' }, display);
+          delete client.lastPreview;
+        }
+      } else if (client.lastPreview) {
+        client.lastPreview = display && combatFor(client.lastPreview, { role: 'display' }, display);
       }
       if (client.previous === snapshot && !showTrail && !newImpact && !view.outcome) continue;
       client.previous = snapshot;
@@ -476,12 +493,16 @@ export function registerTable(app: FastifyInstance, file: string,
     }
     if (cmd.type === 'undo') {
       if (seat?.role !== 'gm') return reject('access');
-      if (undo?.ticket.id !== cmd.id) return reject('stale');
-      const restored = restoreEdit(campaign, undo);
-      const cancelled = undo.outcome && { ...undo.outcome, undone: true };
+      const last = undo?.ticket.id === cmd.id ? undo : undefined;
+      const strike = combatUndo?.event.id === cmd.id ? combatUndo : undefined;
+      const restored = last ? restoreEdit(campaign, last) : strike?.restore(campaign);
+      if (!restored) return reject('stale');
+      const report = last?.outcome ?? strike?.event;
+      const cancelled = report && { ...report, undone: true };
       save.run(cmd.type, JSON.stringify(restored));
       campaign = restored;
       undo = undefined;
+      if (cancelled) combatUndo = undefined;
       send(socket, { type: 'ack' });
       return publish(undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 }, cancelled);
     }
@@ -1217,7 +1238,11 @@ export function registerTable(app: FastifyInstance, file: string,
         outcome.participants = next.tokens.filter(t => ids.has(t.id))
           .map(({ id, name, hidden }) => ({ id, name, hidden }));
         undo = { before: campaign, ticket: { id: outcome.id, label: 'результат боя' }, outcome };
-      } else undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
+        combatUndo = new CombatUndo(outcome, campaign, draft);
+      } else {
+        undo = seat.role === 'gm' ? rememberEdit(campaign, cmd) : undefined;
+        if (!combatUndo?.keep(cmd)) combatUndo = undefined;
+      }
       campaign = draft;
     }
     // Change live sessions only after SQLite has accepted the new ownership.
@@ -1242,6 +1267,8 @@ export function registerTable(app: FastifyInstance, file: string,
         if (cmd.type === 'reseat') {
           client.seat = { role: 'play', id: cmd.hero };
           client.sent.clear();
+          delete client.rolls;
+          delete client.lastReport;
         } else {
           clients.delete(old);
           if (old.readyState === 1) send(old, { type: 'reject', reason: 'login' });

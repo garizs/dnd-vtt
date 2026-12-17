@@ -141,6 +141,40 @@ it('omits threat markers, waits for reactions and public trails that would revea
   absent(id, player, second, tv);
 });
 
+it('never republishes a missed roll or evicts a witness history through unseen traffic, even at capacity', async () => {
+  const { gm, player, second, tv, app, id, back } = await encounter();
+  const draw = (change: TerrainChange) => gm.send(edit(gm, change));
+  ack(await draw({ kind: 'draw', material: 'wall', points: [xy(5, 0), xy(5, 9)] }));
+  ack(await draw({ kind: 'draw', material: 'door', closed: false, points: [xy(5), xy(5, 5)] }));
+  ack(await gm.send({ type: 'hide', id, hidden: false }));
+  for (let i = 1; i <= 12; i++) ack(await gm.send({
+    type: 'roll', visibility: 'public', roll: { kind: 'physical', total: i },
+  }));
+  expect(second.view.rolls).toHaveLength(12);
+  const count = second.traffic.length;
+  for (let total = 7340; total < 7355; total++) {
+    ack(await player.send({ ...roll(id), roll: { kind: 'physical', total } }));
+  }
+  expect(second.traffic.length).toBe(count);
+  expect(second.view.rolls).toHaveLength(12);
+  absent(id, second);
+  expect(tv.view.rolls?.[0]?.total).toBe(7354);
+  await place(gm, back.id!, xy(3));
+  expect(sees(second, id)).toBe(true);
+  expect(second.view.rolls?.some(r => r.targetId === id)).toBe(false);
+  expect(JSON.stringify(second.traffic)).not.toContain('"total":7354');
+  await second.close();
+  const restored = await connect(app);
+  ack(await restored.send({ type: 'login', key: back.key! }));
+  expect(sees(restored, id)).toBe(true);
+  expect(restored.view.rolls).toBeUndefined();
+  ack(await player.send(roll(id)));
+  expect(restored.view.rolls?.[0]?.targetId).toBe(id);
+  ack(await gm.send({ type: 'hide', id, hidden: true }));
+  ack(await gm.send({ type: 'hide', id, hidden: false }));
+  for (const c of [restored, tv, player]) expect(c.view.rolls?.some(r => r.targetId === id)).toBeFalsy();
+});
+
 it('limits light, darkvision and manual fog by role and keeps edits on disk', async () => {
   const path = database();
   const { gm, player, second, tv, app, id, first, back } = await encounter(path);
