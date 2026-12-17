@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { rollCommand } from '@vtt/shared/table/dice.ts';
 import { heroProfile } from '@vtt/shared/table/profile.ts';
+import { combatSpellIds, spellRule } from '@vtt/shared/table/combat-spells.ts';
 import { profileMovement, sameBuild } from '@vtt/shared/table/reconcile.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
 import { colors } from '@vtt/shared/table/protocol.ts';
@@ -19,6 +20,29 @@ describe.skipIf(!files[root + 'data/gen/spells.json'] || !files[root + 'table/pr
   });
   const send = (c: Character) => heroProfile.parse(deriveProfile(c));
   const role = (classId: string, level: number) => ({ classId, level, hpRolls: [], subclassId: null });
+
+  it('serializes every automatic spell with the matching economy and attack or save from a legal class', () => {
+    // 2014 PHB pp. 57–59, 105–107, 112–115, 205. Use ordinary prepared spells,
+    // not granted casts or facets of a particular subclass. Spell pages and
+    // formula checks are listed in docs/checks/combat-resolution.md.
+    const cleric = ['cure-wounds', 'healing-word', 'inflict-wounds', 'mass-healing-word', 'sacred-flame', 'guiding-bolt'];
+    const arcane = combatSpellIds.filter(id => !cleric.includes(id) && id !== 'hellish-rebuke');
+    for (const [classId, ids] of Object.entries({ cleric, wizard: arcane, warlock: ['hellish-rebuke'] })) {
+      const c = blankCharacter();
+      c.classes = [role(classId, 13)];
+      c.spells = ids.map(id => ({ id, classId, prepared: true }));
+      const profile = send(c);
+      for (const id of ids) {
+        const source = profile.spells.find(s => s.id === id)!;
+        const rule = spellRule(id)!;
+        expect(source, id).toMatchObject({ level: rule.level, economy: rule.economy, concentration: false });
+        expect(!!source.manual, id).toBe(false);
+        expect(source.attack != null, id).toBe(!!rule.attack);
+        expect(source.save?.ability, id).toBe(rule.save);
+        if (rule.type === 'heal') expect(source.mod, id).toBeTypeOf('number');
+      }
+    }
+  });
 
   it('preserves wizard checks, saves, AC, initiative, HP and spell math (PHB 2014 pp. 14–15, 31, 113–114, 174, 189, 205)', () => {
     const c = blankCharacter();

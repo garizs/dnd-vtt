@@ -116,7 +116,11 @@ export function applyStrike(campaign: Campaign, scene: Scene, actor: Token, sour
     targets: targets.map(token => ({ token, profile: campaign.sheets?.[token.id]?.profile, distance: measure(token) })),
   });
   const event: CombatEvent = { ...base, ...calculation };
-  if (source.kind === 'spell' && !event.pending) event.rider = spellRule(source.spell.id)?.rider;
+  if (source.kind === 'spell' && !event.pending) {
+    const rule = spellRule(source.spell.id);
+    event.rider = rule?.rider;
+    if (rule?.targetGap) event.targeted = true;
+  }
   for (const row of event.results) {
     if (row.amount === 0 && !row.pending) row.applied = 0;
     if (!row.amount || row.pending) continue;
@@ -146,9 +150,9 @@ export function combatFor(event: CombatEvent, seat: Audience, view: View): Comba
     const { pending, ...result } = row;
     return pending && own ? { ...result, pending: 'Последствия определит мастер.' } : result;
   });
-  if (!results.length && !event.shared && !own) return;
+  if (!results.length && (!event.shared || event.targeted) && !own) return;
   return {
-    id: event.id, actor: event.actor, label: event.label, shared: event.shared, results,
+    id: event.id, actor: event.actor, label: event.label, shared: event.shared, targeted: event.targeted, results,
     undone: event.undone, private: event.private,
     pending: own && event.pending ? 'Последствия определит мастер.' : undefined,
   };

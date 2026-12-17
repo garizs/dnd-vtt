@@ -35,6 +35,8 @@ export type CombatEvent = {
   actor: string;
   label: string;
   private?: boolean;
+  /** A common damage roll for selected targets cannot stand alone like an area. */
+  targeted?: true;
   shared?: CombatRoll;
   pending?: string;
   results: (CombatResult & { absorbed?: number; applied?: number })[];

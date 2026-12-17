@@ -109,6 +109,28 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
     const wire = JSON.stringify(messages);
     assert(!wire.includes(guard) && !wire.includes('Дозорный'), 'Leak on ' + roles[i]);
   }
+  const tiles: object[] = [];
+  async function checkTiles(stage: string) {
+    const source = master.latest().art!.id;
+    for (const [i, client] of clients.entries()) {
+      if (!i) continue;
+      const key = i === 1 ? master.latest().displayKey :
+        client.received.flatMap(frame => frame.type === 'ack' && frame.key ? [frame.key] : []).at(-1);
+      assert(key);
+      const art = client.latest().art!.id;
+      async function status(id: string, col: number) {
+        const response = await pages[i]!.request.get(origin + '/api/table/tiles/' + id + '/0/' + col + '/0',
+          { headers: { Authorization: 'Bearer ' + key } });
+        assert.equal(response.headers()['cache-control'], 'no-store');
+        const code = response.status();
+        await response.dispose();
+        return code;
+      }
+      const statuses = { allowed: await status(art, 0), covered: await status(art, 1), original: await status(source, 0) };
+      assert.deepEqual(statuses, { allowed: 200, covered: 404, original: 404 });
+      tiles.push({ stage, role: roles[i], ...statuses });
+    }
+  }
   async function check(stage: string, opened: boolean, witnesses: number, hidden = false) {
     const visibility: Record<string, boolean> = {};
     const traffic: object[] = [];
@@ -125,6 +147,8 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
       assert.equal(view.tokens.some(t => t.id === guard), expected);
       if (!expected) {
         assertNoLeak(i);
+        assert.equal(view.riskyCells?.length ?? 0, 0, stage + ' route ' + role);
+        assert(!view.pendingMove && !view.trail && !view.outcome && !view.impacts?.length);
         assert(!(await page.locator('body').innerText()).includes('Дозорный'));
       }
       if (i > 0) {
@@ -144,6 +168,7 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
       await shots(page, stage + '-' + role);
     }
     assert.deepEqual(master.latest().preview, display.latest());
+    await checkTiles(stage);
     reports.push({ stage, visibility, traffic });
     cursor.splice(0, cursor.length, ...clients.map(frame));
   }
@@ -175,26 +200,6 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   const door = gm.getByTestId('terrain-toggle');
   await door.waitFor();
   await check('01-closed', false, 0);
-  const tiles: object[] = [];
-  const source = master.latest().art!.id;
-  for (const [i, client] of clients.entries()) {
-    if (!i) continue;
-    const key = i === 1 ? master.latest().displayKey :
-      client.received.flatMap(frame => frame.type === 'ack' && frame.key ? [frame.key] : []).at(-1);
-    assert(key);
-    const art = client.latest().art!.id;
-    async function status(id: string, col: number) {
-      const response = await pages[i]!.request.get(origin + '/api/table/tiles/' + id + '/0/' + col + '/0',
-        { headers: { Authorization: 'Bearer ' + key } });
-      assert.equal(response.headers()['cache-control'], 'no-store');
-      const code = response.status();
-      await response.dispose();
-      return code;
-    }
-    const statuses = { allowed: await status(art, 0), covered: await status(art, 1), original: await status(source, 0) };
-    assert.deepEqual(statuses, { allowed: 200, covered: 404, original: 404 });
-    tiles.push({ role: roles[i], ...statuses });
-  }
   await door.click();
   await door.filter({ hasText: 'Закрыть дверь' }).waitFor();
   await check('02-open', true, 1);
@@ -267,6 +272,11 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   const hit = outcome.results[0]!;
   assert(hit.attack?.kind === 'digital' && !hit.pending);
   assert.equal(hit.attack.total, hit.attack.natural! + 4);
+  assert.equal(hit.critical, hit.attack.natural === 20);
+  if (hit.hit) {
+    assert(hit.damage?.kind === 'digital');
+    assert.equal(hit.damage.formula, hit.critical ? '2d6+2' : '1d6+2');
+  }
   assert.equal(hit.hit, hit.attack.natural === 20 || hit.attack.natural !== 1 && hit.attack.total >= owner.sent.find(c => c.type === 'join')!.profile!.ac);
   await shots(gm, '10-applied-gm');
   await shots(tv, '10-applied-tv');
@@ -281,6 +291,7 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   await gm.getByTestId('creature-applied').waitFor({ state: 'detached' });
   assert.equal(owner.latest().tokens.find(t => t.id === mira)!.health!.current, before);
   const strike = { natural: hit.attack.natural, total: hit.attack.total, hit: hit.hit, critical: hit.critical,
+    formula: hit.damage?.kind === 'digital' ? hit.damage.formula : undefined,
     damage: hit.amount, before, after, undone: true };
   const report = { reports, tiles, strike, reconnect: true, ambient: true, darkvision: true, localLight: true, frames: clients.map(frame) };
   await writeFile(resolve(dest, 'vision.json'), JSON.stringify(report, null, 2) + '\n');

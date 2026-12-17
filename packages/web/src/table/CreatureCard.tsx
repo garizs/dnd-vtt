@@ -92,7 +92,7 @@ function Strike({ creature, token, view, send, disabled, close }: CardProps & { 
       {attack && weapon ? <>
         <small>{[attack.reach != null && attack.reach + msg(' фт'),
           range && [range.normal, range.long].filter(Boolean).join('/') + msg(' фт'),
-          msg('Урон ') + attack.damage.replace(/d/i, 'к')].filter(Boolean).join(' · ')}</small>
+          msg('Урон ') + attack.damage.replace(/d/i, msg('к'))].filter(Boolean).join(' · ')}</small>
         <label>{msg('Цель')}
           <select data-testid="creature-target" value={target?.id ?? ''} onChange={e => setTarget(e.target.value)}>
             <option value="">{targets.some(row => !row.problem) ? msg('Выберите цель') : msg('Нет доступных целей')}</option>
@@ -181,10 +181,10 @@ function Card({ creature, token, view, send, disabled }: CardProps) {
           <span title={name + range}>{name}{range}</span>
           <button type="button" disabled={locked} data-testid={'creature-hit-' + i}
             aria-label={name + msg(' · Бросить атаку ') + attack} title={name + msg(' · Атака ') + attack}
-            onClick={() => roll(msg('Атака · ') + name, attack)}>к20{signed(hit)}</button>
+            onClick={() => roll(msg('Атака · ') + name, attack)}>{msg('к20')}{signed(hit)}</button>
           {parseFormula(damage) ? <button type="button" disabled={locked} data-testid={'creature-damage-' + i}
             aria-label={name + msg(' · Бросить урон ') + damage} title={name + msg(' · Урон ') + damage}
-            onClick={() => roll(msg('Урон · ') + name, damage)}>{damage.replace(/d/i, 'к')}</button>
+            onClick={() => roll(msg('Урон · ') + name, damage)}>{damage.replace(/d/i, msg('к'))}</button>
             : <span title={damage ? msg('Фиксированный урон') : msg('Без броска урона')}>{damage || '—'}</span>}
         </div>;
       })}

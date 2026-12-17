@@ -25,6 +25,9 @@ export { spellRule };
 export function manualReason(source: CombatSource): string | undefined {
   if (source.kind === 'attack') {
     const { damage, critFrom } = source.attack;
+    // PHB 2014 pp. 148–149. In particular a net restrains, it does not
+    // inflict the numeric fallback of an old sheet's generic weapon card.
+    if (!source.attack.damageType) return 'Уточните тип урона или особый эффект оружия.';
     // SRD 5.1 pp. 25, 94. Lower critical thresholds require a special rule.
     if (critFrom < 18) return 'Проверьте особый порог критического попадания.';
     if (!/^[-−]?\d{1,4}$/.test(damage) && !parseFormula(damage)) return 'Уточните формулу урона оружия.';
@@ -171,6 +174,11 @@ function targetResult(input: CombatInput, target: Target, formula: string, face:
     const problem = attackRoll(input, target, result, face);
     if (problem) return pending(problem);
     if (!result.hit) return { ...result, amount: 0 };
+    // SRD 5.1 p. 8. The build excludes the temporary bonus. It does not
+    // specify whether this melee attack uses Strength or heavy armor.
+    if (weapon && input.actor.raging && (!weapon.range || target.distance <= (weapon.reach ?? 0))) {
+      return pending('Уточните Силу атаки и тип доспеха. Примените урон с учётом ярости вручную.');
+    }
   }
   if (rule?.save) {
     const problem = saveRoll(spell!, target, result, face);

@@ -4,6 +4,7 @@ import { combatSpellIds } from '@vtt/shared/table/combat-spells.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { colors, type Token } from '@vtt/shared/table/protocol.ts';
 import { adjustedDamage, monsterSave, protection } from '../src/combat-defenses.ts';
+import { combatFor } from '../src/combat.ts';
 import { manualReason, resolveCombat, spellRule, type CombatInput, type CombatSource } from '../src/combat-math.ts';
 import { monsterDetails } from '../src/srd/catalog.ts';
 import { srdDossier } from '../src/srd/dossier.ts';
@@ -75,6 +76,29 @@ function resolve(source: CombatSource, targets: Target[], faces: number[], optio
 }
 const one = (source: CombatSource, target: Target, faces: number[], options?: Partial<CombatInput>) =>
   resolve(source, [target], faces, options).results[0]!;
+
+// SRD 5.1 pp. 8, 94. The hit is known but the conditional melee bonus isn't.
+it('asks for the rage damage only after a melee hit, without silently applying base damage', () => {
+  expect(resolve(weapon({ damageType: undefined }), [hero()], []).pending).toContain('особый эффект');
+  const options = { actor: { ...actor, raging: true } };
+  expect(one(weapon(), mob('goblin'), [20], options)).toMatchObject({
+    hit: true, critical: true, pending: expect.stringContaining('ярости'),
+  });
+  expect(one(weapon(), mob('goblin'), [1], options)).toMatchObject({ hit: false, amount: 0 });
+});
+
+it('drops even the shared die when no chosen target is visible and keeps a public area', () => {
+  const row = mob('goblin');
+  const event = { id: 'cast', actor: actor.id, label: 'Брызги кислоты', targeted: true as const,
+    ...resolve(spell('acid-splash'), [row], [1, 2, 8]) };
+  const observer = { role: 'display' } as const;
+  const view = { tokens: [actor], map: null, turn: actor.id };
+  const first = combatFor(event, observer, { ...view, tokens: [actor, row.token] })!;
+  expect(first.results).toHaveLength(1);
+  expect(combatFor(event, observer, view)).toBeUndefined();
+  expect(combatFor(first, observer, view)).toBeUndefined();
+  expect(combatFor({ ...event, targeted: undefined }, observer, view)?.shared).toBeDefined();
+});
 
 // SRD 5.1 pp. 25, 94, 96–97, 315. The kept d20 decides the hit.
 // Each damage die doubles on a critical. Static bonuses apply once.
