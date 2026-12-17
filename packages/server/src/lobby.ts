@@ -1,20 +1,28 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { fullyVisible } from '@vtt/shared/table/footprint.ts';
 import { revealedCells } from '@vtt/shared/table/fog.ts';
-import { defaultGrid, maxHeroes, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
+import { colors, defaultGrid, maxHeroes, type Applicant, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { sameBuild } from '@vtt/shared/table/reconcile.ts';
 import { currentScene, type Campaign } from './locations.ts';
 import { checkTransfer, resultFor, suspendedCombat } from './session-results.ts';
+import { candidates } from './saved-hero.ts';
 
 export type Join = Extract<Command, { type: 'join' }>;
-type Pending = { request: string; join: Join; hero?: string; recovery?: boolean; nextSession?: boolean };
+type Pending = Pick<Applicant, 'request' | 'hero' | 'recovery' | 'nextSession' | 'verification' | 'candidates' | 'borrow'>
+  & { join: Join };
 type Refusal = Extract<Response, { type: 'reject' }>['reason'];
 
 // The waiting room is deliberately ephemeral. No unapproved art, credentials,
 // profile or selection becomes part of an image store, journal or archive.
 export function createLobby(send: (socket: WebSocket, response: Response) => void) {
   const queue = new Map<WebSocket, Pending>();
+  function verification() {
+    let code: string;
+    do { code = String(randomInt(1_000_000)).padStart(6, '0'); }
+    while ([...queue.values()].some(row => row.verification === code));
+    return code;
+  }
 
   function choices(campaign: Campaign) {
     const scene = currentScene(campaign);
@@ -28,14 +36,26 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
 
   function wait(campaign: Campaign, socket: WebSocket, item: Pending) {
     queue.set(socket, item);
+    if (item.verification) {
+      return send(socket, { type: 'ack', waiting: { choices: [], verification: item.verification } });
+    }
     send(socket, { type: 'ack', waiting: {
       choices: item.join.profile ? [] : choices(campaign),
       hero: item.join.profile ? undefined : item.hero, recovery: item.recovery,
     } });
   }
 
-  function request(campaign: Campaign, socket: WebSocket, join: Join): Refusal | undefined {
+  function request(campaign: Campaign, socket: WebSocket, join: Join | Extract<Command, { type: 'returnHero' }>): Refusal | undefined {
     if (queue.size >= 2 * maxHeroes) return 'full';
+    if (join.type === 'returnHero') {
+      // Only the GM sees possible matches. Never retain a failed proof.
+      wait(campaign, socket, {
+        request: randomUUID(), verification: verification(), borrow: join.borrow, recovery: true,
+        candidates: candidates(campaign, join.nickname, join.borrow),
+        join: { type: 'join', name: join.nickname, color: colors[0], speed: 0, code: join.code },
+      });
+      return;
+    }
     const profile = join.profile;
     const conflict = profile && checkTransfer(campaign, profile);
     if (conflict) return conflict;
@@ -44,12 +64,13 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
     const nextSession = entry && !!resultFor(campaign, entry[0]);
     if (entry && profile && (!nextSession || suspendedCombat(campaign, entry[0]))
         && !sameBuild(entry[1].profile, profile)) return 'differentBuild';
-    wait(campaign, socket, { request: randomUUID(), join, hero: entry?.[0], recovery: !!entry, nextSession });
+    wait(campaign, socket, { request: randomUUID(), join, hero: entry?.[0], recovery: !!entry, nextSession,
+      verification: join.source ? verification() : undefined });
   }
 
   function choose(campaign: Campaign, socket: WebSocket, hero: string | null): Refusal | undefined {
     const entry = queue.get(socket);
-    if (!entry || entry.join.profile) return 'access';
+    if (!entry || entry.join.profile || entry.candidates) return 'access';
     if (hero && !choices(campaign).some(t => t.id === hero)) return 'stale';
     // A GM's click on the old row must not approve a different hero.
     wait(campaign, socket, { ...entry, request: randomUUID(), hero: hero ?? undefined });
@@ -81,8 +102,12 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
   function view(campaign: Campaign): View['lobby'] {
     return {
       moderated: !!campaign.moderated, sheetHeroes: Object.keys(campaign.sheets ?? {}),
-      requests: Array.from(queue.values(), ({ request, hero, join, recovery, nextSession }) => ({
+      nicknames: Object.fromEntries(Object.entries(campaign.sheets ?? {}).flatMap(([id, s]) =>
+        s.saved ? [[id, s.saved.nickname]] : [])),
+      reserved: Object.entries(campaign.sheets ?? {}).filter(([, s]) => s.access).map(([id]) => id),
+      requests: Array.from(queue.values(), ({ request, hero, join, recovery, nextSession, verification, candidates, borrow }) => ({
         request, name: join.name, color: join.color, portrait: join.portrait, sheet: !!join.profile, hero, recovery,
+        nickname: candidates ? join.name : join.source?.nickname, verification, candidates, borrow,
         nextSession: nextSession || undefined,
       })),
     };
@@ -94,7 +119,10 @@ export function createLobby(send: (socket: WebSocket, response: Response) => voi
     remove: (socket: WebSocket) => queue.delete(socket),
     find: (id: string) => [...queue].find(([s, v]) => s.readyState === 1 && v.request === id),
     taken(hero: string) {
-      for (const [socket, item] of queue) if (item.hero === hero) deny(socket, 'stale');
+      for (const [socket, item] of queue) {
+        if (item.hero === hero) deny(socket, 'stale');
+        else if (item.candidates?.some(candidate => candidate.id === hero)) deny(socket, 'access');
+      }
     },
   };
 }

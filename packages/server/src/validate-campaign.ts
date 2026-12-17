@@ -20,6 +20,7 @@ import { buildTag } from '@vtt/shared/table/reconcile.ts';
 import { configureSlots, slotLevels, slotLimit } from '@vtt/shared/table/slots.ts';
 import { youtubeTrack } from '@vtt/shared/table/youtube.ts';
 import { visibleIds, type Campaign, type Scene } from './locations.ts';
+import { savedHero, validSavedHero } from './saved-hero.ts';
 
 const id = z.uuid();
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -128,6 +129,7 @@ const snapshot = z.strictObject({
   presentation: z.strictObject({ image: hash, caption: z.string().max(80) }).optional(),
   sheets: record(id, z.strictObject({
     profile: heroProfile, revision, build: z.string().regex(/^[0-9a-f]{8}$/).optional(), closed: z.literal(true).optional(),
+    saved: savedHero.optional(), continued: z.literal(true).optional(),
   }), maxHeroes).optional(),
   rolls: list(roll, 12 + 6 * (maxHeroes + 1)).optional(),
   // Parse one scene at a time. The archive limits bytes, not the number of locations.
@@ -284,6 +286,9 @@ export function parseCampaign(value: unknown): Campaign {
   const transfers = bindings.flatMap(([, b]) => b.profile.transferId ? [b.profile.transferId] : []);
   check(unique([...retired, ...transfers]), 'Файл героя уже использован.');
   for (const [id, binding] of bindings) {
+    check(validSavedHero(binding), 'Повреждена игровая копия героя.');
+    check(!binding.continued || (!!binding.saved && receipts.some(r => r.transferId === binding.profile.transferId)),
+      'Нет исходного итога для продолжения встречи.');
     check(!binding.closed || (!!binding.profile.inventory && !binding.profile.transferId), 'Некорректное завершение сессии.');
     check(!receipts.some(r => r.transferId === binding.profile.transferId && r.characterId !== binding.profile.characterId),
       'Итог сессии принадлежит другому герою.');

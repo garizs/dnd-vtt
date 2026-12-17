@@ -44,7 +44,11 @@ type Board = {
 type Room = {
   alternating?: boolean;
   strictness?: View['strictness'];
-  sheets?: Record<string, { profile: HeroProfile; revision: number; operation?: string; build?: string; closed?: true }>;
+  sheets?: Record<string, {
+    profile: HeroProfile; revision: number; operation?: string; build?: string; closed?: true;
+    saved?: { nickname: string; exportedAt: number; character: string };
+    access?: string; continued?: true;
+  }>;
   sessionResults?: View['sessionResults'];
   retiredTransfers?: string[];
   rolls?: View['rolls'];

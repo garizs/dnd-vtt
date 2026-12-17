@@ -26,6 +26,7 @@ import {
 import { changeTerrain, draftCampaign, terrainFor } from './terrain.ts';
 import { alignCall, callFor, canDelay, collect } from './collection.ts';
 import { createLobby, type Join } from './lobby.ts';
+import { admission, candidates, continueSeat, grantSeat, knownSeat, packSource, validSource } from './saved-hero.ts';
 import { createSignals } from './signals.ts';
 import { clearLine } from '@vtt/shared/table/distance.ts';
 import { sight } from './vision.ts';
@@ -302,8 +303,13 @@ export function registerTable(app: FastifyInstance, file: string,
         publicRoster(view.preview);
         showSignal(view.preview);
         if (scene.initiative) {
-          view.heroSight = Object.fromEntries(scene.tokens.filter(t => t.kind === 'hero').map(({ id }) =>
-            [id, [...sight(campaign, scene, { role: 'play', id }).visible]]));
+          view.heroSight = {};
+          for (const { kind, id } of scene.tokens) {
+            if (kind !== 'hero') continue;
+            const { visible, sightMask, brightMask } = sight(campaign, scene, { role: 'play', id });
+            view.heroSight[id] = [...visible];
+            if (sightMask || brightMask) (view.heroMasks ??= {})[id] = { sightMask, brightMask };
+          }
         }
         view.locations = campaign.scenes.map(locationForGM);
         view.activeId = campaign.activeId;
@@ -389,11 +395,16 @@ export function registerTable(app: FastifyInstance, file: string,
     }
   }
 
-  function handle(socket: WebSocket, req: FastifyRequest, cmd: Command) {
+  function handle(socket: WebSocket, req: FastifyRequest, cmd: Command, requestId: unknown) {
     const ip = req.ip;
     const reject = (reason: Extract<Response, { type: 'reject' }>['reason']) =>
       send(socket, { type: 'reject', reason });
     let seat = clients.get(socket)?.seat;
+    if (seat && seat.role !== 'display') {
+      const replay = games.replay(seat.role === 'play' ? seat.id : 'gm', requestId, cmd);
+      if (replay === 'duplicate') return send(socket, { type: 'ack' });
+      if (replay === 'invalid') return reject('invalid');
+    }
     if (seat?.role === 'play' && (resultFor(campaign, seat.id) || campaign.sheets?.[seat.id]?.closed)) return reject('access');
     if (cmd.type === 'withdraw') {
       if (!lobby.remove(socket)) return reject('access');
@@ -490,7 +501,7 @@ export function registerTable(app: FastifyInstance, file: string,
     const moved = (move: CompletedMove) => { trail = displayTrail(campaign, scene, move); };
     let key: string | undefined;
     let id: string | undefined;
-    let transfer: { target: WebSocket; id: string; key: string } | undefined;
+    let transfer: { target: WebSocket; id: string; key: string; returning?: boolean } | undefined;
 
     if (cmd.type === 'login') {
       if (seat) return reject('access');
@@ -504,7 +515,7 @@ export function registerTable(app: FastifyInstance, file: string,
       else if (cmd.key === displayKey) seat = { role: 'display' };
       else if (owner) seat = { role: 'play', id: owner };
       else return reject('login');
-    } else if (cmd.type === 'join') {
+    } else if (cmd.type === 'join' || cmd.type === 'returnHero') {
       if (seat) return reject('access');
       if (campaign.presentation || campaign.curtain) return reject('paused');
       let attempt = attempts.get(ip);
@@ -516,19 +527,29 @@ export function registerTable(app: FastifyInstance, file: string,
         attempt.count++;
         return reject('code');
       }
-      if (cmd.profile && (cmd.speed !== cmd.profile.speed || cmd.name !== cmd.profile.name)) return reject('invalid');
-      if (campaign.moderated || cmd.profile?.transferId) {
+      if (cmd.type === 'join') {
+        if (cmd.profile && (cmd.speed !== cmd.profile.speed || cmd.name !== cmd.profile.name)) return reject('invalid');
+        if (cmd.source && (!cmd.profile?.inventory || !validSource(cmd.source.character, cmd.profile.characterId))) return reject('invalid');
+      }
+      const restored = cmd.type === 'returnHero' && knownSeat(campaign, cmd);
+      if (restored && cmd.type === 'returnHero') {
+        continueSeat(draft, restored, cmd.nickname);
+        transfer = { target: socket, id: restored, key: secret(), returning: true };
+        grantSeat(draft, restored, transfer.key);
+        seat = { role: 'play', id: restored };
+      } else if (cmd.type === 'returnHero' || campaign.moderated || cmd.profile?.transferId || cmd.source) {
         const reason = lobby.request(campaign, socket, cmd);
         if (reason) return reject(reason);
         recoveries.delete(socket);
         return publish();
+      } else {
+        id = randomUUID();
+        const reason = addPlayer(draft, next, cmd, id);
+        if (reason) return reject(reason);
+        key = secret();
+        draft.owners[key] = id;
+        seat = { role: 'play', id };
       }
-      id = randomUUID();
-      const reason = addPlayer(draft, next, cmd, id);
-      if (reason) return reject(reason);
-      key = secret();
-      draft.owners[key] = id;
-      seat = { role: 'play', id };
     } else {
       if (!seat || seat.role === 'display') return reject('access');
       if (seat.role === 'play') {
@@ -682,12 +703,18 @@ export function registerTable(app: FastifyInstance, file: string,
         if (scene.id !== draft.activeId) return reject('party');
         const item = lobby.find(cmd.request);
         if (!item || !draft.open || draft.curtain) return reject('stale');
-        const [target, { join, hero, recovery, nextSession }] = item;
-        if (!draft.moderated && !join.profile?.transferId) return reject('stale');
+        const [target, { join, hero, recovery, nextSession, candidates: matches, borrow }] = item;
+        if (!draft.moderated && !join.profile?.transferId && !join.source && !matches) return reject('stale');
+        if (cmd.hero && !matches) return reject('stale');
         const conflict = join.profile && checkTransfer(draft, join.profile);
         if (conflict) return reject(conflict);
-        const selected = hero ?? randomUUID();
-        if (!hero) {
+        const selected = cmd.hero ?? hero ?? randomUUID();
+        if (matches) {
+          const requested = matches.find(row => row.id === selected);
+          if (!requested || !candidates(draft, join.name, borrow).some(row =>
+            row.id === selected && row.characterId === requested.characterId)) return reject('stale');
+          continueSeat(draft, selected, join.name);
+        } else if (!hero) {
           const reason = addPlayer(draft, next, join, selected);
           if (reason) return reject(reason);
           syncRoster(next);
@@ -709,16 +736,23 @@ export function registerTable(app: FastifyInstance, file: string,
               binding.profile.xp = join.profile.xp;
             }
           }
-          for (const [k, owner] of Object.entries(draft.owners)) if (owner === hero) delete draft.owners[k];
         } else if (join.profile || draft.sheets?.[hero] || Object.values(draft.owners).includes(hero)
             || !next.tokens.some(t => t.id === hero && t.kind === 'hero')) return reject('stale');
-        transfer = { target, id: selected, key: secret() };
-        draft.owners[transfer.key] = selected;
+        if (join.source) {
+          const binding = draft.sheets![selected]!;
+          if (!binding.saved || nextSession) binding.saved = {
+            ...join.source, character: packSource(join.source.character),
+          };
+        }
+        transfer = { target, id: selected, key: secret(), returning: !!matches };
+        grantSeat(draft, selected, transfer.key);
       } else if (cmd.type === 'revoke' || cmd.type === 'reseat') {
         const keys = Object.keys(draft.owners).filter(k => draft.owners[k] === cmd.id);
-        if (!keys.length) return reject('stale');
+        const binding = draft.sheets?.[cmd.id];
+        if (!keys.length && !binding?.access) return reject('stale');
         if (cmd.type === 'revoke') {
           for (const k of keys) delete draft.owners[k];
+          if (binding) delete binding.access;
         } else {
           if (scene.id !== draft.activeId) return reject('party');
           if (draft.sheets?.[cmd.id] || draft.sheets?.[cmd.hero] || Object.values(draft.owners).includes(cmd.hero)
@@ -732,6 +766,8 @@ export function registerTable(app: FastifyInstance, file: string,
         if (!target) return reject('pin');
         const profile = recoveries.get(target)?.profile;
         const saved = draft.sheets?.[cmd.id]?.profile;
+        if (draft.sheets?.[cmd.id]?.saved && (!profile || saved?.characterId !== profile.characterId
+            || draft.sheets[cmd.id]!.closed)) return reject('differentBuild');
         if (saved?.transferId || profile?.transferId) {
           // A six-digit recovery PIN cannot change which handoff owns the receipt.
           if (!saved || !profile || saved.characterId !== profile.characterId
@@ -749,8 +785,7 @@ export function registerTable(app: FastifyInstance, file: string,
           existing.revision++;
         }
         transfer = { target, id: cmd.id, key: secret() };
-        for (const k of Object.keys(draft.owners)) if (draft.owners[k] === cmd.id) delete draft.owners[k];
-        draft.owners[transfer.key] = cmd.id;
+        grantSeat(draft, cmd.id, transfer.key);
       } else if (cmd.type === 'curtain') {
         draft.curtain = cmd.closed;
       } else if (cmd.type === 'present') {
@@ -881,6 +916,10 @@ export function registerTable(app: FastifyInstance, file: string,
             const { inventory, money, xp } = binding.profile;
             const result = updateBuild(binding.profile, token, { ...cmd.profile, inventory, money, xp });
             if (!result || cmd.profile.level < binding.profile.level) return reject('spendingConflict');
+            if (binding.saved) {
+              if (!cmd.character || !validSource(cmd.character, binding.profile.characterId)) return reject('invalid');
+              binding.saved.character = packSource(cmd.character);
+            }
             binding.profile = result.profile;
             binding.build = buildTag(result.profile);
             binding.revision++;
@@ -1133,8 +1172,11 @@ export function registerTable(app: FastifyInstance, file: string,
       // A finished seat may only download until the next opening. Preserve
       // active sessions on QR rotation, as well as non-file clients.
       if (cmd.type === 'startSession' || (cmd.type === 'invite' && cmd.open)) {
-        for (const [k, owner] of Object.entries(draft.owners)) if (resultFor(draft, owner)) delete draft.owners[k];
-        for (const binding of Object.values(draft.sheets ?? {})) delete binding.closed;
+        for (const [k, owner] of Object.entries(draft.owners)) {
+          const binding = draft.sheets?.[owner];
+          if (resultFor(draft, owner) || (binding?.saved && binding.closed)) delete draft.owners[k];
+        }
+        for (const binding of Object.values(draft.sheets ?? {})) if (!binding.saved) delete binding.closed;
       }
       if (['join', 'addHero', 'add', 'hide', 'remove', 'group'].includes(cmd.type)) syncRoster(next);
       const changesParty = cmd.type === 'join' || cmd.type === 'addHero'
@@ -1181,7 +1223,8 @@ export function registerTable(app: FastifyInstance, file: string,
     // Change live sessions only after SQLite has accepted the new ownership.
     if (cmd.type === 'startSession' || (cmd.type === 'invite' && cmd.open)) {
       for (const [old, client] of clients) {
-        if (client.seat.role !== 'play' || !resultFor(campaign, client.seat.id)) continue;
+        if (client.seat.role !== 'play' || (!resultFor(campaign, client.seat.id)
+            && !campaign.sheets?.[client.seat.id]?.closed)) continue;
         clients.delete(old);
         if (old.readyState === 1) send(old, { type: 'reject', reason: 'login' });
       }
@@ -1216,11 +1259,13 @@ export function registerTable(app: FastifyInstance, file: string,
         if (old.readyState === 1) send(old, { type: 'reject', reason: 'login' });
       }
       clients.set(target, { seat: { role: 'play', id }, sent: new Set() });
-      send(target, { type: 'ack', key, id });
+      const portrait = transfer.returning && currentScene(campaign).tokens.find(token => token.id === id)?.portrait;
+      send(target, { type: 'ack', key, id, admission: admission(campaign, id, !!transfer.returning,
+        portrait ? String(read.get(portrait)?.data ?? '') : undefined) });
     }
     recoveries.delete(socket);
     if (!clients.has(socket)) clients.set(socket, { seat, sent: new Set() });
-    send(socket, { type: 'ack', key, id });
+    if (transfer?.target !== socket) send(socket, { type: 'ack', key, id });
     publish(trail, event, outcome);
   }
 
@@ -1233,11 +1278,11 @@ export function registerTable(app: FastifyInstance, file: string,
       try { data = JSON.parse(String(raw)); } catch { data = null; }
       const result = command.safeParse(data);
       if (!result.success) return send(socket, { type: 'reject', reason: 'invalid' });
-      try { handle(socket, req, result.data); }
+      try { handle(socket, req, result.data, (data as { requestId?: unknown }).requestId); }
       catch (err) {
         app.log.error(err);
         send(socket, { type: 'reject', reason: 'save' });
-      }
+      } finally { games.endRequest(); }
     });
     socket.on('close', () => {
       recoveries.delete(socket);

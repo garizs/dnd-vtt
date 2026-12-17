@@ -154,7 +154,7 @@ function snapshot(campaign: Campaign) {
   const { owners, ...state } = campaign;
   const scenes = state.scenes.map(({ pendingMove, casts, ...scene }) => scene);
   const sheets = state.sheets && Object.fromEntries(
-    Object.entries(state.sheets).map(([id, { operation, ...binding }]) => [id, binding]));
+    Object.entries(state.sheets).map(([id, { operation, access, ...binding }]) => [id, binding]));
   const saved = { ...state, open: false, curtain: true, scenes, sheets };
   return parseCampaign(json(Buffer.from(JSON.stringify(saved))));
 }

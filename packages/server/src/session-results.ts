@@ -8,6 +8,7 @@ import { currentScene, syncParty, type Campaign } from './locations.ts';
 /** A completed file stays readable by the authenticated owner until the GM
  * reopens the room. A character ID or an exported file is never a login. */
 export function resultFor(campaign: Campaign, id: string) {
+  if (campaign.sheets?.[id]?.continued) return;
   const profile = campaign.sheets?.[id]?.profile;
   return profile?.transferId ? campaign.sessionResults?.find(result =>
     result.transferId === profile.transferId && result.characterId === profile.characterId) : undefined;
@@ -71,7 +72,10 @@ export function finishSession(draft: Campaign) {
     const hero = scene.tokens.find(t => t.kind === 'hero' && t.id === id);
     if (!hero?.health || !hero.slots) return 'invalid';
     const binding = draft.sheets![id]!;
-    if (binding.profile.transferId) results.push(snapshot(hero, binding.profile));
+    if (binding.profile.transferId) {
+      results.push(snapshot(hero, binding.profile));
+      delete binding.continued;
+    }
     else binding.closed = true; // Local-only characters download a full save from the device.
   }
   // Keep the last file for each hero, including absent players. If a removed
@@ -79,6 +83,9 @@ export function finishSession(draft: Campaign) {
   const bound = new Set(Object.values(draft.sheets!).map(s => s.profile.characterId));
   const old = draft.sessionResults ?? [];
   for (const result of [...old].sort((a, b) => Number(bound.has(b.characterId)) - Number(bound.has(a.characterId)))) {
+    // Returning without a new export retains the personal sheet's merge base.
+    // Replace that receipt in place, never retire a currently active ID.
+    if (results.some(item => item.transferId === result.transferId)) continue;
     if (results.length < maxHeroes && !results.some(item => item.characterId === result.characterId)) results.push(result);
     else (draft.retiredTransfers ??= []).push(result.transferId);
   }
