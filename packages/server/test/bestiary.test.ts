@@ -94,6 +94,10 @@ it('renders the goblin and spellcasters with Russian rules, retaining the source
   for (const id of ['elephant', 'mammoth']) {
     expect(monsterDetails(id)!.mob.creature?.attacks[0]?.name).toBe('Удар бивнями');
   }
+  // SRD 5.1 pp. 370, 374, 378. Claw is a pincer in these three blocks.
+  for (const id of ['crab', 'giant-crab', 'giant-scorpion']) {
+    expect(monsterDetails(id)!.mob.creature?.attacks[0]?.name).toBe('Клешня');
+  }
 });
 
 it('preserves less common printed values, including zero reach and zero walking speed', () => {

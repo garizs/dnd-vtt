@@ -338,9 +338,12 @@ export const monsterTypes: Record<string, string> = {
   'undead': 'Нежить',
 };
 
-// Labels used in saved templates before the two tusk attacks were distinguished.
+// Labels used in saved templates before the tusk and pincer attacks were distinguished.
 export const legacyRussianAttackNames: Record<string, Partial<Record<number, string>>> = {
+  crab: { 0: 'Коготь' },
   elephant: { 0: 'Удар рогами' },
+  'giant-crab': { 0: 'Коготь' },
+  'giant-scorpion': { 0: 'Коготь' },
   mammoth: { 0: 'Удар рогами' },
 };
 

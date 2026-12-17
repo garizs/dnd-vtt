@@ -196,7 +196,7 @@ Goblin|Гоблинский
 Ignan|Игнан
 Infernal|Инфернальный
 Orc|Орочий
-Otyugh|язык отьюгов
+Otyugh|язык отигов
 Primordial|Первичный
 Sahuagin|язык сахуагинов
 Sphinx|язык сфинксов
@@ -211,6 +211,8 @@ telepathy|телепатия
 ft.|фт
 works only with creatures that understand Abyssal|действует только на существ, понимающих язык Бездны
 understands|понимает
+understands Abyssal|понимает язык Бездны
+understands Deep Speech|понимает Глубинную речь
 understands all languages it knew in life|понимает все языки, которые знал при жизни
 understands the languages it knew in life|понимает языки, которые знал при жизни
 understands commands given in any language|понимает команды на любом языке
@@ -234,7 +236,6 @@ any six languages|шесть любых языков
 any two languages|два любых языка
 one language known by its creator|один язык, известный его создателю
 the languages it knew in life|языки, которые знал при жизни
-, and| и
 and|и
 """)
 
@@ -344,9 +345,12 @@ Vampire Form Only|только в облике вампира
 Bat or Vampire Form Only|только в облике летучей мыши или вампира
 """)
 
-# SRD 5.1 pp. 372 and 384. Here Gore is a strike with tusks.
+# SRD 5.1 pp. 370, 372, 374, 378, 384. Use the creature's anatomy.
 ATTACK_NAME_OVERRIDES = {
+    'crab': {'Claw': 'Клешня'},
     'elephant': {'Gore': 'Удар бивнями'},
+    'giant-crab': {'Claw': 'Клешня'},
+    'giant-scorpion': {'Claw': 'Клешня'},
     'mammoth': {'Gore': 'Удар бивнями'},
 }
 

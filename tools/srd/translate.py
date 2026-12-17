@@ -111,7 +111,7 @@ def header(line):
     separator = ' '
     if name == 'Languages':
         value = substitute(value, LANGUAGES)
-        value = value.replace(' но не говорит', ', но не говорит')
+        value = value.replace(', и ', ' и ').replace(' но не говорит', ', но не говорит')
     elif name.startswith(('Damage', 'Condition')):
         separator = ' — '
         value = '; '.join(PROTECTIONS[clause] if clause in PROTECTIONS else
