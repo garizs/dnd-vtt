@@ -16,6 +16,8 @@ import { sourceTerrain } from './terrain.ts';
 import { initialLighting } from './vision.ts';
 import { registerLibrary } from './library.ts';
 import { ReliefLibrary } from './relief-library.ts';
+import { catalogueSchema, journal, journalSchema, Requests } from './journal.ts';
+import { GamePoints, registerPoints } from './points.ts';
 
 const home = 'home';
 const title = 'Первая кампания';
@@ -25,16 +27,13 @@ const edit = z.union([
   z.strictObject({ kind: z.literal('select'), id: z.union([z.literal(home), z.uuid()]) }),
 ]);
 
-function prepare(db: DatabaseSync, id: string) {
+function prepare(db: DatabaseSync, id: string, requests?: Requests, points?: GamePoints) {
   const old = db.prepare('PRAGMA user_version').get();
   if (Number(old?.user_version) > 1) throw Error('Кампания создана в более новой версии приложения.');
-  db.exec(`PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, action TEXT, snapshot TEXT);
-    CREATE TABLE IF NOT EXISTS images (hash TEXT PRIMARY KEY, data TEXT);
-    PRAGMA user_version=1;`);
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;' + journalSchema);
   return {
-    id, db, maps: new MapTiles(db),
-    save: db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)'),
+    id, db, maps: new MapTiles(db), points,
+    save: journal(db, requests, action => points?.changed(action)),
     read: db.prepare('SELECT data FROM images WHERE hash=?'),
     insert: db.prepare('INSERT OR IGNORE INTO images VALUES (?, ?)'),
   };
@@ -105,19 +104,27 @@ function readGame(game: Game) {
 // catalogue. Only server-generated IDs may form filenames. No paths come from ZIPs.
 export function openGames(app: FastifyInstance, file: string, key: string) {
   const opened = new Map<string, DatabaseSync>();
+  const copies = new Map<string, GamePoints>();
+  const requests = new Requests();
+  function track(name: string, id: string) {
+    if (name === ':memory:') return;
+    if (!copies.has(id)) copies.set(id, new GamePoints(name, id));
+    return copies.get(id)!;
+  }
   function open(id: string, create = false) {
     if (id !== home && !z.uuid().safeParse(id).success) throw Error('Неверный номер кампании.');
     const name = id === home || file === ':memory:' ? file : file + '.' + id + '.sqlite';
     if (name !== ':memory:' && id !== home && existsSync(name) !== !create) throw Error('Проверьте файл кампании.');
     const db = opened.get(id) ?? new DatabaseSync(name);
     opened.set(id, db);
-    return prepare(db, id);
+    const game = prepare(db, id, requests, track(name, id));
+    game.points?.resume(db);
+    return game;
   }
   const base = open(home);
   const index = base.db;
   registerLibrary(app, index, key);
-  index.exec(`CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL);
-    INSERT OR IGNORE INTO games VALUES ('home', 'Первая кампания', 1);`);
+  index.exec(catalogueSchema + "; INSERT OR IGNORE INTO games VALUES ('home', 'Первая кампания', 1);");
   function list() {
     return index.prepare('SELECT id, name FROM games ORDER BY rowid').all() as { id: string; name: string }[];
   }
@@ -159,6 +166,7 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
     }
   }
   const api = '/api/table/campaigns';
+  registerPoints(app, api + '/backups', guard, () => active.points);
   function register(state: () => Campaign, change: (game: Game, next: Campaign, switched: boolean) => void) {
     function refresh(campaign: Campaign, switched = false) {
       library = list();
@@ -239,7 +247,10 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
         if (file === ':memory:') {
           registerCopy();
           opened.set(temporary.id, temporary.db);
-        } else if (!await publishImport(file, temporary, current, registerCopy)) return stale(reply);
+        } else {
+          if (!await publishImport(file, temporary, current, registerCopy)) return stale(reply);
+          track(file + '.' + temporary.id + '.sqlite', temporary.id)?.changed();
+        }
         refresh(state());
         return reply.code(204).send();
       } catch {
@@ -249,11 +260,16 @@ export function openGames(app: FastifyInstance, file: string, key: string) {
       }
     });
   }
-  app.addHook('onClose', async () => { for (const db of opened.values()) db.close(); });
+  app.addHook('onClose', async () => {
+    for (const points of copies.values()) await points.close();
+    for (const db of opened.values()) db.close();
+  });
   return {
     active, initial, register, reliefLibrary: new ReliefLibrary(index),
+    replay: (actor: string, id: unknown, command: object) => requests.replay(active.db, actor, id, command),
+    endRequest: () => { requests.current = undefined; },
     view: (campaign: Campaign) => ({
-      campaign: { id: active.id, name: campaign.name ?? title, rules: campaign.rules ?? '', version },
+      campaign: { id: active.id, name: campaign.name ?? title, rules: campaign.rules ?? '', version, backups: !!active.points },
       campaigns: library,
     }),
   };
