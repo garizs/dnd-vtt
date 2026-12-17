@@ -6,6 +6,7 @@ import { activeWeapons } from '../packages/server/src/combat-creatures.ts';
 import { monsterDetails } from '../packages/server/src/srd/catalog.ts';
 import { monsters } from '../packages/server/src/srd/monsters.ts';
 import { combatSpellIds, spellRule } from '../packages/shared/src/table/combat-spells.ts';
+import { manualAbilityIds } from '../packages/shared/src/table/manual-abilities.ts';
 
 const sheet = new URL('../../dnd-sheet/src/data/', import.meta.url);
 const catalog = async name => JSON.parse(await readFile(new URL('gen/' + name + '.json', sheet), 'utf8'));
@@ -61,6 +62,9 @@ const index = await readFile(new URL('acts/index.ts', sheet), 'utf8');
 const batches = [...index.matchAll(/import \{ (\w+) \} from "\.\/(.+?)";/g)];
 assert(batches.length);
 const cards = [];
+const { actGuidance, requiresManual } = await import(new URL('../rules/manualActs.ts', sheet));
+assert.deepEqual([...manualAbilityIds].sort(), Object.keys(actGuidance).filter(requiresManual).sort(),
+  'Правила ручного учёта в листе и на столе должны совпадать.');
 function classify(key, row) {
   if (row.economy === 'passive') return 'пассивно';
   if (row.on) return 'при попадании';
@@ -74,12 +78,33 @@ for (const [, symbol, batch] of batches) {
   const markup = (await import(new URL('acts/' + batch + '.ts', sheet)))[symbol];
   for (const [key, variants] of Object.entries(markup)) {
     for (const [i, card] of [variants].flat().entries()) {
-      cards.push({ id: key + '#' + i, batch, economy: card.economy, effect: classify(key, card),
+      const id = key + '#' + i;
+      const guide = actGuidance[id];
+      cards.push({ id, batch, economy: card.economy,
+        effect: requiresManual(id) ? 'полностью вручную' : classify(key, card),
+        ...(guide && { guide }),
         cost: card.cost?.res ?? (card.uses ? 'uses' : card.cost?.slot ? 'slot' : undefined) });
     }
   }
 }
 const summary = { formulas };
+const byId = new Map(cards.map(card => [card.id, card]));
+for (const id of Object.keys(actGuidance)) assert(byId.has(id), 'Не найдена карточка ' + id);
+// Optional review data is local to the author. Keep only the checked
+// field and source references in the report, never any private book text.
+if (process.argv[3]) {
+  const [header, ...rows] = (await readFile(process.argv[3], 'utf8')).trim().split(/\r?\n/).map(row => row.split('\t'));
+  assert.deepEqual(header.slice(0, 5), ['id', 'field', 'owner', 'authorFile', 'claimedPage']);
+  const coverage = new Set();
+  for (const [id, field, , source, page] of rows) {
+    const card = byId.get(id);
+    assert(card?.guide?.hint && source && field && page, 'Нет решения или источника для ' + id);
+    (card.review ??= []).push({ field, source, page });
+    coverage.add(id);
+  }
+  const checked = [...coverage].map(id => ({ effect: byId.get(id).guide.mode }));
+  summary.review = { fields: rows.length, variants: coverage.size, ...count(checked) };
+}
 for (const [name, rows] of Object.entries({ spells, weapons, bestiary, cards })) {
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length, name);
   summary[name] = { total: rows.length, ...count(rows) };

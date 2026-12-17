@@ -237,6 +237,17 @@ it('counts each magic missile dart once and asks before splitting targets', () =
   expect(resolve(spell('magic-missile'), [hero(), mob('wolf')], []).pending).toMatch(/снаряды/);
 });
 
+it('respects the poison immunity trait even on an older profile listing resistance instead', () => {
+  const abilities: HeroProfile['abilities'] = [{ id: 'trait:poison-immunity#0', key: 'trait:poison-immunity',
+    economy: 'passive', cost: null, perTurn: null, addsAction: false }];
+  for (const resistances of [[], ['poison']]) {
+    const target = hero({ abilities, resistances });
+    expect(one(spell('poison-spray'), target, [1, 11, 12])).toMatchObject({ saved: false, amount: 0 });
+    expect(protection(target.token, target.profile, { type: 'fire', spell: true })).toEqual({});
+  }
+  expect(one(spell('poison-spray'), hero({ resistances: ['poison'] }), [1, 11, 12])).toMatchObject({ amount: 11 });
+});
+
 // SRD 5.1 pp. 96–97, 123, 144, 159, 169, 176. Automatic failures
 // and successful zero-damage saves never consume an extra die.
 it('keeps one area roll across an ally, secret enemy, automatic failure and unknown save', () => {

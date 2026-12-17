@@ -4,6 +4,7 @@ import { actionsOf, applyAction, beginTurn, movementBudget } from './actions.ts'
 import { applySpell } from './casting.ts';
 import { heroProfile, type HeroProfile } from './profile.ts';
 import { colors, type Token } from './protocol.ts';
+import { manualAbilityIds } from './manual-abilities.ts';
 
 type Ability = HeroProfile['abilities'][number];
 const card = (key: string, changes: Partial<Ability> = {}): Ability => ({
@@ -62,6 +63,29 @@ function setup() {
   };
   return { profile, token, accept, deny };
 }
+
+it('rejects every manually resolved variant before spending a reaction, a counter or any part of a mixed request', () => {
+  const { profile, deny, accept } = setup();
+  expect(manualAbilityIds.size).toBe(43);
+  for (const id of manualAbilityIds) {
+    profile.abilities.push(card(id.split('#')[0]!, { id, economy: 'reaction', cost: ki }));
+    deny({ kind: 'abilities', cards: [{ id }] }, 'other');
+    deny({ kind: 'abilities', cards: [{ id: 'stun#0' }, { id }] });
+  }
+  profile.abilities.push(card('battle-smith-steel-defender', { id: 'battle-smith-steel-defender#1', economy: 'bonus' }));
+  accept({ kind: 'abilities', cards: [{ id: 'battle-smith-steel-defender#1' }] });
+});
+
+it('requires a pact slot for Eldritch Smite even when ordinary slots are available', () => {
+  const { profile, deny, accept } = setup();
+  profile.abilities.push(card('eldritch-smite', { cost: { slot: 1 } }));
+  const id = 'eldritch-smite#0';
+  deny({ kind: 'abilities', cards: [{ id }] });
+  deny({ kind: 'abilities', cards: [{ id, slot: 1 }] });
+  accept({ kind: 'abilities', cards: [{ id, slot: 'pact' }] });
+  expect(profile.pact?.used).toBe(1);
+  expect(profile.slots.used[0]).toBe(0);
+});
 
 it('only accepts IDs and slot choices, with no client-supplied costs, effects or targets', () => {
   for (const valid of [strike(), use('rage'), smite('pact'), smite(9)]) expect(actRequest.parse(valid)).toEqual(valid);

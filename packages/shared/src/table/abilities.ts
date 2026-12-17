@@ -5,6 +5,7 @@ import { spendSlot } from './casting.ts';
 import { profileId, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { slotLevels } from './slots.ts';
+import { manualAbilityIds } from './manual-abilities.ts';
 
 // PHB 2014 pp. 85, 165, 201. Choose a levelled slot or Pact Magic.
 const selection = z.strictObject({
@@ -57,6 +58,8 @@ function spendCost(
     // PHB 2014 p. 85. Divine Smite's dialog selects a specific slot.
     // Otherwise use the sheet's first sufficient ordinary slot, then pact.
     if (key === 'divine-smite' && slot === undefined) return 'invalid';
+    // XGE p. 56. Even an older client must use a warlock slot.
+    if (key === 'eldritch-smite' && slot !== 'pact') return 'access';
     const source = slot ?? token.slots?.levels.find(s => s.level >= cost.slot && s.current > 0)?.level ?? 'pact';
     if (spendSlot(profile, token, cost.slot, source) === 'access') return 'access';
     return;
@@ -74,7 +77,7 @@ function useCard(
   profile: HeroProfile, token: Token, turn: string | null, { id, slot }: z.infer<typeof selection>,
 ): Denied | undefined {
   const card = profile.abilities.find(c => c.id === id);
-  if (!card || card.economy === 'passive') return 'access';
+  if (!card || card.economy === 'passive' || manualAbilityIds.has(id)) return 'access';
   const key = card.key ?? id.replace(/#\d+$/, '');
   // PHB 2014 p. 78. Earlier v1 profiles omitted the number of strikes.
   const flurry = key === 'flurry-of-blows';

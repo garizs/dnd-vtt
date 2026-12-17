@@ -101,9 +101,14 @@ export function protection(token: Token, profile: HeroProfile | undefined, damag
     flags.resistant = true;
     if (damage.type === 'poison') flags.immune = true;
   }
-  if (profile?.resistances?.length || state?.petrified || token.raging) {
+  // VGM p. 122. Old sheets also carried a spurious poison resistance.
+  // The passive immunity takes precedence for poison damage alone.
+  const immuneToPoison = profile?.abilities.some(card => card.id === 'trait:poison-immunity#0'
+    && card.economy === 'passive' && (card.key ?? 'trait:poison-immunity') === 'trait:poison-immunity');
+  if (profile?.resistances?.length || immuneToPoison || state?.petrified || token.raging) {
     if (!damage.type || !damageTypes.has(damage.type)) return 'Уточните тип урона для применения защит.';
-    if (profile?.resistances?.includes(damage.type)) flags.resistant = true;
+    if (immuneToPoison && damage.type === 'poison') flags.immune = true;
+    else if (profile?.resistances?.includes(damage.type)) flags.resistant = true;
     // SRD 5.1 p. 8. Heavy armor precludes the benefit. A rage flag alone
     // does not establish armor type or entitlement to resistance.
     if (token.raging && physical.includes(damage.type) && !flags.resistant) {
