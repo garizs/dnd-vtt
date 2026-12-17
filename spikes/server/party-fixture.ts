@@ -37,7 +37,7 @@ function observe(page: Page, errors: Error[]) {
 
 type Options = { burningHands?: boolean; secondSheet?: boolean; dragonBard?: boolean };
 
-async function joinSheet(sheet: Page, origin: string, code: string, options: Options, guest = false) {
+async function joinSheet(gm: Page, sheet: Page, origin: string, code: string, options: Options, guest = false) {
   // PHB 2014 pp. 32–34, 53–54. Red dragonborn bard, DEX 14 and CHA 16.
   const hero = guest ? { ...mage, name: 'Ивар', id: 'ivar' } : options.dragonBard ? {
     ...mage, id: 'bard', raceId: 'dragonborn', base: { ...mage.base, dex: 14, cha: 15 },
@@ -56,6 +56,15 @@ async function joinSheet(sheet: Page, origin: string, code: string, options: Opt
   await session.locator('.session-profile').getByText('Инициатива +2', { exact: true }).waitFor();
   if (guest) await session.getByTitle('Сиреневый').tap();
   await session.getByTestId('sheet-join').tap();
+  // The game edition sends a saved character. The real GM must grant this
+  // initial seat even when the room permits immediate quick joins.
+  await session.getByTestId('lobby-waiting').or(sheet.getByTestId('sheet-connected')).waitFor();
+  if (await session.getByTestId('lobby-waiting').isVisible()) {
+    await gm.getByTestId('invite-open').click();
+    await gm.getByTestId('lobby-accept').click();
+    await gm.getByTestId('lobby-request').waitFor({ state: 'detached' });
+    await gm.keyboard.press('Escape');
+  }
   await sheet.getByTestId('sheet-connected').waitFor();
   await session.waitFor({ state: 'hidden' });
 }
@@ -81,10 +90,10 @@ async function connect(browser: Browser, origin: string, key: string, errors: Er
   assert(link?.startsWith('/display#'));
   await tv.goto(origin + link);
   const code = await tv.locator('.invitation strong').innerText();
-  await joinSheet(sheet, origin, code, options);
+  await joinSheet(gm, sheet, origin, code, options);
   const profile = owner.sent.find(c => c.type === 'join')?.profile;
   assert(profile && profile.initiative === 2);
-  if (options.secondSheet) await joinSheet(phone, origin, code, options, true);
+  if (options.secondSheet) await joinSheet(gm, phone, origin, code, options, true);
   else {
     await phone.goto(origin + '/play');
     await phone.getByLabel('Код комнаты').fill(code);
