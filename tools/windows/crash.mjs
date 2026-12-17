@@ -1,5 +1,5 @@
 import { scratch } from './scratch.mjs';
-// node tools/windows/crash.mjs <path-to-trusted-EXE>
+// node tools/windows/crash.mjs <path-to-trusted-EXE> [--ctrl-c]
 // A private campaign, one owned player and only the test's loopback listener.
 // No process lookup by name or PID. Only the locally spawned copy can be stopped.
 import assert from 'node:assert/strict';
@@ -7,13 +7,14 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { backup, DatabaseSync } from 'node:sqlite';
 
-assert.equal(process.argv.length, 3, 'Укажите путь к проверяемому EXE.');
+const consoleTest = process.argv[3] === '--ctrl-c';
+assert.equal(process.argv.length, consoleTest ? 4 : 3, 'Укажите путь к проверяемому EXE.');
 const work = resolve(import.meta.dirname, '../../../work/windows');
 mkdirSync(work, { recursive: true });
 const root = realpathSync(scratch(work, 'crash-'));
@@ -67,19 +68,22 @@ function actor(state) {
 
 // PHB 2014 p. 192 (movement), SRD 5.1 pp. 100–101 (slots).
 // The test starts with three slots, so a duplicate spend could still succeed.
-function verify(state, spent = true) {
+function verify(state, spent = 1) {
   const me = actor(state);
   assert(me.x === 4 && me.y === 4 && me.movement.spent === 10);
-  assert.equal(me.slots.revision, spent ? 2 : 1);
-  assert.deepEqual(me.slots.levels, [{ level: 1, max: 3, current: spent ? 2 : 3 }]);
+  assert.equal(me.slots.revision, 1 + spent);
+  assert.deepEqual(me.slots.levels, [{ level: 1, max: 3, current: 3 - spent }]);
 }
 
 async function run(mode) {
   const seed = mode === 'seed';
   const args = ['--local', '--no-browser', '--port', '0'];
   if (seed) args.push('--test-browser');
-  const child = spawn(exe, args, {
-    cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore', seed ? 'ipc' : 'ignore'],
+  const consoleRun = mode === 'console';
+  const child = spawn(consoleRun ? process.env.DND_VTT_PYTHON || 'python.exe' : exe,
+    consoleRun ? ['-I', join(import.meta.dirname, 'ctrl-c.py'), exe] : args, {
+    cwd: root, env: consoleRun ? { ...env, PATH: process.env.PATH } : env,
+    windowsHide: true, stdio: ['pipe', 'pipe', consoleRun ? 'inherit' : 'ignore', seed ? 'ipc' : 'ignore'],
   });
   const exit = once(child, 'exit');
   const lines = createInterface({ input: child.stdout });
@@ -103,13 +107,30 @@ async function run(mode) {
     const { view } = await player.send(login);
     assert(view.self === owner.id);
     const me = actor(view);
-    if (mode === 'crash') {
+    if (consoleRun) {
+      verify(view);
+      const spoken = [];
+      lines.on('line', line => spoken.push(line));
+      const until = async text => {
+        const signal = AbortSignal.timeout(30_000);
+        while (!spoken.some(line => line.includes(text))) await once(lines, 'line', { signal });
+      };
+      child.stdin.write('\r\n \r\n\r\n?\r\n');
+      await until('Неизвестная команда');
+      const second = await player.send({ ...spend, revision: 2 });
+      verify(second.view, 2);
+      child.stdin.write('\x03\n');
+      await until('Стол остановлен.');
+      assert.equal(spoken.filter(line => line.includes('Стол остановлен.')).length, 1);
+    } else if (mode === 'resume-console') {
+      verify(view, 2);
+    } else if (mode === 'crash') {
       await player.send({ type: 'move', id: owner.id, turn: view.turn, context: view.locationId,
         from: { x: me.x, y: me.y }, at: { x: 4, y: 4 }, revision: me.actions.revision,
         initiativeRevision: view.initiative.revision });
       const prepared = await player.send({ type: 'slots', id: owner.id, revision: 0,
         change: { kind: 'set', limits: [3, 0, 0, 0, 0, 0, 0, 0, 0] } });
-      verify(prepared.view, false);
+      verify(prepared.view, 0);
       spend = { type: 'slots', id: owner.id, revision: 1, change: { kind: 'spend', level: 1 } };
 
       // Check the isolated binary, arguments, profile, and unique live actor
@@ -156,16 +177,44 @@ await run('crash');
 // Leave WAL recovery to the EXE. Do not open SQLite between these launches.
 assert(lstatSync(save + '-wal').size > 32);
 await run('restore');
+if (consoleTest) {
+  await run('console');
+  await run('resume-console');
+  console.log('OK: empty Enter, whitespace, double Enter and unknown line during play, accepted next spend, Windows Ctrl+C, same turn on restart');
+}
 const db = new DatabaseSync(save, { readOnly: true });
 try {
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   const slots = db.prepare("SELECT count(*) AS n FROM journal WHERE action = 'slots'").get();
-  assert.equal(slots.n, 2, 'Ожидалась одна настройка и одно списание.');
+  assert.equal(slots.n, consoleTest ? 3 : 2, 'Неожиданное количество расходов.');
   const last = db.prepare('SELECT action, snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
   assert.equal(last.action, 'slots');
   const campaign = JSON.parse(last.snapshot);
   assert(campaign.owners[owner.key] === owner.id);
-  verify(campaign.scenes.find(s => s.id === campaign.activeId));
+  verify(campaign.scenes.find(s => s.id === campaign.activeId), consoleTest ? 2 : 1);
 } finally { db.close(); }
+if (consoleTest) {
+  // A manual extraction must work with the app stopped, without modifying the
+  // live database. The backup tests separately inject a corrupt main database.
+  const original = readFileSync(save);
+  const recovery = spawn(exe, ['--recover'], { cwd: root, env, windowsHide: true, timeout: 30_000 });
+  let output = '';
+  recovery.stdout.setEncoding('utf8').on('data', text => { output += text; });
+  recovery.stderr.resume();
+  const [status] = await once(recovery, 'close');
+  assert.equal(status, 0);
+  const line = output.split(/\r?\n/).find(text => text.startsWith('Кампания восстановлена отдельно '));
+  assert(line);
+  const restored = realpathSync(line.slice('Кампания восстановлена отдельно '.length));
+  assert(restored.startsWith(home + '\\') && restored !== home);
+  const copy = new DatabaseSync(join(restored, 'rehearsal.sqlite'), { readOnly: true });
+  try {
+    assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    const snapshot = JSON.parse(copy.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get().snapshot);
+    verify(snapshot.scenes.find(s => s.id === snapshot.activeId), 2);
+  } finally { copy.close(); }
+  assert.deepEqual(readFileSync(save), original);
+  console.log('OK: EXE --recover, complete turn from a verified separate point, original database unchanged');
+}
 if (lstatSync(exe, { bigint: true }).ino === fileId) unlinkSync(exe);
-console.log('OK: isolated EXE, crash on ACK, WAL recovery, player rejoin, turn, movement, slot spent once, stale retry, SQLite integrity');
+console.log('OK: isolated EXE, crash on ACK, WAL recovery, player rejoin, turn, movement, no duplicate spend, stale retry, SQLite integrity');

@@ -33,10 +33,22 @@ export async function run(home, args) {
   const { values } = parseArgs({ args, options: {
     port: { type: 'string' },
     local: { type: 'boolean' },
+    recover: { type: 'boolean' },
+    from: { type: 'string' },
     'no-browser': { type: 'boolean' },
     'self-test': { type: 'boolean' },
     'test-browser': { type: 'boolean' },
   } });
+  if (values.from !== undefined && !values.recover) throw Error('Параметр --from используется вместе с --recover.');
+  if (values.recover) {
+    const { recover } = await import('./backups.mjs');
+    const result = await recover(home, values.from);
+    if (result.skipped) console.warn('При восстановлении пропущены повреждённые копии.');
+    console.log('Проверенная копия', new Date(result.time).toLocaleString('ru-RU'), '· версия', result.version);
+    console.log('Кампания восстановлена отдельно', result.restored);
+    console.log('Рабочие данные сохранены. См. раздел «Восстановление» в памятке «Запуск.txt».');
+    return;
+  }
   if (values['self-test']) {
     const { verify } = await import('./verify.mjs');
     await verify(join(mkdtempSync(join(home, 'check-')), 'test.sqlite'));
