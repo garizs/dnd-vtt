@@ -14,6 +14,7 @@ import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.
 import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
 import { colors, nickname as nicknameRule, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
+import { savedSeats } from '../src/table/saved-seats.ts';
 import { ru } from '../src/table/ru.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
 import { TableAddress } from './TableAddress.tsx';
@@ -146,6 +147,7 @@ function Join({ c, sheet, game, replacing }: {
   if (active && pin) return <div className="session-card" role="status">
     <b>{msg('Покажите код мастеру')}</b>
     <div className="session-pin" data-testid="sheet-pin">{pin}</div>
+    {error && <p role="alert">{msg('Передача не удалась. Сверьте с мастером героя и версию листа.')}</p>}
     <p>{msg('Мастер выберет «')}{c.name}{msg('» и введёт код в течение двух минут. Вы продолжите с того же хода. На прежнем телефоне игра отключится.')}</p>
     <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>{msg('Получить новый код')}</button>
     <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
@@ -459,10 +461,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     && !projectedChange ? build.profile : undefined;
   const diverged = !!(current && local && !proposed && needsResourceChoice(local, current, receipt, submitted?.local));
   const canSave = bound && !!current && !proposed && !!build && !diverged;
+  const canReadResult = finished && !!local && (!!result || (!local.transferId && canSave && !!view?.sheet?.inventory));
   const disabled = !canSave || !ready || busy || !view?.sheet || finished;
   const warning = (proposed && error) || projection.conflict || (view?.sessionFinished && !view.sessionResult && !view.sheet
     ? msg('Чтобы скачать итоги, попросите мастера снова показать карту и открыть вашу позицию.')
-    : finished ? msg('Сессия завершена. Сохраните итоги на телефоне.') :
+    : canReadResult ? '' :
+    finished ? msg('Сессия завершена. Сверьте данные героя, чтобы открыть итоги.') :
     bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
     view?.fogged ? msg('Миниатюра в тумане. Мастер откроет вашу позицию на карте.') :
     view?.paused ? msg('Мастер приостановил показ стола.') :
@@ -554,8 +558,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           setReturning('connected');
           requestAnimationFrame(() => enterCombat.current?.());
         }} />}
-    {finished && local && (result || (!local.transferId && canSave && view?.sheet?.inventory)) &&
-      <GameResult key={result?.transferId ?? hero} result={result} character={current ?? local} exit={() => {
+    {canReadResult && local &&
+      <GameResult key={result?.transferId ?? hero} result={result} character={current ?? local}
+        nickname={savedSeats().find(row => row.characterId === hero && (!view?.self || row.hero === view.self))?.nickname} exit={() => {
         leave(false);
         useStore.getState().select(null);
       }} />}

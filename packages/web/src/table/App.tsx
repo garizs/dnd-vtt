@@ -715,7 +715,7 @@ export function App() {
       <div className="brand"><Dices /><h1>{ru.title}</h1></div>
       {waiting ? <WaitingForGM waiting={waiting} send={send} disabled={props.disabled} /> : mode === 'play' ? <>
         <SheetLink />
-        <RecoverPhone send={send} disabled={props.disabled} pin={pin} />
+        <RecoverPhone send={send} disabled={props.disabled} pin={pin} error={error} />
         <h2>{ru.look}</h2>{!room && <p>{ru.joinHint}</p>}
         <Editor code={room} {...props} done={() => {}} />
       </> : !offline && <p>{mode === 'gm' ? ru.openGM : ru.openTV}</p>}

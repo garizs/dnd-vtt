@@ -77,7 +77,9 @@ export function GameDialog({ title, close, children }: { title: string; close: (
   </dialog>;
 }
 
-export function GameResult({ result, character, exit }: { result?: SessionResult; character: Character; exit: () => void }) {
+export function GameResult({ result, character, nickname, exit }: {
+  result?: SessionResult; character: Character; nickname?: string; exit: () => void;
+}) {
   const [open, setOpen] = useState(true);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState('');
@@ -90,10 +92,10 @@ export function GameResult({ result, character, exit }: { result?: SessionResult
       <p>{msg`Хиты ${current}`}{temp > 0 && msg` · временные ${temp}`}<br />
         {msg`Потрачено ячеек ${slots}`}<br />
         {data.money && msg`Золото ${data.money.gp} зм · Опыт ${data.xp}`}</p>
-      <p>{msg('Для следующей встречи достаточно QR-кода и ника. Скачать итоги можно по желанию.')}</p>
+      {nickname && <p>{msg`В следующий раз откройте QR-код и укажите ник «${nickname}». Файл для этого не нужен.`}</p>}
       <p>{result
-        ? msg('Сохраните файл на телефоне. В личном листе выберите «Вернуть итоги» и проверьте изменения героя.')
-        : msg('Сохраните нового героя на телефоне. В списке персонажей личного листа выберите «Вернуть итоги» и откройте этот файл.')}</p>
+        ? msg('Чтобы обновить личный лист, скачайте файл и откройте его через «Вернуть итоги». Перед сохранением проверьте изменения.')
+        : msg('Чтобы забрать нового героя домой, скачайте файл. В списке персонажей личного листа выберите «Вернуть итоги».')}</p>
       {error && <p role="alert">{error}</p>}
       <button className="primary" data-testid="game-result-download" onClick={async () => {
         try {

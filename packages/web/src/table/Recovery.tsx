@@ -29,7 +29,7 @@ const text = {
 type Props = { send: Send; disabled: boolean };
 const validPin = (pin: string | undefined): pin is string => !!pin && /^\d{6}$/.test(pin);
 
-export function RecoverPhone({ send, disabled, pin }: Props & { pin?: string }) {
+export function RecoverPhone({ send, disabled, pin, error }: Props & { pin?: string; error?: string }) {
   const [open, setOpen] = useState(false);
   const [requested, setRequested] = useState(false);
   const [code, setCode] = useState<{ pin: string; deadline: number }>();
@@ -83,7 +83,9 @@ export function RecoverPhone({ send, disabled, pin }: Props & { pin?: string }) 
       <Smartphone />{text.recover}</button>
     {open && <Modal title={text.recover} close={close}>
       <div className="recovery-phone">
-        <p>{text.phoneHint}</p>
+        {error && visibleCode
+          ? <p role="alert">{msg('Передача не удалась. Сверьте выбор с мастером. Если играли из листа, откройте QR-код стола и выберите «Продолжить по нику».')}</p>
+          : <p>{text.phoneHint}</p>}
         {visibleCode ? <>
           <div className="recovery-code"><small>{text.privateCode}</small>
             <output aria-label={text.privateCode}>{visibleCode}</output></div>

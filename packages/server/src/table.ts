@@ -734,10 +734,16 @@ export function registerTable(app: FastifyInstance, file: string,
         const item = lobby.find(cmd.request);
         if (!item || !draft.open || draft.curtain) return reject('stale');
         const [target, { join, hero, recovery, nextSession, candidates: matches, borrow }] = item;
+        function changedSheet(reason: 'differentBuild' | 'stale' | 'duplicateHero') {
+          // Tell the applicant the request ended without disclosing the current build or owner.
+          lobby.deny(target, 'stale');
+          reject(reason);
+          publish();
+        }
         if (!draft.moderated && !join.profile?.transferId && !join.source && !matches) return reject('stale');
         if (cmd.hero && !matches) return reject('stale');
         const conflict = join.profile && checkTransfer(draft, join.profile);
-        if (conflict) return reject(conflict);
+        if (conflict) return changedSheet(conflict);
         const selected = cmd.hero ?? hero ?? randomUUID();
         if (matches) {
           const requested = matches.find(row => row.id === selected);
@@ -752,12 +758,12 @@ export function registerTable(app: FastifyInstance, file: string,
         } else if (recovery) {
           // Never overwrite current combat values with a phone's earlier snapshot.
           const binding = draft.sheets?.[hero];
-          if (!join.profile || !binding || binding.profile.characterId !== join.profile.characterId) return reject('differentBuild');
+          if (!join.profile || !binding || binding.profile.characterId !== join.profile.characterId) return changedSheet('differentBuild');
           if (nextSession) {
             const reason = resumeEvening(draft, hero, join.profile);
-            if (reason) return reject(reason);
+            if (reason) return reason === 'full' ? reject(reason) : changedSheet(reason);
           } else {
-            if (!sameBuild(binding.profile, join.profile) || resultFor(draft, hero)) return reject('differentBuild');
+            if (!sameBuild(binding.profile, join.profile) || resultFor(draft, hero)) return changedSheet('differentBuild');
             completeLegacyCard(binding.profile, join.profile);
             if (join.profile.transferId) binding.profile.transferId = join.profile.transferId;
             if (!binding.profile.inventory && join.profile.inventory) {
@@ -794,20 +800,26 @@ export function registerTable(app: FastifyInstance, file: string,
         if (!next.tokens.some(t => t.id === cmd.id && t.kind === 'hero')) return reject('access');
         const target = recoveryTarget(cmd.pin);
         if (!target) return reject('pin');
+        const mismatch = () => {
+          // The GM may simply have selected the wrong miniature. Keep the PIN
+          // usable for that phone without disclosing anything about this seat.
+          send(target, { type: 'reject', reason: 'access' });
+          reject('differentBuild');
+        };
         const profile = recoveries.get(target)?.profile;
         const saved = draft.sheets?.[cmd.id]?.profile;
         if (draft.sheets?.[cmd.id]?.saved && (!profile || saved?.characterId !== profile.characterId
-            || draft.sheets[cmd.id]!.closed)) return reject('differentBuild');
+            || draft.sheets[cmd.id]!.closed)) return mismatch();
         if (saved?.transferId || profile?.transferId) {
           // A six-digit recovery PIN cannot change which handoff owns the receipt.
           if (!saved || !profile || saved.characterId !== profile.characterId
-              || saved.transferId !== profile.transferId || resultFor(draft, cmd.id)) return reject('differentBuild');
+              || saved.transferId !== profile.transferId || resultFor(draft, cmd.id)) return mismatch();
         }
         if (profile) {
           // The imported file has its own local ID. Rebind only after explicit GM approval.
           // Never copy counts or turn state from the guest's potentially outdated file.
           const existing = draft.sheets?.[cmd.id];
-          if (!existing || !sameBuild(existing.profile, profile)) return reject('differentBuild');
+          if (!existing || !sameBuild(existing.profile, profile)) return mismatch();
           if (Object.entries(draft.sheets!).some(([id, s]) => id !== cmd.id &&
               s.profile.characterId === profile.characterId)) return reject('duplicateHero');
           completeLegacyCard(existing.profile, profile);

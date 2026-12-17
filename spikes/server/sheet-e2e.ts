@@ -592,7 +592,7 @@ try {
   // A new device recovers the original ID and every counter without the older file.
   const replacement = await phone(360, 800);
   const transfer = observe(replacement);
-  await gm.getByTestId('invite-open').click();
+  await gm.getByRole('button', { name: /^Пригласить/ }).click();
   await gm.getByTestId('lobby-start').click();
   const fresh = await tv.locator('.invitation strong').filter({ hasNotText: code }).innerText();
   await gm.keyboard.press('Escape');

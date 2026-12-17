@@ -593,6 +593,7 @@ it('requires approval even in quick entry and rejects reassignments, clashing re
   for (const profile of [undefined, forged.profile]) {
     const { pin } = ack(await second.send({ type: 'recover', profile }));
     expect(await gm.send({ type: 'transfer', id, pin: pin! })).toEqual(rejected('differentBuild'));
+    expect(second.traffic.at(-1)).toEqual(rejected('access'));
   }
   expect(ack(await second.send(claim)).waiting!.recovery).toBe(true);
   expect(gm.view.activeTransfers).toBe(1);
@@ -1141,7 +1142,7 @@ it('rebinds only a matching profile after a GM transfer and rejects an outdated 
   const replacement = await connect(app);
   const wrong = ack(await replacement.send({ type: 'recover', profile: { ...original.profile, ac: 17 } })).pin!;
   expect(await gm.send({ type: 'transfer', pin: wrong, id: id! })).toEqual(rejected('differentBuild'));
-  expect(replacement.traffic).toHaveLength(1);
+  expect(replacement.traffic).toEqual([{ type: 'ack', pin: wrong }, rejected('access')]);
   const profile = { ...original.profile, characterId: 'new-local-id' };
   const pin = ack(await replacement.send({ type: 'recover', profile })).pin!;
   expect(await gm.send({ type: 'transfer', pin: wrong, id: id! })).toEqual(rejected('pin'));

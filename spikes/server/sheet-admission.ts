@@ -9,7 +9,7 @@ import type { Response } from '@vtt/shared/table/protocol.ts';
 export async function admitSheet(gm: Page, phone: Page) {
   const verification = await phone.getByTestId('return-verification').innerText();
   assert.match(verification, /^\d{6}$/);
-  await gm.getByTestId('invite-open').click();
+  await gm.getByRole('button', { name: /^Пригласить/ }).click();
   const request = gm.getByTestId('lobby-request').filter({ hasText: verification });
   await request.getByTestId('lobby-accept').click();
   await request.waitFor({ state: 'detached' });

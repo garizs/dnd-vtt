@@ -386,6 +386,8 @@ it('rechecks a changed sheet at approval, leaving the current owner connected', 
     healthRevision: 0, slotRevision: 0, context: player.view.locationId,
   }));
   expect(await gm.send(decide(ticket))).toEqual(rejected('differentBuild'));
+  expect(guest.traffic.at(-1)).toEqual(rejected('stale'));
+  expect(gm.view.lobby?.requests).toEqual([]);
   expectPrivate(guest);
   const tab = await connect(app);
   ack(await tab.send(login(key!)));
