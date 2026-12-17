@@ -137,6 +137,37 @@ body:has(.sheet-session-dialog[open]) { overflow: hidden; }
 .session-conflict { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin-block: 12px; }
 /* The sheet already carries the connection indicator in its own header. */
 body:has(.open-table) .player-link[data-status=ready] { display: none; }
+/* Only one offline message on the live map. Its first row belongs to the
+   initiative strip. On small screens the second row also holds two tools. */
+body:has(.combat-battle:not([data-panel]) .map-alerts[data-offline]):not(:has(.combat-panel .overlay))
+  :is(.player-link, .table-outcome, .player-next) { display: none; }
+body:has(.combat-battle[data-panel], .combat-battle .combat-panel .overlay) .player-link {
+  left: calc(env(safe-area-inset-left) + 6px);
+  right: auto;
+  top: calc(env(safe-area-inset-top) + 6px);
+}
+.combat-battle .map-alerts[data-offline]:not(:empty) {
+  top: calc(var(--hud-top) + 54px);
+  right: var(--hud-right);
+  max-width: 440px;
+  padding: 6px 9px;
+  border: 1px solid #ffca93;
+  color: #fff1d7;
+  background: #70331e;
+}
+.combat-battle .map-alerts[data-offline] p[role=alert] {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: 600 13px/1.3 system-ui, sans-serif;
+}
+@media (max-width: 567px) {
+  .combat-battle .combat-board .map-alerts:not(:empty) {
+    left: calc(var(--hud-left) + 106px);
+    right: var(--hud-right);
+    max-width: calc(100% - var(--hud-left) - var(--hud-right) - 106px);
+  }
+}
 .session-heading, .session-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .session-heading button { flex: none; padding: 6px 8px; font-size: 14px; }
 .session-banner { background: var(--accent-bg); border-color: var(--accent); }

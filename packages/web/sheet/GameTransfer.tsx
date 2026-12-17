@@ -5,7 +5,7 @@ import type { Character } from '@sheet/rules/character';
 import { exportFile } from '@sheet/state/download';
 import type { SessionResult } from '@vtt/shared/table/protocol.ts';
 import { msg } from '../src/table/i18n.ts';
-import { downloadResult } from '../src/table/session-result.ts';
+import { downloadResult, resultFileName } from '../src/table/session-result.ts';
 
 export function GameOffer({ code, preview, compact, request }: {
   code: string; preview: (game: GameFile) => void; compact: boolean; request: (borrow: boolean) => void;
@@ -84,6 +84,7 @@ export function GameResult({ result, character, nickname, exit }: {
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState('');
   const data = result ?? character;
+  const filename = resultFileName(data.name);
   const slots = data.slotsUsed.reduce((sum, n) => sum + n, data.pactUsed);
   const { current, temp } = data.hp;
   return open ? <GameDialog title={msg('Сессия завершена')} close={() => setOpen(false)}>
@@ -100,11 +101,12 @@ export function GameResult({ result, character, nickname, exit }: {
       <button className="primary" data-testid="game-result-download" onClick={async () => {
         try {
           if (result) downloadResult(result);
-          else await exportFile(gameSave(character), data.name + msg('-итоги.dnd.json'));
+          else await exportFile(gameSave(character), filename);
           setAttempted(true);
           setError('');
         } catch { setError(msg('Не удалось сохранить файл. Повторите попытку или попросите итоги у мастера.')); }
       }}><Download size={18} aria-hidden />{attempted ? msg('Скачать ещё раз') : msg('Скачать итоги')}</button>
+      {attempted && <p role="status" data-testid="game-result-filename">{msg`Имя файла итогов — ${filename}`}</p>}
       <button onClick={exit}>{msg('Выйти из-за стола')}</button>
       {result && <p>{msg('Если файл потеряется, мастер сможет выдать его снова.')}</p>}
     </section>

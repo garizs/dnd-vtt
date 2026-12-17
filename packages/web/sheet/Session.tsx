@@ -281,6 +281,8 @@ function SessionDialog({ close, showMap, c, sheet }: TableSessionProps) {
   </dialog>;
 }
 
+const readOnlyWarning = msg('Нет связи. Подтверждённые данные доступны для чтения.');
+
 function Combat(props: TableCombatProps) {
   const session = useSession();
   const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict } = session;
@@ -288,10 +290,12 @@ function Combat(props: TableCombatProps) {
   const set = useStore(s => s.setRollMode);
   if (!bound || !view) return null;
   const me = view.tokens.find(t => t.id === view.self);
+  const disconnected = !ready && !!view.initiative;
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b></div>
-    <div className="map-alerts">
-    {error && <p role="alert">{error}</p>}
+    <div className="map-alerts" data-offline={disconnected || undefined}>
+    {disconnected && <p role="alert" data-testid="hud-disconnected">{readOnlyWarning}</p>}
+    {error && (!disconnected || error !== readOnlyWarning) && <p role="alert">{error}</p>}
     {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
     {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
       <b>{msg('Лист изменился вне стола')}</b>
@@ -472,7 +476,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     view?.paused ? msg('Мастер приостановил показ стола.') :
     active && status === 'offline' ? installedSheet && !confirmed
       ? error || msg('Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.')
-      : msg('Нет связи. Подтверждённые данные доступны для чтения.') : error);
+      : readOnlyWarning : error);
   useLayoutEffect(() => {
     if (!bound || !local) return;
     return installTableSession({
