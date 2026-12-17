@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 assert(args.length === 2, 'Укажите пути к предыдущей и новой сборкам EXE.');
 const [previous, next] = args.map(path => resolve(path));
 assert.notEqual(previous, next);
-const root = scratch(tmpdir(), 'Проверка обновления DndVtt ');
+const root = scratch(tmpdir(), 'Проверка обновления DndVtt ', true);
 const folder = name => {
   const path = join(root, name);
   mkdirSync(join(path, 'DndVtt'), { recursive: true });

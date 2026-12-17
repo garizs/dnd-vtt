@@ -1,9 +1,21 @@
+import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 // Only the new isolated profile is disposable. Never delete build outputs, logs
 // or screenshots outside it. Retain failures for inspection.
-export function scratch(parent, prefix) {
+export function scratch(parent, prefix, importsRuntime = false) {
+  // A test importing the extracted server holds sharp.dll until process exit.
+  // Keep ownership of its disposable directory in a process without that DLL.
+  if (importsRuntime && process.platform === 'win32' && process.env.DND_VTT_KEEP_PROFILE !== '1') {
+    const scope = scratch(parent, 'run-');
+    const run = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+      stdio: 'inherit', windowsHide: true,
+      env: { ...process.env, DND_VTT_SCRATCH: scope, DND_VTT_KEEP_PROFILE: '1' },
+    });
+    if (run.error) throw run.error;
+    process.exit(run.status ?? 1);
+  }
   const dir = resolve(process.env.DND_VTT_SCRATCH || parent);
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);

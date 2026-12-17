@@ -20,7 +20,7 @@ const dist = resolve(process.argv[2] || join(dir, '../../dnd-sheet/dist'));
 const exe = resolve(process.argv[3] || join(dir, 'DndVtt-win-x64.exe'));
 const shots = resolve(process.argv[4] || join(dir, '../journey-shots'));
 mkdirSync(shots, { recursive: true });
-const cwd = scratch(dir, 'journey-');
+const cwd = scratch(dir, 'journey-', true);
 const user = join(cwd, 'DndVtt');
 const env = { LOCALAPPDATA: cwd, APPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
   SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32') };

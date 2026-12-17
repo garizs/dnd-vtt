@@ -24,7 +24,7 @@ const dist = resolve(process.argv[2] || join(base, '../../dnd-sheet/dist'));
 const exe = resolve(process.argv[3] || join(base, 'DndVtt-win-x64.exe'));
 const shots = resolve(process.argv[4] || join(base, '../night-shots'));
 mkdirSync(shots, { recursive: true });
-const cwd = scratch(base, 'night-');
+const cwd = scratch(base, 'night-', true);
 const user = join(cwd, 'DndVtt');
 const env = {
   LOCALAPPDATA: cwd, APPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
