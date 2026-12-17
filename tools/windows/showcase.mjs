@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 const base = resolve(import.meta.dirname, '../../..');
 const dst = resolve(process.argv[2]);
 const dirs = {
+  terrain: 'work/relief-show', abilities: 'dnd-vtt/.data/ability-aim-e2e',
   party: 'work/mvp-night', file: 'work/journey-shots', map: 'work/mvp-relief',
   battle: 'dnd-vtt/.data/combat-screen-e2e', book: 'dnd-vtt/.data/bestiary-e2e',
   eyes: 'dnd-vtt/.data/sight-e2e', aim: 'dnd-vtt/.data/aim-e2e', tv: 'dnd-vtt/.data/display-combat-e2e',
@@ -19,6 +20,12 @@ const hash = file => createHash('sha256').update(readFileSync(resolve(dst, file)
 assert(night.passed && hero.passed && !night.issues.length && !hero.issues.length);
 assert.equal(night.exe, hash('DndVtt-win-x64.exe'));
 assert.equal(night.personalIndex, hash('dnd-sheet/index.html'));
+const clearing = data('terrain', 'terrain-showcase');
+const cost = id => clearing.summary.find(row => row.name === id).cost;
+assert(!clearing.errors.length && clearing.raised > 0);
+assert.equal(cost('gm-player'), cost('gm-route'));
+assert.equal(cost('restored'), cost('gm-route'));
+assert.equal(clearing.sha256, createHash('sha256').update(readFileSync(resolve(base, 'work/clearing.png'))).digest('hex'));
 const fire = night.events.find(e => e.name === 'Мира' && e.slot === 3);
 const secret = fire.details.find(e => e.hidden);
 const publicHits = fire.details.filter(e => !e.hidden);
@@ -46,14 +53,18 @@ const screens = [
      view('Вручную','map/gm-grid','На карту накладывается сетка. Положение и шаг можно изменить до сохранения.'),
      view('Границы','map/gm-frame','Край рисунка можно подвинуть, не меняя масштаб.'),
      view('Легенда','map/gm-legend','96 декоративных клеток исключены из маршрутов.')]],
-  ['Рельеф','Мастер · препятствия','Через скалу нельзя',
-    'Ведите линию вдоль уступа. Для сложной карты задайте высоту площадок, крутизну склонов и проходы. Пробная фигура проверит дорогу без расхода движения.',
-    'На этой карте обход к соседней клетке стоит 25 футов. Без пути движение сохраняется. Через лестницу можно пройти за 15 футов.',
-    [view('Уступ','map/gm-ledge','Одна линия меняет допустимые пути, даже если соседняя клетка близко.'),
-     view('Высоты','map/gm-stairs','Подъём на поляну и лестница в редакторе мастера.'),
-     view('Обход','map/sheet-detour','Игрок видит длину маршрута от C5 до D5.'),
-     view('Нет пути','map/sheet-no-path','Вариант без прохода. Подтверждать нечего, скорость не тратится.'),
-     view('Лестница','map/sheet-stairs','На этой же карте появился проход. Герой может подтвердить путь.')]],
+  ['Рельеф','Мастер и Мира · одна карта','Поляна над дорогой',
+    'Кистью поднимите поляну на 10 футов. Проведите уступ вдоль дороги. Из леса можно войти по склону, а с дороги придётся искать обход.',
+    'У Миры 30 футов движения. В обход нужно ' + cost('gm-route') + ', по лестнице хватит ' + cost('gm-stairs') + '. Чтобы попробовать самому, импортируйте «Дорога в Фандалин.zip» через меню кампании.',
+    [view('Высота','terrain/gm-editor','Кисть шириной три клетки. Золотым показана вся площадка. Штрихи обращены в сторону спуска.'),
+     view('С дороги','terrain/gm-route','Проверка M11 → M7 до применения. Уступ вынуждает обойти поляну справа.'),
+     view('Из леса','terrain/gm-forest','К той же цели со стороны леса ведёт пологий склон. На путь уйдёт ' + cost('gm-forest') + ' фт.'),
+     view('Мира','terrain/player-route','До отметки можно дойти сейчас. Оставшаяся часть обхода показана штрихами.'),
+     view('Часть пути','terrain/player-portion','Выбраны первые 30 фт до S11. Мира останется на месте до подтверждения.'),
+     view('Преграды','terrain/gm-barriers','Мастер открывает одну клетку уступа инструментом «Лестница».'),
+     view('Лестница','terrain/gm-stairs','«Вид игрока» проверяет прямой подъём. У Миры останется 10 фт движения.'),
+     view('Подъём','terrain/player-stairs','Игрок видит ту же стоимость и может подтвердить подъём.'),
+     view('Назад','terrain/player-return','После подъёма Мира подтверждает оставшиеся 10 фт до M9. Дальше она пойдёт только по новой команде.')]],
   ['Герой','Игрок · дома','Взять героя с собой',
     'В личном листе откройте героя и выберите «Взять на игру». На телефоне останется файл одного персонажа. В нём есть выбранные способности, снаряжение и заклинания.',
     'Личные записи и остальные герои остаются в домашнем листе. Сохраните его до возвращения с игры.',
@@ -91,6 +102,9 @@ const screens = [
     [view('Сфера','party/10-fireball','Мира выбрала ячейку третьего круга. На её карте отмечены Дозорный и Волк.'),
      view('Конус','aim/03-cone-landscape','Проверка на другой карте. Ивар попадает под огонь, стоит изменить направление.'),
      view('Линия','aim/05-line','Для линии можно изменить направление и проверить её ширину.'),
+     view('Вдохновение','abilities/inspiration','В «Умениях» нажмите «На карте» и выберите союзника. Вдохновение тратится после подтверждения.'),
+     view('Дыхание','abilities/breath','В конусе игрок видит только Дозорного.'),
+     view('У мастера','abilities/breath-gm','Ведущий видит также скрытую цель и решает, какой урон применить.'),
      view('Оружие','aim/02-weapon-landscape','У оружия есть дистанция, способ броска и видимость результата.')]],
   ['Урон','Сервер · один бросок для области','Выпало ' + fire.shared,
     publicHits.map(e => e.target + ' ' + (e.saved ? 'прошёл' : 'провалил') + ' спасбросок (' + e.save + ') и потерял ' + e.applied + ' хит' + (e.applied % 10===1 && e.applied!==11 ? '' : [2,3,4].includes(e.applied%10) && ![12,13,14].includes(e.applied) ? 'а':'ов') + '.').join(' '),
