@@ -8,12 +8,14 @@ import { chromium, type Page } from 'playwright';
 import sharp from 'sharp';
 import { cols, rows, type Command, type Response } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
+import { hud } from './hud.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
 import { sheetConnectionControl, withOfflinePwa } from './pwa-fixture.ts';
 import { registerTable } from '@vtt/server/table.ts';
 
 const dist = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../../../work/pwa-release-dist');
 const screenshots = ensureDir(resolve(DATA, 'installed-e2e'));
+const loopback = process.argv.includes('--loopback') ? ensureDir(resolve(DATA, 'pwa-loopback')) : undefined;
 const synthetic = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#344844' } });
 const portrait = 'data:image/jpeg;base64,' + (await synthetic(64, 64).jpeg().toBuffer()).toString('base64');
 // PHB 2014 pp. 29, 112–114. Human wizard 3, one first-level slot spent before play.
@@ -296,9 +298,10 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await row.locator('.person').click();
     await gm.getByText('Передать ход', { exact: true }).click();
     const map = page.getByTestId('table-map');
-    await currentTab(page, 'Бой');
+    await page.getByTestId('hud-turn').waitFor();
     await map.getByText('Ваш ход').waitFor();
     assert.equal(await page.getByTestId('sheet-enter').count(), 0);
+    await hud(page, 'sheet');
     await navigate(page, 'Магия');
     await page.getByTestId('sheet-enter').waitFor();
     await currentTab(page, 'Магия');
@@ -313,9 +316,11 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await map.getByText('Переместить · D5').tap();
     await tv.getByTitle('Мира · D5').waitFor();
     await map.getByText('25 / 30 фт').waitFor();
+    await hud(page, 'turn');
     await page.locator('.session-turn').getByText('Бонус', { exact: true }).tap();
     await gm.getByTestId('action-restoreBonus').waitFor();
-    await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+    await hud(page, 'more');
+    await page.getByTestId('hud-dice').tap();
     await page.getByPlaceholder('2к6 + 3').fill('2к6+3');
     await page.getByRole('button', { name: 'Бросить', exact: true }).tap();
     await page.getByTestId('sheet-roll-public').tap();
@@ -329,7 +334,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
 
     // PHB 2014 p. 257. Upcast on a visible target using the sheet's own action panel.
-    await page.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+    await hud(page, 'spells');
     await page.locator('[data-spell=magic-missile]').tap();
     await page.getByRole('dialog').getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
     const aim = page.getByTestId('spell-map');
@@ -345,6 +350,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       return image.naturalWidth > 1;
     }));
     await capture(page, 'spell-360');
+    await page.getByTestId('aim-resolve').uncheck();
     await page.getByTestId('sheet-cast').tap();
     await slots.filter({ hasText: '4/6' }).waitFor();
     await gm.getByTestId('action-restoreAction').waitFor();
@@ -360,7 +366,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       await health.filter({ hasText: expected }).waitFor();
     }
     await damage(5, '14/20');
-    await hp(page, 14);
+    await page.getByTestId('hud-hp').getByText('14', { exact: true }).waitFor();
     await checkSave(page, 14);
 
     // The table stays up, but cannot refresh the local checkpoint at startup.
@@ -375,19 +381,21 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(reopened, 'Магия');
     const reconnect = performance.now();
     control.resume();
-    await currentTab(reopened, 'Бой');
+    await reopened.getByTestId('hud-turn').waitFor();
     await reopened.getByTestId('sheet-connected').waitFor();
     await tile(reopened).waitFor();
     await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
     await reopened.getByTestId('table-map').getByText('25 / 30 фт').waitFor();
-    await hp(reopened, 11);
+    await reopened.getByTestId('hud-hp').getByText('11', { exact: true }).waitFor();
     await checkSave(reopened, 11);
     const restoredIn = Math.ceil(performance.now() - reconnect);
     console.log('HTTPS PWA, после восстановления транспорта до карты и новых хитов, мс', restoredIn);
     assert(restoredIn <= 3_000, 'The reconnect budget was exceeded');
+    await hud(reopened, 'turn');
     for (const label of ['Действие ✓', 'Бонус ✓']) {
       assert(await reopened.locator('.session-turn').getByText(label, { exact: true }).isDisabled());
     }
+    await hud(reopened, 'map');
     await capture(reopened, 'resumed-360');
     // A seat belongs to one local character. The other save must not inherit
     // the invitation, map, online resources or ability to act on this turn.
@@ -397,6 +405,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       await reopened.locator('.topbar').getByText(name, { exact: true }).waitFor();
       await navigate(reopened, 'Бой');
     }
+    await hud(reopened, 'sheet');
     await select(reserve.name);
     await hp(reopened, 9);
     assert.equal(await reopened.getByTestId('sheet-enter').count(), 0);
@@ -410,7 +419,8 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await select(mage.name);
     await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
     await checkSave(reopened, 11);
-    await reopened.getByTestId('sheet-open-session').tap();
+    await hud(reopened, 'more');
+    await reopened.getByTestId('hud-session').tap();
     await restoredSession.getByTestId('sheet-disconnect').tap();
     await reopened.getByRole('button', { name: 'Сохранить и выйти' }).tap();
     await reopened.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
@@ -450,4 +460,4 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await master.close();
     await app.close();
   }
-});
+}, loopback);

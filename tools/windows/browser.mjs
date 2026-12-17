@@ -249,8 +249,9 @@ try {
   await gm.getByTestId('collect-confirm').click();
   await tv.locator('[data-initiative-role=current]').getByText(hero.name).waitFor();
   const map = player.getByTestId('table-map');
-  await player.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await player.getByTestId('hud-sheet').waitFor();
   await map.getByText('Ваш ход').waitFor();
+  await player.getByTestId('hud-sheet').tap();
   await player.locator('.bottomnav').getByText('Магия').tap();
   await player.getByTestId('sheet-enter').tap();
   await map.getByText('Ваш ход').waitFor();
@@ -275,7 +276,7 @@ try {
   assert.deepEqual(move.waypoints.map(coord), ['D4']);
   assert.deepEqual(move.preview.path.map(coord), ['D5', 'D4', 'E5', 'F5']);
   // PHB 2014 p. 257, Magic Missile. Choose the higher-level slot and a public target.
-  await player.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+  await player.getByTestId('hud-spells').tap();
   await player.locator('[data-spell=magic-missile]').tap();
   const spell = player.getByRole('dialog');
   await spell.getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
@@ -283,6 +284,7 @@ try {
   const targets = player.getByTestId('spell-map');
   assert.equal(await targets.getByText(/Вожак/).count(), 0);
   await targets.getByRole('button', { name: /Волк/ }).tap();
+  await player.getByTestId('aim-resolve').uncheck();
   await player.getByTestId('sheet-cast').tap();
   await slots.filter({ hasText: '4/6' }).waitFor();
   await gm.getByTestId('gm-casts').click();

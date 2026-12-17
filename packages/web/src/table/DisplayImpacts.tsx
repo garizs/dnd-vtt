@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Shield } from 'lucide-react';
-import type { Roll } from '@vtt/shared/table/dice.ts';
 import type { DisplayImpact, Token } from '@vtt/shared/table/protocol.ts';
 import { msg } from './i18n.ts';
 import './display-impacts.css';
@@ -62,8 +61,13 @@ function place(layer: HTMLElement, stage: HTMLElement) {
     // Prefer directly above, then adjacent free space. Already placed numbers
     // and the dice result take precedence over nearby portrait edges.
     const dx = (p.width + w) / 2 + gap, dy = (p.height + h) / 2 + gap;
+    // A target with temporary HP has a much wider label. Try the exact
+    // free edge of the previous label before moving it over the next token.
+    const adjacent = occupied.slice(-3).flatMap(other => [
+      other.x - gap - w / 2 - cx(p), other.x + other.width + gap + w / 2 - cx(p),
+    ]);
     const choices = [-dy, 0, dy, -dy - h - gap, dy + h + gap].flatMap(y =>
-      [0, -dx / 4, dx / 4, -dx, dx, -dx - w - gap, dx + w + gap].map(x => {
+      [0, -dx / 4, dx / 4, -dx, dx, -dx - w - gap, dx + w + gap, ...adjacent].map(x => {
         const box = {
           x: Math.max(gap, Math.min(width - w - gap, cx(p) - w / 2 + x)),
           y: Math.max(gap, Math.min(height - h - gap, cy(p) - h / 2 + y)),
@@ -71,7 +75,7 @@ function place(layer: HTMLElement, stage: HTMLElement) {
         };
         // Favour two labels side by side. Stacking can send the upper
         // label's leader line behind the lower label in a tight group.
-        const leader = Math.hypot(x, (y + dy) * 3);
+        const leader = Math.hypot(cx(box) - cx(p), (cy(box) - cy(p) + dy) * 3);
         return { ...box, cost: (covered(box, occupied) + overlap(p, box)) * 1000
           + covered(box, figures) + leader };
       }));
@@ -88,8 +92,15 @@ function place(layer: HTMLElement, stage: HTMLElement) {
   }
 }
 
-type Props = { impacts: DisplayImpact[]; tokens: Token[]; roll?: Roll };
-export function DisplayImpacts({ impacts, tokens, roll }: Props) {
+export type Impact = DisplayImpact | { id: string; token: string; healed: number };
+type Props = {
+  impacts: Impact[];
+  tokens: Token[];
+  actor?: string;
+  targets: string[];
+  afterRoll?: boolean;
+};
+export function DisplayImpacts({ impacts, tokens, actor, targets, afterRoll }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const layer = ref.current!;
@@ -106,21 +117,22 @@ export function DisplayImpacts({ impacts, tokens, roll }: Props) {
       stage.removeEventListener('scroll', position);
       stage.removeEventListener('transitionend', position);
     };
-  }, [tokens, impacts, roll]);
+  }, [tokens, impacts, actor, targets]);
   const byId = new Map(impacts.map(i => [i.token, i]));
   return <div className="tv-impact-layer" ref={ref}>
     {tokens.map(token => {
       const hit = byId.get(token.id);
-      const focus = token.id === roll?.targetId ? 'target' : token.id === roll?.authorId ? 'actor' : undefined;
-      if (!hit && !focus) return null;
-      const corrected = hit && 'corrected' in hit;
+      const focus = targets.includes(token.id) ? 'target' : token.id === actor ? 'actor' : undefined;
+      if (token.hidden || (!hit && !focus)) return null;
       return <div key={token.id} className="tv-pin" data-piece={token.id} data-focus={focus}
-        data-impact={hit ? corrected ? 'correction' : 'damage' : undefined}>
+        data-impact={hit ? 'corrected' in hit ? 'correction' : 'healed' in hit ? 'healing' : 'damage' : undefined}
+        data-after-roll={afterRoll && hit && focus === 'target' || undefined}>
         {hit && <>
           <span className="tv-impact-link" />
           <div className="tv-impact" key={hit.id} data-testid="tv-impact" role="status">
             <span className="sr-only">{token.name} · </span>
-            {'corrected' in hit ? <strong>{msg('Отменено')}</strong> : <>
+            {'corrected' in hit ? <strong>{msg('Отменено')}</strong>
+              : 'healed' in hit ? <strong data-testid="tv-gain">{'+' + hit.healed}</strong> : <>
               <strong data-testid="tv-loss">{hit.lost ? '−' + hit.lost : '0'}</strong>
               {hit.absorbed > 0 && <span data-testid="tv-absorbed"><Shield aria-label={msg('Временные хиты')} />−{hit.absorbed}</span>}
             </>}

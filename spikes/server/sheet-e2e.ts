@@ -8,6 +8,7 @@ import Fastify from 'fastify';
 import { chromium, devices, type Page } from 'playwright';
 import { cols, rows, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
 import { tapCell } from './actions-e2e.ts';
+import { hud } from './hud.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
 import { registerTable } from '@vtt/server/table.ts';
 
@@ -29,9 +30,10 @@ const ally = {
 const reserve = { ...ally, id: 'reserve', name: 'Запасной герой' };
 const backup = { format: 'dnd-sheet-backup', version: 1, characters: [reserve, mage] };
 
-await access(resolve(WEB_DIST, 'sheet/index.html'));
+const root = process.argv[2] ? resolve(process.argv[2]) : WEB_DIST;
+await access(resolve(root, 'sheet/index.html'));
 const app = Fastify();
-await app.register(fastifyStatic, { root: WEB_DIST });
+await app.register(fastifyStatic, { root });
 await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });
 const key = registerTable(app, ':memory:', () => origin);
 const origin = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -296,18 +298,20 @@ try {
   await gm.getByText('Передать ход', { exact: true }).click();
   await tv.locator('[data-initiative-role=current]').getByText(mage.name).waitFor();
   const invitation = wizard.getByTestId('sheet-enter');
-  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await wizard.getByTestId('hud-turn').waitFor();
   await wizard.getByTestId('table-map').getByText('Ваш ход').waitFor();
   assert.equal(await invitation.count(), 0);
+  await hud(wizard, 'sheet');
   await wizard.locator('.bottomnav').getByText('Магия').tap();
   await invitation.waitFor();
   await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
   await capture(wizard, 'invitation-360');
   await invitation.tap();
-  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await wizard.getByTestId('hud-turn').waitFor();
   await invitation.waitFor({ state: 'hidden' });
   // PHB 2014 p. 125. Use the original Combat tile, including the offline checkpoint.
   const inspiration = wizard.locator('.stat').filter({ hasText: 'Вдохновение' });
+  await hud(wizard, 'hp');
   const award = gm.getByTestId('gm-inspiration');
   await inspiration.getByText('☆', { exact: true }).waitFor();
   await inspiration.getByText('☆', { exact: true }).tap();
@@ -323,15 +327,19 @@ try {
   await gm.getByRole('button', { name: 'Дать Вдохновение', exact: true }).click();
   await inspiration.getByText('★', { exact: true }).waitFor();
   for (const client of [observer, display]) assert.doesNotMatch(JSON.stringify(client.received), /"inspiration(Revision)?"/);
+  await hud(wizard, 'turn');
   await wizard.getByTestId('sheet-interact').tap();
   await gm.getByTestId('action-restoreInteract').click();
   const readyCard = wizard.locator('.act-row[data-act="base:ready"]');
+  await hud(wizard, 'abilities');
   await wizard.locator('details').filter({ has: readyCard }).locator('summary').first().tap();
-  await readyCard.getByRole('button').tap();
+  await readyCard.getByRole('button', { name: 'Исп.' }).tap();
+  await hud(wizard, 'turn');
   await wizard.getByTestId('sheet-release').tap();
   await gm.getByTestId('action-restoreReaction').click();
   await gm.getByTestId('action-restoreAction').click();
   await wizard.getByTestId('sheet-release').waitFor({ state: 'hidden' });
+  await hud(wizard, 'map');
   const map = wizard.getByTestId('table-map');
   await map.getByText('Ваш ход').waitFor();
   await map.getByRole('button', { name: 'Вся карта' }).tap();
@@ -348,7 +356,7 @@ try {
 
   // The draft and its targets must stay local until the player confirms.
   const before = owner.sent.length;
-  await wizard.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+  await hud(wizard, 'spells');
   await wizard.locator('[data-spell=burning-hands]').tap();
   const spellMap = wizard.getByTestId('spell-map');
   await spellMap.getByRole('button', { name: /Конус/ }).tap();
@@ -374,6 +382,7 @@ try {
   assert.equal(await spellMap.getByText(/Вожак/).count(), 0);
   assert.equal(owner.sent.length, before);
   await capture(wizard, 'target-360');
+  await wizard.getByTestId('aim-resolve').uncheck();
   await wizard.getByTestId('sheet-cast').tap();
   await spell.waitFor({ state: 'hidden' });
   await slots.filter({ hasText: '4/6' }).click();
@@ -413,13 +422,14 @@ try {
     await health.filter({ hasText: expected }).waitFor();
   }
   const hp = wizard.locator('.card').filter({ has: wizard.getByRole('heading', { name: 'Хиты', exact: true }) });
+  const battleHp = wizard.getByTestId('hud-hp');
   await damage(5, '14/20');
-  await hp.getByText('14', { exact: true }).waitFor();
+  await battleHp.getByText('14', { exact: true }).waitFor();
   await wizard.context().setOffline(true);
   await wizard.getByText('Нет связи. Подтверждённые данные доступны для чтения.').waitFor();
   assert(await map.getByRole('button', { name: 'Завершить ход' }).isDisabled());
   await damage(3, '11/20');
-  await hp.getByText('14', { exact: true }).waitFor();
+  await battleHp.getByText('14', { exact: true }).waitFor();
 
   // Cold start without tapping "Save and leave". Only changes that reached
   // this phone are durable. The owner's credential and the turn stay outside
@@ -458,20 +468,23 @@ try {
   assert.equal((await localState()).chars[profile.characterId].hp.current, 15);
   await conflict.getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
   await conflict.waitFor({ state: 'hidden' });
-  await hp.getByText('11', { exact: true }).waitFor();
+  await battleHp.getByText('11', { exact: true }).waitFor();
   const settled = await localState();
   assert.equal(settled.chars[profile.characterId].hp.current, 11);
   assert.deepEqual(settled.chars[spare], previous.chars[spare]);
   await wizard.reload();
-  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await wizard.getByTestId('hud-turn').waitFor();
   await wizard.getByTestId('sheet-connected').waitFor();
   await map.getByTitle('Мира · D5').waitFor();
   await map.getByText('25 / 30 фт').waitFor();
-  await hp.getByText('11', { exact: true }).waitFor();
+  await battleHp.getByText('11', { exact: true }).waitFor();
+  await hud(wizard, 'turn');
   assert(await wizard.locator('.session-turn').getByRole('button', { name: /Действие/ }).isDisabled());
   assert.equal(owner.sent.filter(f => f.type === 'join').length, 1);
   assert.equal(owner.sent.filter(f => f.type === 'cast').length, 1);
+  await hud(wizard, 'map');
   await capture(wizard, 'reconnected-360');
+  await hud(wizard, 'sheet');
   await checkLocalHistory(wizard, physical.total, initiative.total);
   await wizard.getByRole('button', { name: 'Меню' }).tap();
   const download = wizard.waitForEvent('download');
@@ -488,15 +501,15 @@ try {
 
   // PHB 2014 pp. 190, 275. Spend Shield from the original reaction panel on Ivar's turn.
   await wizard.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
+  await invitation.tap();
   await map.getByRole('button', { name: 'Завершить ход' }).tap();
   await tv.locator('[data-initiative-role=current]').getByText(ally.name).waitFor();
   await other.getByTestId('table-map').getByText('Ваш ход').waitFor();
-  await wizard.locator('.react-head').tap();
+  await hud(wizard, 'reactions');
   await wizard.locator('.react-list [data-spell=shield]').tap();
   await wizard.getByTestId('sheet-cast').tap();
   await slots.filter({ hasText: '3/6' }).waitFor();
-  await wizard.locator('.react-plate.spent').waitFor();
-  await wizard.locator('.react-head').tap();
+  await wizard.locator('[data-testid=hud-reactions][data-spent=true]').waitFor();
   assert.deepEqual(owner.sent.filter(f => f.type === 'cast').map(f => f.request.spellId), ['magic-missile', 'shield']);
   await tv.locator('[data-initiative-role=current]').getByText(ally.name).waitFor();
   await pending.click();
@@ -507,7 +520,7 @@ try {
   await row.locator('.person').click();
   await gm.getByText('Передать ход', { exact: true }).click();
   await map.getByText('Ваш ход').waitFor();
-  await wizard.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+  await hud(wizard, 'spells');
   await wizard.locator('[data-spell=shatter]').tap();
   await spellMap.getByRole('button', { name: /Сфера/ }).tap();
   await spellMap.getByRole('button', { name: 'Вся карта' }).tap();
@@ -516,6 +529,7 @@ try {
   await aim.tap({ position: { x: box.width * 13 / cols, y: box.height * 4 / rows } });
   await spellMap.getByText('В области · Волк', { exact: true }).waitFor();
   await capture(wizard, 'sphere-360');
+  await wizard.getByTestId('aim-resolve').uncheck();
   await wizard.getByTestId('sheet-cast').tap();
   await spell.waitFor({ state: 'hidden' });
   await slots.filter({ hasText: '2/6' }).waitFor();
@@ -538,7 +552,8 @@ try {
   await capture(tv, 'tv-area');
 
   // Explicit exit keeps the same confirmed resources and stops automatic login.
-  await wizard.getByTestId('sheet-open-session').tap();
+  await hud(wizard, 'more');
+  await wizard.getByTestId('hud-session').tap();
   await wizard.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await wizard.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await wizard.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
@@ -588,6 +603,7 @@ try {
   await gm.getByLabel('Код с нового телефона').fill(pin);
   await gm.getByRole('button', { name: 'Передать героя', exact: true }).click();
   await replacement.getByTestId('sheet-connected').waitFor();
+  await hud(replacement, 'turn');
   await replacement.locator('.session-turn').getByText('Действие ✓').waitFor();
   const received = views(transfer.received).at(-1)!;
   assert.equal(received.self, prior.self);
@@ -597,7 +613,7 @@ try {
   checkProjection(transfer.received, hiddenId, imported.characterId);
   await capture(replacement, 'transfer-360');
   await replacement.reload();
-  await replacement.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await replacement.getByTestId('hud-turn').waitFor();
   await replacement.getByTestId('sheet-connected').waitFor();
   assert.equal(transfer.sent.filter(c => c.type === 'join').length, 0);
 

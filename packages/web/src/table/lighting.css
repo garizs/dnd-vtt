@@ -1,0 +1,22 @@
+.lighting-panel {
+  padding: .55rem .65rem;
+  border: 1px solid #384b51;
+  border-radius: .6rem;
+  background: #18272ec7;
+}
+.lighting-panel summary { display: flex; align-items: center; gap: .45rem; cursor: pointer; }
+.lighting-panel summary small { margin-left: auto; color: #dfc78f; }
+.lighting-panel summary::after { content: '▾'; color: #a4b9bb; }
+.lighting-panel[open] summary::after { transform: rotate(180deg); }
+.lighting-panel svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+.lighting-panel p { color: #b5c5cc; font-size: .82rem; line-height: 1.4; margin: .5rem 0; }
+.lighting-panel h4 { margin: .8rem 0 .25rem; }
+.light-mode, .lamp-item, .vision-range, .light-range { display: flex; align-items: end; gap: .35rem; }
+.lamp-item { justify-content: space-between; align-items: center; }
+.light-mode button { flex: 1; gap: .25rem; padding: .4rem .15rem; font-size: .81rem; flex-direction: column; }
+.light-mode button[aria-pressed="true"] { color: #ffe7ac; border-color: #bb9755; background: #443822; }
+.vision-range, .lamp-item { margin-block: .4rem; }
+.light-range label, .vision-range label { min-width: 0; flex: 1; font-size: .8rem; overflow-wrap: anywhere; }
+.lighting-panel input, .lighting-panel .light-place { width: 100%; min-width: 0; margin-top: .25rem; }
+.vision-range button, .lamp-item button { padding: .4rem .55rem; font-size: .85rem; }
+.lighting-panel p[role=alert] { color: #ffc8a5; }

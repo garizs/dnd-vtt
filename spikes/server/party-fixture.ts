@@ -35,10 +35,10 @@ function observe(page: Page, errors: Error[]) {
   return { sent, received, views, latest: () => views.at(-1)! };
 }
 
-type Options = { burningHands?: boolean };
+type Options = { burningHands?: boolean; secondSheet?: boolean };
 
-async function joinSheet(sheet: Page, origin: string, code: string, options: Options) {
-  const hero = options.burningHands
+async function joinSheet(sheet: Page, origin: string, code: string, options: Options, guest = false) {
+  const hero = guest ? { ...mage, name: 'Ивар', id: 'ivar' } : options.burningHands
     ? { ...mage, spells: [{ id: 'burning-hands', classId: 'wizard', prepared: true }] } : mage;
   await sheet.goto(origin + '/sheet/?code=' + code);
   const picker = sheet.waitForEvent('filechooser');
@@ -49,6 +49,7 @@ async function joinSheet(sheet: Page, origin: string, code: string, options: Opt
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
   const session = sheet.getByTestId('sheet-session');
   await session.locator('.session-profile').getByText('Инициатива +2', { exact: true }).waitFor();
+  if (guest) await session.getByTitle('Сиреневый').tap();
   await session.getByTestId('sheet-join').tap();
   await sheet.getByTestId('sheet-connected').waitFor();
   await session.waitFor({ state: 'hidden' });
@@ -78,13 +79,16 @@ async function connect(browser: Browser, origin: string, key: string, errors: Er
   await joinSheet(sheet, origin, code, options);
   const profile = owner.sent.find(c => c.type === 'join')?.profile;
   assert(profile && profile.initiative === 2);
-  await phone.goto(origin + '/play');
-  await phone.getByLabel('Код комнаты').fill(code);
-  await phone.getByLabel('Имя').fill('Ивар');
-  await phone.getByLabel('Скорость').fill('30');
-  await phone.getByTitle('Сиреневый').tap();
-  await phone.getByText('Войти в игру').tap();
-  await phone.locator('.phone').waitFor();
+  if (options.secondSheet) await joinSheet(phone, origin, code, options, true);
+  else {
+    await phone.goto(origin + '/play');
+    await phone.getByLabel('Код комнаты').fill(code);
+    await phone.getByLabel('Имя').fill('Ивар');
+    await phone.getByLabel('Скорость').fill('30');
+    await phone.getByTitle('Сиреневый').tap();
+    await phone.getByText('Войти в игру').tap();
+    await phone.locator('.phone').waitFor();
+  }
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.locator('.invitation').waitFor({ state: 'detached' });
   const mira = owner.latest().self;

@@ -1,4 +1,5 @@
 /** Run after building the table and /sheet/. No saved party or device data. */
+import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -95,7 +96,9 @@ try {
   }
   // The sheet must wait for the same operation to be committed before offering the roll.
   async function strike(attacks: number, left?: number) {
+    await hud(phone, 'attacks');
     await phone.locator('#combat-attacks .li.tap').filter({ hasText: 'Безоружный удар' }).tap();
+    await phone.getByTestId('attack-manual').tap();
     await phone.getByTestId('sheet-roll').getByText('1к20+6').waitFor();
     const cmd = owner.sent.at(-1);
     assert(cmd?.type === 'act');
@@ -107,7 +110,6 @@ try {
     assert.equal(acts?.pool?.left ?? 0, left ?? 0);
     assert.equal(actions.bonus, left !== undefined);
     assert.equal(ki, left === undefined ? 1 : 2);
-    assert((await counters.innerText()).includes('Атаки ' + attacks + ' из 2'));
     const targeting = attacks === 1 && left === undefined;
     if (targeting) {
       await phone.getByTestId('roll-target').tap();
@@ -127,20 +129,27 @@ try {
     assert.equal(Number(await result.innerText()), roll.total);
     await toast.getByRole('button', { name: 'Закрыть' }).tap();
     await toast.waitFor({ state: 'hidden' });
+    await hud(phone, 'turn');
+    assert((await counters.innerText()).includes('Атаки ' + attacks + ' из 2'));
   }
 
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.locator('.invitation').waitFor({ state: 'detached' });
   await giveTurn();
+  await hud(phone, 'abilities');
   await card.getByText(/4\/5/).waitFor();
   assert(await use.isDisabled());
   await strike(1);
+  await hud(phone, 'abilities');
   assert(await use.isDisabled());
   await strike(2);
+  await hud(phone, 'abilities');
   await use.tap();
+  await hud(phone, 'abilities');
   await card.getByText(/3\/5/).waitFor();
-  await counters.filter({ hasText: 'осталось 2' }).waitFor();
   assert(await use.isDisabled());
+  await hud(phone, 'turn');
+  await counters.filter({ hasText: 'осталось 2' }).waitFor();
   const spent = confirmed();
   assert.equal(spent.actions.bonus, true);
   assert.equal(spent.ki, 2);
@@ -149,19 +158,23 @@ try {
 
   // Reconnect in the middle of the bonus strikes. The first strike stays spent.
   await phone.reload();
-  await phone.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await phone.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor({ state: 'attached' });
   await map.getByText('Ваш ход').waitFor();
+  await hud(phone, 'turn');
   await counters.filter({ hasText: 'осталось 1' }).waitFor();
   assert.equal(confirmed().acts?.pool?.left, 1);
   await strike(2, 0);
   assert.equal(confirmed().acts?.pool, undefined);
   assert.equal(await counters.innerText(), 'Атаки 2 из 2');
+  await hud(phone, 'map');
   await map.getByRole('button', { name: 'Завершить ход' }).tap();
   await map.locator('[data-initiative-role=current]').waitFor();
   assert.equal(confirmed().actions.bonus, true);
+  await hud(phone, 'turn');
   await turn.getByRole('button', { name: /Реакция/ }).tap();
   await turn.getByText(/Реакция ✓/).waitFor();
   assert.equal(confirmed().actions.reaction, true);
+  await hud(phone, 'map');
   await giveTurn();
   const fresh = confirmed();
   assert.equal(fresh.actions.action, null);
@@ -169,7 +182,9 @@ try {
   assert.equal(fresh.actions.reaction, false);
   assert.equal(fresh.acts, undefined);
   assert.equal(fresh.ki, 2);
+  await hud(phone, 'abilities');
   assert(await use.isDisabled());
+  await hud(phone, 'turn');
   for (const name of ['Действие', 'Бонус', 'Реакция']) {
     assert(await turn.getByRole('button', { name, exact: true }).isEnabled());
   }
@@ -180,7 +195,8 @@ try {
   assert.deepEqual(acts[2]?.request, { kind: 'abilities', cards: [{ id: flurry.id }] });
 
   // Save to this device, then export from the disconnected sheet after a reload.
-  await phone.getByTestId('sheet-open-session').tap();
+  await hud(phone, 'more');
+  await phone.getByTestId('hud-session').tap();
   await phone.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await phone.getByRole('button', { name: 'Сохранить и выйти' }).tap();
   await phone.getByTestId('sheet-connected').waitFor({ state: 'hidden' });

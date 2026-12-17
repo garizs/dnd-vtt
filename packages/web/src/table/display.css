@@ -9,7 +9,8 @@
 }
 .display > .stage { grid-area: 3 / 1; }
 .display .tag {
-  display: block; top: auto; bottom: 0; padding: 0 .2em; max-width: 192cqw;
+  display: block; top: auto; bottom: 0; padding: 0 .16em; max-width: 192cqw;
+  margin-inline: .1em; box-shadow: 0 .05em .1em #0007;
   font-size: var(--tv-text); text-align: center; line-height: 1.08;
 }
 .display .piece .avatar { align-self: start; width: 76%; }
@@ -209,6 +210,36 @@
   border: .06em solid currentColor; border-radius: .25em;
 }
 .natural-high .dice-natural { color: #9fefcc; }
+.display .piece.active .avatar {
+  outline: max(.075em, 3.7cqw) solid #ffd675; outline-offset: 3.2cqw;
+  box-shadow: 0 0 0 5.7cqw #372310, 0 0 22cqw 8cqw #fca73db0;
+}
+.tv-combat {
+  --accent: #ffdb8b;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: min(14.6em, 90%); max-width: min(24em, calc(100% - 1em));
+  border-color: var(--accent); border-left-width: .15em; color: var(--accent);
+  background: linear-gradient(105deg, #1a2c30fa, #0d171afc); gap: .34em;
+  line-height: 1.14; padding: .55em .66em;
+}
+.tv-combat[data-verdict=miss] { --accent: #d2dad9; }
+.tv-combat[data-verdict=critical] { --accent: #ffbf58; }
+.tv-combat:is([data-stage=healing], [data-verdict=saved]) { --accent: #87efc0; }
+.tv-combat:is([data-stage=damage], [data-verdict=failed]) { --accent: #ffad97; }
+.tv-combat[data-stage=undone] { --accent: #acdffe; }
+.tv-combat-heading > *, .tv-throw small {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tv-combat-heading strong { color: #fff9ea; font-size: 1.12em; }
+.tv-combat-heading small { margin-top: .12em; }
+.tv-verdict { display: flex; align-items: center; gap: .34em; font-size: 1.24em; line-height: 1.1; }
+.tv-verdict svg { width: 1.06em; height: 1.06em; flex-shrink: 0; }
+.tv-combat-roll {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .6em;
+  border-top: .06em solid #d3e5e337; padding-top: .32em;
+}
+.tv-throw .tv-faces { margin-top: .16em; flex-wrap: wrap; row-gap: .08em; }
+.tv-combat .tv-sum .dice-value { line-height: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .dice-display { animation: dice-show .18s ease-out; }
   .tv-face { animation: dice-land .49s cubic-bezier(.18,.65,.3,1) calc(var(--order) * 42ms) backwards; }

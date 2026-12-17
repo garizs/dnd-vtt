@@ -1,0 +1,26 @@
+body:has(.overlay, .roll, dialog[open], .combat-battle[data-panel]) .table-outcome { display: none; }
+.table-outcome {
+  position: fixed;
+  z-index: 800;
+  top: calc(env(safe-area-inset-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  max-width: min(450px, calc(100vw - 20px));
+  width: max-content;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  color: var(--text);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 2px 18px #0004;
+  font-size: 14px;
+}
+@media (max-width: 567px) {
+  .table-outcome { top: calc(env(safe-area-inset-top) + 116px); }
+}
+.table-outcome [role=status] { overflow: auto; max-height: min(22dvh, 146px); padding: 6px 12px; overflow-wrap: anywhere; }
+.table-outcome strong { color: var(--accent-text); }
+.table-outcome p { margin: 2px 0; }
+.table-outcome button { flex: none; min-width: 44px; min-height: 44px; border: 0; font-size: 20px; background: transparent; }

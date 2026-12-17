@@ -1,4 +1,5 @@
 /** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] · §13 */
+import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import { on } from 'node:events';
 import { resolve } from 'node:path';
@@ -73,6 +74,7 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     const id = views.at(-1)?.self;
     assert(id);
     send({ type: 'turn', id });
+    await hud(page, 'turn');
     const turn = page.locator('.session-turn');
     const bonus = turn.getByText('Бонус', { exact: true });
     const ready = turn.locator('button:enabled').filter({ hasText: /^Действие$/ });
@@ -107,7 +109,7 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
       change: { kind: 'damage', amount: 1 } });
     const resume = performance.now();
     await page.evaluate("window.dispatchEvent(new Event('online'))");
-    await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) })
+    await page.getByTestId('hud-hp')
       .getByText(String(hp.current - 1), { exact: true }).waitFor({ timeout: 3000 });
     await ready.waitFor({ timeout: 3000 });
     const elapsed = performance.now() - resume;

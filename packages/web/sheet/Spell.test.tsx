@@ -7,7 +7,8 @@ import { Spell } from './Spell.tsx';
 const session = vi.hoisted(() => vi.fn());
 vi.mock('./Session.tsx', () => ({ useSession: session }));
 vi.mock('./TableMap.tsx', () => ({ SpellMap: () => null }));
-vi.mock('@sheet/data/catalog', () => ({ catalog: { spells: {} } }));
+vi.mock('@sheet/data/personal', () => ({ catalogFor: () => ({ spells: {} }) }));
+vi.mock('@sheet/rules/dice', () => ({ formatDice: () => '' }));
 vi.mock('@sheet/rules/acts', () => ({ spellEconomy: () => ({ economy: 'action' }), ECONOMY_RU: { action: 'Действие' } }));
 vi.mock('@sheet/rules/listedSpells', () => ({ spellListKey: () => 'wizard:detect-magic:' }));
 

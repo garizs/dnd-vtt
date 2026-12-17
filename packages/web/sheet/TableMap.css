@@ -12,6 +12,8 @@
 @import '../src/table/terrain.css';
 @import '../src/table/relief-ink.css';
 @import '../src/table/waypoints.css';
+@import './BattleMap.css';
+@import './AimMap.css';
 
 /* Keep the existing board palette and inherit the sheet's light/dark controls. */
 :host {

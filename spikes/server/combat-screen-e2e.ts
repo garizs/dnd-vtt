@@ -2,16 +2,17 @@
 import { strict as assert } from 'node:assert';
 import type { Locator } from 'playwright';
 import { cols, rows } from '@vtt/shared/table/protocol.ts';
+import { hud } from './hud.ts';
 import { rehearseTable } from './party-fixture.ts';
 
 await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) => {
   const nav = sheet.locator('.bottomnav');
   const tab = (text: string) => nav.getByRole('button', { name: text, exact: true });
-  const current = (text: string) => nav.locator('[aria-current=page]').filter({ hasText: text }).waitFor();
+  const current = (text: string) => nav.locator('[aria-current=page]').filter({ hasText: text }).waitFor({ state: 'attached' });
   const control = sheet.getByTestId('sheet-open-session');
   const map = sheet.getByTestId('table-map');
   const full = sheet.getByTestId('combat-fullscreen');
-  const reactions = sheet.locator('.combat-battle .react-head');
+  const dock = sheet.locator('.hud-dock');
   const painted = () => full.evaluate(async el => {
     const win = el.ownerDocument.defaultView!;
     await new Promise<void>(done => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done())));
@@ -52,23 +53,47 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   await map.getByText('Ваш ход', { exact: true }).waitFor();
   assert.equal(await sheet.getByTestId('sheet-code').count(), 0);
   assert.equal(await sheet.getByTestId('sheet-disconnect').count(), 0);
-  await sheet.locator('.combat-balances').getByText('Ячейки').waitFor();
+  await sheet.getByTestId('hud-resources').locator('.hud-magic').waitFor();
   const actions = owner.sent.length;
-  for (const [width, height] of [[320, 568], [360, 800], [844, 390], [640, 360], [800, 360]] as const) {
+  for (const [width, height] of [[320, 568], [360, 800], [844, 390], [568, 320], [640, 360], [800, 360]] as const) {
     await sheet.setViewportSize({ width, height });
     await painted();
     await unobstructed(full);
-    await unobstructed(reactions);
-    await unobstructed(sheet.locator('.session-turn button').first());
-    assert(await sheet.locator('.combat-balances').evaluate(el =>
-      el.scrollWidth <= el.clientWidth && el.querySelector('strong')!.getBoundingClientRect().height < 30));
+    for (const id of ['hp', 'sheet', 'resources', 'turn', 'attacks', 'abilities', 'spells', 'items', 'reactions', 'more']) {
+      await unobstructed(sheet.getByTestId('hud-' + id));
+    }
+    await unobstructed(map.getByRole('button', { name: 'Завершить ход' }));
+    await unobstructed(map.getByTestId('hud-focus'));
     const board = await sheet.locator('.combat-board').boundingBox();
-    const panel = await sheet.locator('.combat-panel').boundingBox();
-    assert(board && panel);
-    if (width > height) assert(board.x + board.width <= panel.x + 1 && Math.abs(board.y - panel.y) < 2);
-    else assert(board.y + board.height <= panel.y + 1);
-    assert(panel.height >= 150 && board.height >= 135);
+    const surface = await map.locator('.scroller').boundingBox();
+    assert(board && surface);
+    assert.equal(board.width, width);
+    assert.equal(board.height, height);
+    assert.deepEqual(board, surface);
+    assert(!await nav.isVisible());
+    const crowded = await dock.locator('button').evaluateAll(buttons => buttons.filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.height < 44 || r.width < 44 || b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1;
+    }).map(b => b.dataset.testid));
+    assert.deepEqual(crowded, [], 'Small or overflowing dock buttons at ' + width);
     await capture(sheet, 'combat-' + width);
+    for (const section of ['attacks', 'abilities', 'items', 'spells', 'hp', 'turn', 'reactions', 'more'] as const) {
+      await hud(sheet, section);
+      await unobstructed(sheet.getByTestId('hud-close'));
+      assert.equal(await sheet.locator('.combat-battle').getAttribute('data-panel'), section);
+      const panel = sheet.locator('.combat-panel');
+      assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1));
+      const panelBox = await panel.boundingBox();
+      assert(panelBox && (width > height ? panelBox.x >= width * .35 : panelBox.y >= height * .20));
+      if (section === 'turn') await unobstructed(sheet.locator('.session-turn button').first());
+      if (section === 'items') await unobstructed(sheet.getByTestId('sheet-interact'));
+      if (section === 'spells') await unobstructed(sheet.locator('[data-spell=burning-hands]'));
+      if (width === 844 || width === 320) await capture(sheet, section + '-' + width);
+    }
+    await hud(sheet, 'map');
+    await sheet.getByTestId('hud-resources').tap();
+    await sheet.locator('.combat-slots').getByText('Ячейки').waitFor();
+    await sheet.locator('.overlay').getByRole('button', { name: 'Закрыть' }).tap();
     const rect = await map.locator('.board').boundingBox();
     assert(rect);
     await sheet.touchscreen.tap(rect.x + 3.5 * rect.width / cols, rect.y + 4.5 * rect.height / rows);
@@ -81,7 +106,7 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
     assert(path && Math.min(board.y + board.height, path.y + path.height) - Math.max(board.y, path.y) >= 75,
       'The confirmation obscured the route');
     await map.getByRole('button', { name: 'Отмена', exact: true }).tap();
-    await sheet.locator('.combat-board').evaluate(el => el.scrollTo(0, 0));
+    await dock.waitFor();
   }
 
   await full.tap();
@@ -89,7 +114,7 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   await unobstructed(full);
   await full.tap();
   await sheet.waitForFunction('!document.fullscreenElement');
-  await nav.waitFor();
+  await dock.waitFor();
 
   // A user gesture must enable distraction-free play even on browsers with
   // no system Fullscreen API. Changing orientation keeps the same controls.
@@ -101,8 +126,15 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   await sheet.setViewportSize({ width: 390, height: 844 });
   await unobstructed(full);
   await full.tap();
-  await nav.waitFor();
-  assert.equal(owner.sent.length, actions, 'Rotation or fullscreen sent a game action');
+  await dock.waitFor();
+  await hud(sheet, 'spells');
+  await sheet.setViewportSize({ width: 844, height: 390 });
+  await sheet.locator('.combat-battle[data-panel=spells]').waitFor();
+  await hud(sheet, 'sheet');
+  await current('Магия');
+  await sheet.getByTestId('sheet-enter').tap();
+  await dock.waitFor();
+  assert.equal(owner.sent.length, actions, 'Rotation, panel browsing or fullscreen sent a game action');
   await end();
   await current('Магия');
   await sheet.locator('[data-testid=sheet-open-session][data-status=connected]').waitFor();
@@ -111,5 +143,5 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   await current('Бой');
   await map.waitFor();
   assert.equal(owner.sent.filter(c => c.type === 'join').length, 1);
-});
-console.log('OK · session outside actions, automatic combat and return, portrait, landscape and CSS fullscreen');
+}, { burningHands: true });
+console.log('OK · session outside actions, automatic HUD, touch targets, sheets, rotation, portrait, landscape and CSS fullscreen');

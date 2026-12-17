@@ -282,6 +282,7 @@ function Combat(props: TableCombatProps) {
   const me = view.tokens.find(t => t.id === view.self);
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b></div>
+    <div className="map-alerts">
     {error && <p role="alert">{error}</p>}
     {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
     {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
@@ -306,12 +307,13 @@ function Combat(props: TableCombatProps) {
       sheetMode={{ selected, set, ...contextualRollMode(selected, {
         character: props.c, sheet: props.sheet, kind: 'check', ability: 'dex',
       }) }} />}
+    </div>
     {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
-    <SignalSettings />
+    {!view.initiative && <SignalSettings />}
   </section>;
 }
 
-function Turn({ sheet, c }: TableCombatProps) {
+function Turn({ sheet, c, interactionOnly }: TableCombatProps & { interactionOnly?: boolean }) {
   const { view, disabled: busy, send } = useSession();
   const token = view?.tokens.find(t => t.id === view.self);
   if (!view?.initiative || !token) return null;
@@ -320,6 +322,13 @@ function Turn({ sheet, c }: TableCombatProps) {
   const mine = view.turn === token.id;
   const extra = c.turn?.extraActions ?? 0;
   const action = extra > 0 ? null : actions.action;
+  const interaction = mine && <button data-testid="sheet-interact" title={ru.interact} aria-pressed={!!actions.interaction}
+      disabled={disabled || token.defeated || !!actions.interaction || view.pendingMove?.id === token.id}
+      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
+        initiativeRevision: view.initiative!.revision, change: { kind: 'interact' } })}>
+      {interactionOnly ? msg('Взаимодействие с предметом') : ru.object}{actions.interaction ? ' ✓' : ''}
+    </button>;
+  if (interactionOnly) return interaction || null;
   const buttons = [
     ['action', msg('Действие'), action], ['bonus', msg('Бонус'), actions.bonus],
     ['reaction', msg('Реакция'), actions.reaction], ['dash', msg('Рывок'), action],
@@ -332,12 +341,7 @@ function Turn({ sheet, c }: TableCombatProps) {
       initiativeRevision: view.initiative!.revision, change: { kind } })}>
     {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + msg(' фт') : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
   </button>)}
-    {mine && <button data-testid="sheet-interact" title={ru.interact} aria-pressed={!!actions.interaction}
-      disabled={disabled || token.defeated || !!actions.interaction || view.pendingMove?.id === token.id}
-      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
-        initiativeRevision: view.initiative!.revision, change: { kind: 'interact' } })}>
-      {ru.object}{actions.interaction ? ' ✓' : ''}
-    </button>}
+    {interaction}
     {actions.ready && <button className="session-release" title={ru.releaseHint} data-testid="sheet-release"
       disabled={disabled || token.defeated || actions.reaction || actions.ready === 'released' || view.pendingMove?.id === token.id}
       onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
@@ -352,6 +356,7 @@ function Turn({ sheet, c }: TableCombatProps) {
         extra ? msg('Доп. действий ') + extra : '',
       ].filter(Boolean).join(' · ')}
     </div>}
+    <SignalSettings />
   </>;
 }
 

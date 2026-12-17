@@ -1,3 +1,4 @@
+import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import type { MovementMode } from '@vtt/shared/table/movement-speed.ts';
@@ -176,7 +177,9 @@ await rehearseTable('speed-e2e', async ({
   await save();
   await block.waitFor();
   assert((await current()).conditions.includes('paralyzed'));
+  await hud(sheet, 'turn');
   assert(await sheet.getByTestId('sheet-interact').isDisabled());
+  await hud(sheet, 'map');
   assert.equal(await sheet.getByTestId('sheet-conflict').count(), 0);
   assert.equal(owner.latest().sheet!.build, build);
   await open();

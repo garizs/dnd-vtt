@@ -1,4 +1,5 @@
 /** Native Chromium input in the sheet's shadow roots, including the targeting dialog. */
+import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import type { Locator } from 'playwright';
 import { cols, rows } from '@vtt/shared/table/protocol.ts';
@@ -15,6 +16,8 @@ async function frame(map: Locator) {
     return {
       cx, cy, width: board.width, height: board.height, viewport: box.width, limit: box.height,
       x: (cx - board.left) / board.width, y: (cy - board.top) / board.height,
+      clearTop: parseFloat(win.getComputedStyle(el).scrollPaddingTop), clearBottom: parseFloat(win.getComputedStyle(el).scrollPaddingBottom),
+      insetX: parseFloat(win.getComputedStyle(el).paddingLeft), insetY: parseFloat(win.getComputedStyle(el).paddingTop),
       left: el.scrollLeft, top: el.scrollTop, scale: win.visualViewport!.scale,
     };
   });
@@ -23,9 +26,9 @@ async function frame(map: Locator) {
 type Frame = Awaited<ReturnType<typeof frame>>;
 function focused(f: Frame) {
   // C5 lies near the left edge. Centre the hero on each axis up to the scroll limit.
-  assert(Math.abs(f.width / cols - 48) < 1);
-  assert(Math.abs(f.left - Math.max(0, 2.5 * f.width / cols - f.viewport / 2)) < 2);
-  assert(Math.abs(f.top - Math.max(0, 4.5 * f.height / rows - f.limit / 2)) < 2);
+  assert(f.width / cols >= 48 - .1);
+  assert(Math.abs(f.left - (f.insetX + Math.max(0, 2.5 * f.width / cols - f.viewport / 2))) < 2);
+  assert(Math.abs(f.top - (f.insetY + 4.5 * f.height / rows - (f.limit + f.clearTop - f.clearBottom) / 2)) < 2);
 }
 
 await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display, guest, owner,
@@ -138,9 +141,9 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await quiet();
 
     // The spell draft has its own scroller inside a second shadow root.
-    await sheet.locator('[data-eco=action] summary').filter({ hasText: 'Заклинания действием' }).tap();
+    await hud(sheet, 'spells');
     await sheet.locator('[data-spell=burning-hands]').tap();
-    const dialog = sheet.getByRole('dialog');
+    const dialog = sheet.locator('.sheet[role=dialog]');
     const targets = dialog.getByTestId('spell-map');
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const selected = targets.locator('.targets [aria-pressed=true]');
@@ -212,19 +215,19 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     const info = targets.locator('.aim-controls');
     await info.getByRole('slider').fill('35');
     await info.getByText('Угол 35°').waitFor();
-    await checkHits([mira, ivar, guard]);
+    await checkHits([ivar, guard]);
     await info.getByRole('button', { name: /Увеличить угол/ }).tap();
     await info.getByText('Угол 36°').waitFor();
     await info.getByRole('button', { name: /Уменьшить угол/ }).tap();
     await info.getByText('Угол 35°').waitFor();
     await rotate(800, 360);
     await info.getByText('Угол 35°').waitFor();
-    await checkHits([mira, ivar, guard]);
+    await checkHits([ivar, guard]);
     await capture(sheet, 'cone-landscape');
     await rotate(360, 800);
-    await checkHits([mira, ivar, guard]);
+    await checkHits([ivar, guard]);
     await info.getByRole('slider').fill('15');
-    await checkHits([mira, guard]);
+    await checkHits([guard]);
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const start = (await aim.boundingBox())!;
     const finger = (y: number) => [{ x: start.x + 2 * start.width / cols, y: start.y + y * start.height / rows, id: 1 }];
@@ -233,15 +236,15 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await touch('touchMove', finger(6));
     // The preview and the accessible summary must both change before lifting.
     await targets.getByTestId('spell-hits').filter({ hasText: 'Ивар' }).waitFor();
-    await checkHits([mira, ivar]);
+    await checkHits([ivar]);
     await touch('touchEnd', []);
-    await checkHits([mira, ivar]);
+    await checkHits([ivar]);
     await info.getByRole('slider').fill('35');
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const initial = await info.innerText();
     await pinch(targets, 40, 64);
     assert.equal(await info.innerText(), initial);
-    await checkHits([mira, ivar, guard]);
+    await checkHits([ivar, guard]);
     await capture(sheet, 'cone-pinch-360');
     const box = await aim.boundingBox();
     assert(box);

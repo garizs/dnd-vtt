@@ -1,5 +1,6 @@
 import { msg } from './i18n.ts';
 import { modeFromPath } from '../mode.ts';
+import { createCombatFeeds } from './DisplayFeed.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
 import type { CalibrationSource } from './Calibration.tsx';
@@ -224,6 +225,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
       }
       socket.current = ws;
       const tileId = {};
+      const receiveCombat = createCombatFeeds(mode);
       let awaitingApproval = false;
       const player = mode === 'play';
       // A silent network can leave either the handshake or an OPEN socket
@@ -288,6 +290,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
             if (mode === 'gm' && message.view.live && message.view.displayKey) {
               remoteTiles.set(message.view.live, { origin: '', key: message.view.displayKey });
             }
+            receiveCombat(message.view);
             setView(message.view);
             setPin(undefined);
             setWaiting(undefined);

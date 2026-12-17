@@ -155,7 +155,10 @@ export function useReliefTool(view: View, send: Send, disabled: boolean) {
   const checking = tool === 'check';
   const roster = view.preview?.tokens.filter(t => t.kind === 'hero') ?? [];
   const actor = checking && hero && roster.some(t => t.id === hero) ? view.tokens.find(t => t.id === hero) : undefined;
-  const preview = actor ? view.preview : undefined;
+  const seen = actor && view.heroSight?.[actor.id];
+  const preview = actor && view.preview && seen
+    ? { ...view.preview, tokens: view.preview.tokens.filter(t => seen.includes(t.id)) }
+    : actor ? view.preview : undefined;
   const source = preview ?? view;
   const relief = preview ? visibleRelief(current, grid, preview.fog) ?? empty : current;
   const { trial, path, plan, note } = checking ? probe(source, draft, actor, relief) : {};

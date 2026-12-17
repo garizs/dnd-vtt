@@ -259,7 +259,8 @@ async function roll(who, secret) {
   const sheet = values.pwa && !secret;
   if (sheet) {
     const page = who.page;
-    await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+    await page.getByTestId('hud-more').tap();
+    await page.getByTestId('hud-dice').tap();
     await page.getByPlaceholder('2к6 + 3').fill('1к20+4');
     await page.getByRole('button', { name: 'Бросить', exact: true }).tap();
     await page.getByTestId('sheet-roll-public').tap();
@@ -283,6 +284,7 @@ async function roll(who, secret) {
     check(Number(await who.page.locator('.roll .total:not(.counting)').innerText()) === result.total, 'roll');
     await who.page.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
     await who.page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
+    if (await who.page.getByTestId('hud-close').isVisible()) await who.page.getByTestId('hud-close').tap();
     return;
   }
   await who.page.keyboard.press('Escape');
@@ -323,6 +325,7 @@ async function offlineParty(players = []) {
       // Post-run only. Start a new browser over the same offline profile and
       // verify the exact hero that was edited on the GM's PC before combat.
       report.phase = 'saved-hero-' + players.length;
+      await page.getByTestId('hud-sheet').tap();
       await page.getByTestId('sheet-open-session').tap();
       await page.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
       await page.getByRole('button', { name: 'Сохранить и выйти' }).tap();
@@ -459,6 +462,7 @@ try {
   report.status = stopping() ? 'stopped' : 'passed';
   report.phase = 'shutdown';
 } catch (error) {
+  if (values.quick) console.error(report.phase, error.stack?.split('    at ')[0]?.slice(0, 850));
   if (!Object.keys(report.errors).length) problem(error.name === 'TimeoutError' ? 'timeout' : 'driver');
 } finally {
   clearInterval(heartbeat);

@@ -1,3 +1,4 @@
+import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import { checkSpent } from './actions-e2e.ts';
@@ -16,7 +17,7 @@ await rehearseTable('initiative-call-e2e', async ({
   await invitation.waitFor();
   await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Лист' }).waitFor();
   await invitation.tap();
-  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor({ state: 'attached' });
   await sheet.getByTestId('player-score-fixed').filter({ hasText: '+2' }).waitFor();
   assert.equal(await sheet.getByTestId('player-score-bonus').count(), 0);
   // The existing initiative tiles must route to this card, including after submission.
@@ -82,7 +83,7 @@ await rehearseTable('initiative-call-e2e', async ({
     assert(client.views.length > 0 && client.views.every(v => !v.initiative && !v.turn));
   }
   await gm.getByTestId('collect-confirm').click();
-  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor({ state: 'attached' });
 
   const map = sheet.getByTestId('table-map');
   const expectedScores = { [ivar]: 24, [mira]: result.total, [guard]: 1 };
@@ -102,6 +103,10 @@ await rehearseTable('initiative-call-e2e', async ({
     assert.deepEqual(master.latest().initiative?.scores, expectedScores);
   }
   await checkTurn(ivar, [ivar, mira, guard, wolf], 1);
+  await sheet.getByTestId('hud-turn').filter({ hasText: 'Действия' }).waitFor();
+  await sheet.locator('.hud-gems [data-kind=reaction][data-spent=false]').filter({ hasText: /^Р$/ }).waitFor();
+  assert.equal(await sheet.getByText('Мой ход', { exact: true }).count(), 0);
+  await capture(sheet, 'waiting-360');
   for (const player of [sheet, phone]) assert.equal(await player.getByTestId('player-score').count(), 0);
   await gm.getByTestId('delay-open').click();
   const after = gm.locator(`[data-testid=delay-after][data-token-id="${mira}"]`);
@@ -127,7 +132,7 @@ await rehearseTable('initiative-call-e2e', async ({
   await next.click();
   await checkTurn(wolf, delayed, 1);
   // A turn (even our own in the next round) must not interrupt an explicit tab choice.
-  await sheet.locator('.bottomnav').getByText('Магия').tap();
+  await hud(sheet, 'sheet');
   await sheet.getByTestId('sheet-enter').waitFor();
   await next.click();
   await sheet.locator('.session-banner').getByText(/раунд 2/).waitFor();

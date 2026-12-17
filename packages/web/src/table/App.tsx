@@ -20,6 +20,7 @@ import { EnemyList } from './EnemyList.tsx';
 import { CameraStage } from './Camera.tsx';
 import { useSignals } from './Signals.tsx';
 import { useTerrainTool } from './Terrain.tsx';
+import { LightingPanel } from './Lighting.tsx';
 import { Editor, loadImage, Modal } from './Editor.tsx';
 import { MapTools } from './MapTools.tsx';
 import { confirmDesktop, mode, room, useTable, type Send } from './connection.ts';
@@ -43,7 +44,9 @@ import { useHealthPanel } from './HealthPanel.tsx';
 import { useSessionFeed } from './SessionFeed.tsx';
 import { TokenMenu, type TokenMenuAction } from './TokenMenu.tsx';
 import { Casts } from './Casts.tsx';
-import { Dice, DisplayRoll } from './Dice.tsx';
+import { CombatLog } from './CombatLog.tsx';
+import { Dice } from './Dice.tsx';
+import { DisplayRoll } from './DisplayRoll.tsx';
 import { Slots } from './Slots.tsx';
 import { useAreaTool } from './Areas.tsx';
 import { useFogTool } from './Fog.tsx';
@@ -108,7 +111,7 @@ function SheetLink() {
 type TableProps = { view: View; images: Map<string, string>; send: Send; disabled: boolean; error: string };
 const title = (view: View) => view.locationName ?? (view.map ? ru.custom : ru.scene);
 
-function Display({ view, images, hideInvite }: Pick<TableProps, 'view' | 'images'> & { hideInvite?: boolean }) {
+function Display({ view, images, hideInvite, offline }: Pick<TableProps, 'view' | 'images'> & { hideInvite?: boolean; offline?: boolean }) {
   if (view.presentation) return <DisplayShow view={view} images={images} />;
   return <main className="display">
     {view.initiative && view.turn && <DisplayInitiative view={view} images={images} />}
@@ -116,7 +119,7 @@ function Display({ view, images, hideInvite }: Pick<TableProps, 'view' | 'images
     {!hideInvite && view.invite && <DisplayLobby view={view} images={images}>
       <Invite key={view.invite} url={view.invite} />
     </DisplayLobby>}
-    <DisplayRoll view={view} />
+    {!offline && <DisplayRoll view={view} />}
   </main>;
 }
 
@@ -477,7 +480,10 @@ function Master({ view, images, send, disabled, error }: TableProps) {
     {browsing ? <aside className="panel catalog-panel">
       <Bestiary disabled={disabled || !occupied.some(n => n < tinyCapacity)} close={exitCatalog} choose={placeMonster} />
     </aside> : terrain.panel ?? marks.panel ?? fog.panel ?? area.panel ?? <aside className="panel" inert={view.paused}>
+      <CombatLog {...{ view, disabled, send, error }} edit={token => { choose(token.id); hp.open(token); }} />
       <Casts {...{ view, disabled, send, error }} />
+      <LightingPanel key={view.locationId} view={view} at={at ?? current} send={send}
+        disabled={disabled || !!pending || !!view.paused} />
       {active && view.initiative
         ? <GMInitiative view={view} send={send} images={images} disabled={disabled || !!view.paused || !!pending} />
         : !view.initiativeCall && <div className="turn"><Swords /><small>{ru.free}</small>
@@ -678,7 +684,7 @@ export function App() {
       {mode === 'gm' ? <Master key={view.campaign?.id} view={view} {...props} />
         : view.fogged ? <main className="entry"><h2>{msg('Миниатюра в тумане')}</h2><p>{msg('Мастер откроет вашу позицию на карте. Подключение сохранено.')}</p></main>
         : view.paused ? <Intermission phone={mode === 'play'} handout={!view.curtain} /> : mode === 'display'
-        ? <Display key={view.locationId} view={view} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}
+        ? <Display key={view.locationId} view={view} offline={offline} {...props} /> : <Phone key={view.locationId} view={view} {...props} />}
     </div> : <main className="entry">
       <div className="brand"><Dices /><h1>{ru.title}</h1></div>
       {waiting ? <WaitingForGM waiting={waiting} send={send} disabled={props.disabled} /> : mode === 'play' ? <>

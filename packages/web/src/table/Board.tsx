@@ -8,6 +8,7 @@ import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from 
 import { contains, fits, footprint, sideNames, sideOf, sizeOf, span } from '@vtt/shared/table/footprint.ts';
 import type { MovePlan } from '@vtt/shared/table/movement.ts';
 import { paint } from './landscape.ts';
+import { SightLayer } from './Lighting.tsx';
 import { mode } from './connection.ts';
 import { areaCells } from '@vtt/shared/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
@@ -66,6 +67,9 @@ type Props = {
   tokenMenu?: (id: string, x: number, y: number) => void;
   target?: (cell: Cell, dragged?: string) => void;
   getTargetState?: (token: Token) => 'available' | 'distant' | 'selected';
+  aimOverlay?: (center: (token: Token, at: Cell) => Cell) => React.ReactNode;
+  aimRisk?: ReadonlySet<string>;
+  aimExclude?: string;
   dragHero?: (id: string | null) => void;
   zoom?: boolean;
   plan?: MovePlan;
@@ -122,7 +126,7 @@ function GridLines({ cols, rows, color, opacity, thickness }: Grid) {
   </svg>;
 }
 
-export function Board({ view: source, spellTokens, images, selected, at, select, tokenMenu, target, getTargetState, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
+export function Board({ view: source, spellTokens, images, selected, at, select, tokenMenu, target, getTargetState, aimOverlay, aimRisk, aimExclude, dragHero, zoom, drop, dropMonster, plan, placement, fogPlacement, markPlacement, terrainPlacement, signals }: Props) {
   // Tile authorization and reconnects are bound to the exact socket view.
   // Only the targeting overlay gets a filtered roster and its own template.
   const editor = terrainPlacement?.tool === 'relief' ? terrainPlacement : undefined;
@@ -165,10 +169,20 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     const scroller = board.parentElement!;
     // Center synchronously when turn controls change the height. The first tap
     // can arrive before ResizeObserver handles a new layout.
-    const center = () => scroller.scrollTo({
-      left: focus.x*board.clientWidth/cols - scroller.clientWidth/2,
-      top: focus.y*board.clientHeight/rows - scroller.clientHeight/2,
-    });
+    const center = () => {
+      // In the battle HUD the player can drag each corner clear of controls.
+      const style = scroller.hasAttribute('data-battle') ? getComputedStyle(scroller) : undefined;
+      const visible = (point: number, size: number, frame: number, pad: number, start = 0, end = 0) => {
+        const desired = point * size - (start + frame - end) / 2;
+        if (!style) return desired;
+        return pad + Math.max(-start, Math.min(size - frame + end, desired));
+      };
+      scroller.scrollTo({
+        left: visible(focus.x / cols, board.clientWidth, scroller.clientWidth, board.offsetLeft),
+        top: visible(focus.y / rows, board.clientHeight, scroller.clientHeight, board.offsetTop,
+          parseFloat(style?.scrollPaddingTop ?? '') || 0, parseFloat(style?.scrollPaddingBottom ?? '') || 0),
+      });
+    };
     center();
     const observer = new ResizeObserver(() => {
       // The sheet keeps the point between two fingers stationary while resizing.
@@ -323,6 +337,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
     <TerrainLayer view={view} placement={terrainPlacement?.tool === 'relief' ? undefined : terrainPlacement} />
     {editor ? editor.layer : relief && (at || relief.show && !view.self && view.terrainRevision == null) &&
       <ReliefInk value={relief} grid={grid} highlight={highlight?.key} avoid={at} side={actor && span(actor)} />}
+    <SightLayer view={view} />
     {plan?.mine && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <path fill="#07171c62" fillRule="evenodd" d={`M0 0H${100*cols}V${100*rows}H0Z${reachable}`} />
       {reachable && <path d={reachable} fill="#42edcc30" stroke="#9af5d9aa" strokeWidth="2" />}
@@ -331,6 +346,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
       <MoveTrail key={view.trail.id} view={view} trail={view.trail} center={center} />}
     {(view.fog || fogPlacement) && <FogLayer grid={grid} mask={view.fog} master={view.fogRevision != null} placement={fogPlacement} />}
     {template && <AreaLayer grid={grid} template={template} cells={cells} draft={!!placement} />}
+    {aimOverlay?.(center)}
     {plan && route && <svg className="path" viewBox={pathBox} preserveAspectRatio="none" aria-hidden="true">
       <g fill={plan.reason ? '#ff977f' : '#ffde8e'} stroke="#192726">
         <polyline fill="none" strokeWidth="14" points={points} />
@@ -354,6 +370,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
       const name = t.name + ' · ' + coord(t);
       return <div key={t.id} data-id={t.id} title={name}
         data-spell-target={getTargetState?.(t)}
+        data-aim-risk={aimRisk?.has(t.id) || undefined}
         data-side={sideOf(t)} data-size={sizeOf(t)} data-span={span(t)}
         data-facing={t.figure?.facing ?? 0} data-quarter={box(t, t).quarter}
         aria-description={[sideNames[sideOf(t)], (t.figure?.facing ?? 0) + '°', marker?.label, marker?.restriction].filter(Boolean).join(' · ')}
@@ -387,7 +404,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
           },
         } : marker ? { role: 'img', 'aria-label': name } : {})}
         className={['piece', t.id === selected ? 'selected' : '', t.hidden ? 'hidden' : '', t.id === view.turn ? 'active' : '',
-          covered.size && footprint(t).some(p => covered.has(coord(p))) ? 'area-hit' : ''].join(' ')}
+          t.id !== aimExclude && covered.size && footprint(t).some(p => covered.has(coord(p))) ? 'area-hit' : ''].join(' ')}
         style={position(t, t)}
         onPointerDown={e => {
           if (mode === 'gm' && !aiming && !measuring && target && e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
@@ -399,6 +416,7 @@ export function Board({ view: source, spellTokens, images, selected, at, select,
         }}
         onLostPointerCapture={e => { e.currentTarget.style.transform = ''; }}>
         <Avatar token={t} images={images} marker={marker} />
+        {aimRisk?.has(t.id) && <span className="aim-warning-badge" aria-hidden="true">!</span>}
         <span className="figure-side" aria-hidden="true" />
         {t.kind === 'hero' && <HeroSymbol token={t} view={view} />}
         {marker?.restriction && <LockKeyhole className="token-locked" aria-hidden="true" />}
