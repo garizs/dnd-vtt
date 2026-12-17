@@ -47,6 +47,64 @@ const proseLeaf = /^(name|desc|flavor|age|alignment|sizeDesc|languageDesc|size|c
 const pathKey = (key, path) => path ? path + '.' + key : String(key);
 const sha = value => createHash('sha256').update(value).digest('hex');
 const fromRoot = (root, file) => relative(root, file).split(sep).join('/');
+const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+
+const catalogSources = new Map();
+const overlayFamilies = {
+  class: 'classes', subclass: 'subclasses', race: 'races', subrace: 'subraces', trait: 'traits',
+  feat: 'feats', background: 'backgrounds', proficiency: 'ref.proficiencies',
+  property: 'ref.weaponProps', category: 'ref.categories',
+};
+for (const name of readdirSync(join(sheet, 'data/ru/parts')).sort()) {
+  const file = 'data/ru/parts/' + name;
+  const [slice] = name.split('.');
+  if (!name.endsWith('.json')) continue;
+  for (const [key, row] of Object.entries(readJson(join(sheet, file)))) {
+    const [prefix, id = key] = key.split(':');
+    const category = overlayFamilies[prefix] ?? (
+      slice.startsWith('spells-') ? 'spells' : slice.startsWith('features-') ? 'features' :
+        slice.startsWith('magic-items-') ? 'magicItems' : slice === 'equipment' ? 'equipment' : undefined
+    );
+    if (!category) continue;
+    catalogSources.set(category + '\t' + id, {
+      authorFile: file,
+      enFile: 'sources/slices/' + slice + '.json',
+      enKey: key,
+      page: row._src,
+      descriptionPage: row._desc_src,
+    });
+  }
+}
+for (const name of readdirSync(join(sheet, 'data/books'), { recursive: true }).sort()) {
+  if (!name.endsWith('.json')) continue;
+  const file = 'data/books/' + name.split(sep).join('/');
+  function rows(category, entries) {
+    for (const row of entries) {
+      if (row.id) catalogSources.set(category + '\t' + row.id, { authorFile: file, page: row.source ?? row.src });
+      if (Array.isArray(row.features)) rows('features', row.features);
+    }
+  }
+  for (const [category, entries] of Object.entries(readJson(join(sheet, file)))) {
+    if (Array.isArray(entries)) rows(category, entries);
+  }
+}
+for (const name of readdirSync(join(sheet, 'data/guide')).sort()) {
+  if (!name.endsWith('.json')) continue;
+  const file = 'data/guide/' + name;
+  for (const id of Object.keys(readJson(join(sheet, file)))) {
+    catalogSources.set('guide.' + name.split(/[.-]/)[0] + '\t' + id, { authorFile: file });
+  }
+}
+for (const [category, en] of Object.entries({
+  conditions: 'Conditions', languages: 'Languages', skills: 'Skills', alignments: 'Alignments',
+})) {
+  const file = 'sources/srd/ru/5e-SRD-' + en + '.json';
+  for (const row of readJson(join(sheet, file))) {
+    catalogSources.set('ref.' + category + '\t' + row.index, {
+      authorFile: file, enFile: 'sources/srd/en/5e-SRD-' + en + '.json', enKey: row.index,
+    });
+  }
+}
 function add(mode, category, id, field, value, source, kind, index = undefined) {
   const body = value.replace(syntax, '').trim();
   const state = kind === 'machine' || kind === 'search' ? 'technical' :
@@ -54,7 +112,9 @@ function add(mode, category, id, field, value, source, kind, index = undefined) 
   coverage.push({ mode, category, id, field, index, source, kind, state, fingerprint: sha(value), value });
 }
 function fields(mode, category, id, row, file) {
-  const source = { file, edition: row?.source ?? row?.src ?? null, untranslated: row?.tr === false };
+  const provenance = catalogSources.get(category + '\t' + id) ??
+    (category === 'guide.glossary' ? { authorFile: 'data/guide/glossary.md' } : undefined);
+  const source = { file, edition: row?.source ?? row?.src ?? null, untranslated: row?.tr === false, ...provenance };
   function walk(value, path, leaf) {
     if (typeof value === 'string') {
       const machine = /^effects\.\d+\.(?:when|range|value)$|^weapon\.range$/.test(path);
