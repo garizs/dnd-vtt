@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
-import { parseFormula, rollCommand, rollDice, type RollCommand, type RollMode } from '@vtt/shared/table/dice.ts';
-import { colors } from '@vtt/shared/table/protocol.ts';
+import { parseFormula, rollCommand, rollDice, type Roll, type RollCommand, type RollMode } from '@vtt/shared/table/dice.ts';
+import { colors, type View } from '@vtt/shared/table/protocol.ts';
+import { PlayerRolls } from '../src/dice.ts';
 
 const digital = (formula: string, mode: RollMode = 'normal') => ({ kind: 'digital', formula, mode } as const);
 const open = (roll: RollCommand['roll']): RollCommand => ({ type: 'roll', visibility: 'public', roll });
@@ -114,6 +115,56 @@ it('keeps each private feed off the wire for all other seats, including at capac
     .not.toMatch(/1d789\+222|"total":812\d/);
   expect(JSON.stringify([player.traffic, resumed.player.traffic, tv.traffic, resumed.tv.traffic]))
     .not.toMatch(/1d789\+222|"total":6789/);
+});
+
+it('keeps the server order of public and private rolls sharing a millisecond across restart', async () => {
+  const path = database();
+  const { app, gm, player, code, tv } = await setup(path);
+  const peer = await connect(app);
+  const a = ack(await player.send({ type: 'join', name: 'Лада', code, speed: 30, color: colors[0] }));
+  const b = ack(await peer.send({ type: 'join', name: 'Ивар', code, speed: 30, color: colors[1] }));
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  try {
+    ack(await gm.send(open({ kind: 'physical', total: 10 })));
+    ack(await player.send(secret(21)));
+    ack(await gm.send(open({ kind: 'physical', total: 12 })));
+    const screens = [tv.traffic.length, player.traffic.length];
+    ack(await peer.send(secret(30)));
+    ack(await gm.send(secret(42)));
+    expect([tv.traffic.length, player.traffic.length]).toEqual(screens);
+    ack(await player.send(secret(23)));
+    expect(new Set(gm.view.rolls!.map(r => r.at)).size).toBe(1);
+  } finally {
+    clock.mockRestore();
+  }
+  const totals = (view: View) => view.rolls?.map(r => r.total);
+  expect(totals(gm.view)).toEqual([23, 42, 30, 12, 21, 10]);
+  expect(totals(player.view)).toEqual([23, 12, 21, 10]);
+  expect(totals(peer.view)).toEqual([30, 12, 10]);
+  expect(totals(tv.view)).toEqual([12]);
+  await app.close();
+  const restored = await setup(path);
+  const second = await connect(restored.app);
+  ack(await restored.player.send({ type: 'login', key: a.key! }));
+  ack(await second.send({ type: 'login', key: b.key! }));
+  expect(restored.player.view.rolls).toEqual(player.view.rolls);
+  expect(second.view.rolls).toEqual(peer.view.rolls);
+  expect(restored.gm.view.rolls).toEqual(gm.view.rolls);
+  expect(restored.tv.view.rolls).toBeUndefined();
+});
+
+it('does not reorder an older private roll if an unseen public roll evicts a witnessed one', () => {
+  const feed = new PlayerRolls();
+  const openRoll: Roll = { kind: 'physical', visibility: 'public', id: 'open', author: 'ГМ', at: 123, total: 3 };
+  const own: Roll = { ...openRoll, visibility: 'gm', id: 'own', authorId: 'me', author: 'Лада', total: 4 };
+  const hidden: Roll = { ...openRoll, id: 'unseen', targetId: 'secret', total: 5 };
+  const view = (): View => ({ map: null, turn: null, self: 'me',
+    tokens: [{ id: 'me', name: 'Лада', x: 0, y: 0, kind: 'hero', color: colors[0], portrait: null }] });
+  const before = view(), after = view();
+  feed.project(before, [openRoll, own]);
+  expect(before.rolls).toEqual([openRoll, own]);
+  feed.project(after, [hidden, own], hidden);
+  expect(after).toEqual(before);
 });
 
 it('prevents public GM rolls during staging and never publishes secret rolls on reveal', async () => {

@@ -24,12 +24,21 @@ export class PlayerRolls {
     }
     const names = new Map(view.tokens.map(t => [t.id, t.name]));
     const visible = (r: Roll) => (!r.authorId || names.has(r.authorId)) && (!r.targetId || names.has(r.targetId));
-    this.witnessed ??= history?.filter(r => r.visibility === 'public' && !r.authorId && !r.targetId) ?? [];
-    const inbox = this.witnessed.filter(visible);
-    if (incoming?.visibility === 'public' && visible(incoming) && inbox[0]?.id !== incoming.id) inbox.unshift(incoming);
-    this.witnessed = inbox.slice(0, publicLimit);
-    const privateRolls = history?.filter(r => r.visibility === 'gm' && r.authorId === view.self && visible(r)) ?? [];
-    const rolls = [...this.witnessed, ...privateRolls].sort((a, b) => b.at - a.at);
+    // The saved log and live commands are already newest first. Keep that
+    // order across equal timestamps, without exposing a global counter.
+    // A public roll may have left the saved log through unseen activity, so
+    // never recompute the order of earlier witnesses from current log indices.
+    const own = history?.filter(r => r.visibility === 'gm' && r.authorId === view.self) ?? [];
+    const privateIds = new Set(own.map(r => r.id));
+    this.witnessed ??= history?.filter(r => privateIds.has(r.id)
+      || (r.visibility === 'public' && !r.authorId && !r.targetId)) ?? [];
+    const inbox = this.witnessed.filter(r => r.visibility === 'public' ? visible(r) : privateIds.has(r.id));
+    const seen = new Set(inbox.map(r => r.id));
+    inbox.unshift(...own.filter(r => !seen.has(r.id)));
+    if (incoming?.visibility === 'public' && visible(incoming) && !seen.has(incoming.id)) inbox.unshift(incoming);
+    let count = 0;
+    this.witnessed = inbox.filter(r => r.visibility === 'gm' || ++count <= publicLimit);
+    const rolls = this.witnessed.filter(visible);
     if (rolls.length) view.rolls = rolls.map(r => r.authorId ? { ...r, author: names.get(r.authorId)! } : r);
   }
 }
