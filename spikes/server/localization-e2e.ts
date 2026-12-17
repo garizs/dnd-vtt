@@ -19,7 +19,10 @@ const hero = {
   spells: [{ id: 'magic-missile', classId: 'wizard', prepared: true }],
   base: { str: 8, dex: 13, con: 14, int: 15, wis: 12, cha: 10 },
   hp: { current: 17 }, notes: 'Личная заметка проверочного героя',
-  inventory: [{ uid: 'bag', baseId: 'backpack', magicId: null, custom: null, qty: 1, equipped: false, attuned: false }],
+  inventory: [
+    { uid: 'bag', baseId: 'backpack', magicId: null, custom: null, qty: 1, equipped: false, attuned: false },
+    { uid: 'deck', baseId: null, magicId: 'deck-of-many-things', custom: null, qty: 1, equipped: false, attuned: false },
+  ],
 };
 const file = (name: string, data: unknown) => ({
   name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
@@ -60,6 +63,19 @@ async function backpack(page: Page) {
   return text;
 }
 
+async function deck(page: Page) {
+  await page.getByRole('button', { name: /^Колода многих вещей/ }).tap();
+  const card = page.getByRole('dialog').last();
+  const text = await card.innerText();
+  assert.equal(await card.locator('tbody tr:has(td)').count(), 22);
+  assert.match(text, /Аватар смерти\.[\s\S]*Класс Доспеха 20\./);
+  assert.match(text, /Жатвенная коса \(действие\)\.[\s\S]*7 \(1к8 \+ 3\) рубящего урона плюс 4 \(1к8\)/);
+  assert.match(text, /Звезда\.[\s\S]*24\.[\s\S]*Солнце\.[\s\S]*50 000 опыта[\s\S]*Пустота\./);
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  return text;
+}
+
 function spellRules(card: string) {
   return card.match(/Вы создаёте три светящихся дротика[\s\S]*?выше 1\./)?.[0];
 }
@@ -86,6 +102,7 @@ async function run() {
     await home.context().setOffline(true);
     const before = await magic(home, 'before-transfer');
     const itemBefore = await backpack(home);
+    const deckBefore = await deck(home);
     await home.getByRole('button', { name: 'Меню', exact: true }).tap();
     const wait = home.waitForEvent('download');
     await home.getByTestId('game-export').tap();
@@ -114,12 +131,14 @@ async function run() {
     await game.getByTestId('sheet-connected').waitFor();
     const after = await magic(game, 'after-transfer');
     const itemAfter = await backpack(game);
+    const deckAfter = await deck(game);
     const rules = spellRules(before.first);
     assert(rules);
     assert.equal(spellRules(before.second), rules);
     assert.equal(spellRules(after.first), rules);
     assert.equal(spellRules(after.second), rules);
-    return { before, after, itemBefore, itemAfter, hero: saved.character.id, url: new URL(game.url()).pathname };
+    assert.equal(deckAfter, deckBefore);
+    return { before, after, itemBefore, itemAfter, deck: deckAfter, hero: saved.character.id, url: new URL(game.url()).pathname };
   } finally {
     await browser?.close();
     await Promise.all([server?.app.close(), site.close()]);
@@ -136,4 +155,4 @@ const builds = Object.fromEntries(await Promise.all(files.map(async ([mode, file
   mode, { file, sha256: createHash('sha256').update(await readFile(file)).digest('hex') },
 ])));
 await writeFile(resolve(out, 'result.json'), JSON.stringify({ ...result, builds }, null, 2) + '\n');
-console.log('В обеих сборках совпали русские правила заклинания, расчёт 3 и 4 дротиков и описание рюкзака после переноса героя.');
+console.log('В обеих сборках совпали русские правила заклинания, расчёт 3 и 4 дротиков, описание рюкзака и полная колода после переноса героя.');
