@@ -6,6 +6,7 @@ import type { CombatRoll } from '@vtt/shared/table/combat-result.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Editor.tsx';
+import { ToolButton } from './GMHints.tsx';
 import './dice.css';
 
 type Props = { view: View; send: Send; disabled: boolean; error: string };
@@ -77,12 +78,14 @@ export function Dice({ view, send, disabled, error }: Props) {
   const selected = parsed?.singleD20 ? mode : 'normal';
   const locked = disabled || !!view.paused;
   const action = manual ? msg('Записать') : msg('Бросить');
+  const Button = view.activeId ? ToolButton : 'button';
   return <>
-    <button type="button" className="dice-open" aria-label={msg("Кубы")} title={msg("Кубы")} data-testid="dice-open"
+    <Button type="button" className="dice-open" aria-label={msg("Кубы")} title={msg("Кубы")} data-testid="dice-open"
+      data-hint={view.paused ? msg('Верните карту, чтобы снова бросать кубы.') : msg('Бросить кубы или ввести результат. Вы сами выбираете, кому он виден.')}
       disabled={view.paused} onClick={() => setOpen(true)}>
       <Dices /><span>{msg('Кубы')}</span>
       {latest && latest.id !== seen && <i aria-label={msg("Новый бросок")} />}
-    </button>
+    </Button>
     {open && <Modal title={msg("Кубы")} close={() => setOpen(false)}>
       <form className="dice-form" onSubmit={event => {
         event.preventDefault();
@@ -122,15 +125,16 @@ export function Dice({ view, send, disabled, error }: Props) {
           </div>
           {!!formula && !valid && <small role="alert">{msg('Проверьте формулу. Например, 1d20+5 или 2d6−1.')}</small>}
           <div className="dice-options" role="group" aria-label={msg("Режим броска d20")}>
-            {(Object.keys(modes) as RollMode[]).map(value => <button key={value} type="button"
+            {(Object.keys(modes) as RollMode[]).map(value => <Button key={value} type="button"
               data-testid={'dice-' + value} disabled={value !== 'normal' && !parsed?.singleD20}
               title={value !== 'normal' ? msg('Для формулы с одним d20') : undefined}
-              aria-pressed={selected === value} onClick={() => setMode(value)}>{modes[value]}</button>)}
+              aria-pressed={selected === value} onClick={() => setMode(value)}>{modes[value]}</Button>)}
           </div>
         </>}
         <div className="dice-options" role="group" aria-label={msg("Кто увидит результат")}>
-          <button type="button" disabled={preparing} aria-pressed={!secret} onClick={() => setPrivateRoll(false)}
-            data-testid="dice-public"><Eye />{msg('Всем')}</button>
+          <Button type="button" disabled={preparing} aria-pressed={!secret} onClick={() => setPrivateRoll(false)}
+            title={preparing ? msg('В приватном режиме доступны только тайные броски.') : msg('После броска результат увидят все за столом.')}
+            data-testid="dice-public"><Eye />{msg('Всем')}</Button>
           <button type="button" aria-pressed={secret} onClick={() => setPrivateRoll(true)}
             data-testid="dice-gm"><LockKeyhole />{view.self ? msg('Мне и ГМу') : msg('Только мне')}</button>
         </div>

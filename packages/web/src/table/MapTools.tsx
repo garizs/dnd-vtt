@@ -16,7 +16,10 @@ export type ImportedMap = Artwork & { current: boolean; revision: number };
 export function MapFile({ label, location, disabled, loading, choose }: {
   label: string; location?: boolean; disabled: boolean; loading: boolean; choose: (file: File) => void;
 }) {
-  return <label className="button upload" title={location ? msg("Загрузить карту · PNG, JPG, WebP или Universal VTT")
+  return <label className="button upload" tabIndex={disabled ? 0 : undefined}
+    title={loading ? msg('Дождитесь загрузки или отмените её.')
+    : disabled ? msg('Закройте другие инструменты карты и дождитесь связи со столом.')
+    : location ? msg("Загрузить карту · PNG, JPG, WebP или Universal VTT")
     : msg('Сменить карту этой локации. Чтобы сохранить прежнюю сцену целиком, выберите «Новая локация».')}>
     <ImagePlus /><span>{loading ? msg('Готовим карту…') : label}</span>
     <input type="file" disabled={disabled} aria-label={location ? label + msg(' локации') : label}

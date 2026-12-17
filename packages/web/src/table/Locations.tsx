@@ -5,6 +5,7 @@ import type { Grid, LocationInfo, View } from '@vtt/shared/table/protocol.ts';
 import { parseYouTube, watchUrl } from '@vtt/shared/table/youtube.ts';
 import { currentMap, type Send } from './connection.ts';
 import { Modal } from './Modal.tsx';
+import { ToolButton } from './GMHints.tsx';
 import { Calibration } from './Calibration.tsx';
 import { MapFile, useMapImport, type ImportedMap } from './MapTools.tsx';
 import { MapChange, terrainLoss } from './MapChange.tsx';
@@ -48,6 +49,7 @@ export function Locations({ view, images, send, disabled, error }: Props) {
   useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [editing?.id]);
   const preparing = !!current && current.id !== view.activeId;
   const showHint = view.curtain ? text.behindCurtain : msg('Перейти на эту локацию на ТВ и телефонах');
+  const unavailable = disabled ? msg('Завершите работу с инструментом карты и дождитесь связи со столом.') : undefined;
 
   function canDiscard() {
     return !dirty || window.confirm(msg('Продолжить без сохранения изменений локации?'));
@@ -72,18 +74,18 @@ export function Locations({ view, images, send, disabled, error }: Props) {
         {loading && (loading.id !== view.activeId || pending) && <small role="status" className="location-progress"
           title={loading.name} data-testid="location-progress">{preloadLabel(progress)} · {loading.name}</small>}
       </div>
-      <button type="button" className="location-open" data-testid="locations-open" disabled={disabled}
-        title={msg('Открыть существующую локацию, её карту, сетку и музыку.')}
-        onClick={() => setOpen(current ? { id: current.id } : 'create')}><MapPin />{text.title}</button>
-      {!preparing && <button type="button" className="location-add" data-testid="location-add" disabled={disabled}
-        title={msg('Подготовить новую сцену в текущей кампании. Игроки останутся на прежней карте.')}
-        onClick={() => setOpen('create')}><Plus />{text.create}</button>}
-      {preparing ? <button type="button" className="primary location-publish" disabled={disabled}
-        title={showHint} data-testid="location-show" onClick={() => send({ type: 'showScene', id: current.id })}>
+      <ToolButton className="location-open" data-testid="locations-open" disabled={disabled}
+        title={unavailable ?? msg('Открыть существующую локацию, её карту, сетку и музыку.')}
+        onClick={() => setOpen(current ? { id: current.id } : 'create')}><MapPin />{text.title}</ToolButton>
+      {!preparing && <ToolButton className="location-add" data-testid="location-add" disabled={disabled}
+        title={unavailable ?? msg('Подготовить новую сцену в текущей кампании. Игроки останутся на прежней карте.')}
+        onClick={() => setOpen('create')}><Plus />{text.create}</ToolButton>}
+      {preparing ? <ToolButton className="primary location-publish" disabled={disabled}
+        title={unavailable ?? showHint} data-testid="location-show" onClick={() => send({ type: 'showScene', id: current.id })}>
         <Eye />{text.show}
-      </button> : current?.music && <button type="button" className="icon location-music" disabled={disabled}
-        aria-label={msg("Настроить музыку локации")} title={current.music ? msg('Изменить музыку локации') : msg('Добавить музыку локации')}
-        data-testid="location-music" onClick={() => setOpen({ id: current.id })}><Music2 /></button>}
+      </ToolButton> : current?.music && <ToolButton className="icon location-music" disabled={disabled}
+        aria-label={msg("Настроить музыку локации")} title={unavailable ?? msg('Изменить музыку локации')}
+        data-testid="location-music" onClick={() => setOpen({ id: current.id })}><Music2 /></ToolButton>}
     </div>
     {open && <Modal title={text.library} close={() => { if (canDiscard()) setOpen(undefined); }}>
       <div className="locations-dialog" data-testid="locations-dialog" onKeyDown={event => event.stopPropagation()}>

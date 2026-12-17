@@ -59,7 +59,7 @@ export function GMHints() {
       if (touch) return;
       hide();
       const target = tool(event);
-      if (target?.matches(':focus-visible')) show(target);
+      if (target && event.target instanceof Element && event.target.matches(':focus-visible')) show(target);
     }
     function down(event: PointerEvent) {
       hide();
@@ -67,7 +67,7 @@ export function GMHints() {
       touch = event.pointerType === 'touch';
       const target = tool(event);
       if (!touch || !target) return;
-      if (target.matches(':disabled, [aria-disabled=true]')) show(target);
+      if (target.matches(':disabled, [aria-disabled=true], .upload:has(input:disabled)')) show(target);
       else timer = window.setTimeout(() => { show(target); held = owner; }, 470);
     }
     function up() {

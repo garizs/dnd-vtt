@@ -100,6 +100,15 @@ async function journey(gm: Page) {
   assert.equal(master.current().activeId, initialId);
   const privateId = master.current().locationId!;
   const sent = master.sent.length;
+  await at('dice-open').click();
+  await at('dice-public').focus();
+  await gm.keyboard.press('Shift+Tab');
+  await gm.keyboard.press('Tab');
+  await tooltip.filter({ hasText: 'только тайные броски' }).waitFor();
+  await gm.keyboard.press('Enter');
+  assert.equal(await at('dice-public').getAttribute('aria-pressed'), 'false');
+  await esc();
+  await at('dice-public').waitFor({ state: 'detached' });
   await at('camera-send').hover();
   await tooltip.filter({ hasText: 'Телевизор показывает другую локацию' }).waitFor();
   await gm.mouse.move(1, 1);
@@ -224,6 +233,8 @@ async function journey(gm: Page) {
   await phone.getByTestId('intermission').waitFor();
   assert(guest.current().paused && !guest.current().tokens.length);
   await shot('public-image');
+  await at('dice-open').hover();
+  await tooltip.filter({ hasText: 'Верните карту' }).waitFor();
   await at('presentation-clear').click();
   for (const page of [tv, phone]) await page.locator('.piece[title^="Гоблин"]').waitFor();
   await at('broadcast-curtain').click();
