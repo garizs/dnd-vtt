@@ -305,10 +305,11 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
   }, [preview, me, view, grid, rule, spellId, ability]);
   if (view.paused || !me) return <p role="status">{ru.paused}</p>;
 
-  // Template metadata comes from the chosen spell. The sheet has no width
-  // field, so start a line one grid square wide and let the player adjust.
+  // SRD 5.1 p. 152. Gust of Wind is twice as wide as Lightning Bolt.
+  // The sheet stores only the length of the line.
+  const initialWidth = spellId === 'gust-of-wind' ? 10 : feetPerCell;
   const preset = aoe && area.safeParse({
-    kind: aoe.type, size: aoe.size, width: feetPerCell, angle: 0, origin: { x: me.x, y: me.y },
+    kind: aoe.type, size: aoe.size, width: initialWidth, angle: 0, origin: { x: me.x, y: me.y },
   }).data;
   const groundShape = aoe?.name === msg('квадрат на земле') ? msg('Квадрат на земле')
     : aoe?.name === msg('круг на земле') ? msg('Круг на земле') : undefined;

@@ -55,7 +55,7 @@ const mage = {
   v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human',
   classes: [{ classId: 'wizard', level: 5, subclassId: 'evocation' }],
   base: { str: 10, dex: 13, con: 14, int: 15, wis: 12, cha: 10 }, hp: { current: 27 },
-  spells: ['acid-splash', 'burning-hands', 'magic-missile', 'fireball', 'lightning-bolt'].map(id => ({ id, classId: 'wizard', prepared: true })),
+  spells: ['acid-splash', 'burning-hands', 'magic-missile', 'fireball', 'lightning-bolt', 'grease', 'gust-of-wind'].map(id => ({ id, classId: 'wizard', prepared: true })),
 };
 async function capture(name: string) {
   const okay = await test('aim-dialog').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
@@ -146,7 +146,16 @@ try {
   await spell('lightning-bolt');
   await map.getByRole('button', { name: /Линия/ }).tap();
   await test('aim-rays').waitFor();
+  assert.equal(await map.getByLabel('Ширина, фт').inputValue(), '5');
   await capture('05-line');
+  await cancel();
+  await spell('gust-of-wind');
+  await map.getByRole('button', { name: /Линия/ }).tap();
+  assert.equal(await map.getByLabel('Ширина, фт').inputValue(), '10');
+  await cancel();
+  await spell('grease');
+  await map.getByRole('button', { name: /Квадрат на земле/ }).tap();
+  await capture('05-ground');
   await cancel();
   // SRD 5.1 p. 114. Two creatures must be within 5 ft of each other.
   await spell('acid-splash');
