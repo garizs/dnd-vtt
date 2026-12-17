@@ -13,7 +13,7 @@ function scoresFor(order: string[], scores: Record<string, number>): Record<stri
 export function startInitiative(ids: string[], first: string): Initiative {
   const index = ids.indexOf(first);
   if (index < 0 || new Set(ids).size !== ids.length) {
-    throw new RangeError('Initiative requires unique participants and an opening participant from the order');
+    throw new RangeError('В очереди инициативы участники не должны повторяться. Первый участник должен быть в очереди.');
   }
   return { order: [...ids.slice(index), ...ids.slice(0, index)], round: 1, scores: {} };
 }
@@ -35,7 +35,7 @@ export function advanceInitiative(state: Initiative, active: string): { initiati
 export function advanceInitiative(state: Initiative, active: string, skipped?: ReadonlySet<string>): Transition;
 export function advanceInitiative(state: Initiative, active: string, skipped?: ReadonlySet<string>): Transition {
   const index = state.order.indexOf(active);
-  if (index < 0) throw new RangeError('The active participant must belong to the initiative order');
+  if (index < 0) throw new RangeError('Текущий участник должен быть в очереди инициативы.');
   const next = nextParticipant(state.order, index, id => !skipped?.has(id));
   if (!next) return { initiative: null, turn: null };
   return {

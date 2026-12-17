@@ -451,14 +451,14 @@ export function detectGrid(input: DetectInput): GridGuess {
   };
 
   if (hint?.source === 'cols-x-rows') {
-    if (imageOk && Math.abs(img.cellPx - hint.cellPx) / hint.cellPx > 0.02) notes.push(`изображение даёт ${img.cellPx.toFixed(1)} px, имя файла — ${hint.cellPx.toFixed(1)} px`);
+    if (imageOk && Math.abs(img.cellPx - hint.cellPx) / hint.cellPx > 0.02) notes.push(`изображение даёт ${img.cellPx.toFixed(1)} пкс, имя файла — ${hint.cellPx.toFixed(1)} пкс`);
     return finish(hint.cellPx, 'filename', 1, false);
   }
   if (hint?.source === 'px-token') {
     if (!imageOk || drift(hint.cellPx) <= 0.5) {
       return finish(hint.cellPx, 'filename', imageOk ? img.confidence : 0.5, false);
     }
-    notes.push(`размер из имени файла дал бы смещение на ${drift(hint.cellPx).toFixed(1)} px у края`);
+    notes.push(`размер из имени файла дал бы смещение на ${drift(hint.cellPx).toFixed(1)} пкс у края`);
   }
   if (imageOk) {
     // Even 0.3% can displace the last line by many pixels. A matching

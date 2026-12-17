@@ -177,7 +177,7 @@ function targetResult(input: CombatInput, target: Target, formula: string, face:
     // SRD 5.1 p. 8. The build excludes the temporary bonus. It does not
     // specify whether this melee attack uses Strength or heavy armor.
     if (weapon && input.actor.raging && (!weapon.range || target.distance <= (weapon.reach ?? 0))) {
-      return pending('Уточните Силу атаки и тип доспеха. Примените урон с учётом ярости вручную.');
+      return pending('Уточните, использовалась ли Сила для атаки, и проверьте тип доспеха. Примените урон с учётом ярости вручную.');
     }
   }
   if (rule?.save) {
