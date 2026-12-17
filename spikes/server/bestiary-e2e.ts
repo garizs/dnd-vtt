@@ -56,8 +56,14 @@ await rehearseTable('bestiary-e2e', async ({
     await first.getByText(russian, { exact: true }).waitFor();
     assert.equal(await first.getAttribute('data-english'), english, 'Exact names should precede substring matches');
   }
-  async function source() {
+  async function source(checkBadReply = false) {
+    if (checkBadReply) await gm.route('**/api/table/library/srd/monsters/goblin', route =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '<html>Unexpected response</html>' }), { times: 1 });
     await goblin.click();
+    if (checkBadReply) {
+      await catalog('card').getByRole('alert').getByText('Не удалось прочитать ответ бестиария. Откройте его ещё раз.').waitFor();
+      await catalog('card').getByRole('button', { name: 'Повторить' }).click();
+    }
     const text = catalog('card').getByTestId('srd-stat-block');
     await text.getByText('Действия', { exact: true }).waitFor();
     assert.equal(await catalog('card').locator('[lang=en]').count(), 0);
@@ -114,7 +120,7 @@ await rehearseTable('bestiary-e2e', async ({
   await catalog('cr').selectOption('1/4');
   assert.equal(await catalog('row').count(), 1);
   await capture(gm, 'gm-search-1366');
-  const original = await source();
+  const original = await source(true);
   assert.match(original, /Маленький гуманоид \(гоблиноид\)/);
   assert.match(original, /Класс Доспеха 15\b[\s\S]*Хиты 7 \(2d6\)/);
   assert.match(original, /Ловкий побег[\s\S]*«Отход» или «Засада»[\s\S]*Скимитар[\s\S]*Короткий лук/);

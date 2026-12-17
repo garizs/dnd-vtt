@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { healthLimit } from './health.ts';
 import { colors } from './protocol.ts';
 import { creature } from './bestiary.ts';
+import { replyMessage } from './reply-message.ts';
 
 const title = z.string().trim().min(1).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u);
 const name = title.max(32);
@@ -37,12 +38,14 @@ export function libraryClient(fetcher: (path: string, init?: RequestInit) => Pro
   async function request<T>(suffix: string, init?: RequestInit): Promise<T> {
     const result = await fetcher(base + suffix, init);
     if (!result.ok) {
-      const data = await result.json().catch(() => null) as { message?: string } | null;
       if (result.status === 413) throw Error('Слишком большое изображение.');
       if (result.status === 403) throw Error('Откройте библиотеку из окна мастера.');
-      throw Error(data?.message ?? 'Не удалось открыть библиотеку.');
+      const data = await result.json().catch(() => null);
+      throw Error(replyMessage(data) ?? 'Не удалось открыть библиотеку.');
     }
-    return (result.status === 204 ? undefined : await result.json()) as T;
+    return (result.status === 204 ? undefined : await result.json().catch(() => {
+      throw Error('Не удалось прочитать ответ библиотеки. Откройте её ещё раз.');
+    })) as T;
   }
   return {
     list({ q, kind, recent }: Filter = {}) {

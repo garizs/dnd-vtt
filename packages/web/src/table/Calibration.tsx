@@ -92,7 +92,7 @@ function Scale({ value, choose, pending, locked, cellPx }: {
     </>}
     {cellPx != null && <small data-testid="calibration-step">
       {ratio > 1 && Number.isInteger(ratio) ? msg`${ratio} × ${ratio} по ${feetPerCell} фт` : msg`Игровой шаг ${feetPerCell} фт`}
-      {' · '}{number.format(cellPx)} px
+      {' · '}{number.format(cellPx)}{msg(' пкс')}
     </small>}
   </div>;
 }
@@ -157,9 +157,9 @@ export function Calibration({ source, disabled, error, notice, close, save }: Pr
           <small>{status}</small>
         </div>
         <div className="calibration-fields">
-          {field('cellPx', 'cell', msg('Шаг, px'))}
-          {field('offsetX', 'x', msg('Сдвиг X, px'))}
-          {field('offsetY', 'y', msg('Сдвиг Y, px'))}
+          {field('cellPx', 'cell', msg('Шаг, пкс'))}
+          {field('offsetX', 'x', msg('Сдвиг X, пкс'))}
+          {field('offsetY', 'y', msg('Сдвиг Y, пкс'))}
         </div>
         <Scale value={scale} choose={choose} pending={pending} locked={!!uvtt} cellPx={grid?.cellPx} />
         {!grid && !pending && <small role="alert" data-testid="calibration-invalid">{alignmentError(result, Number(scale))}</small>}
@@ -176,7 +176,7 @@ export function Calibration({ source, disabled, error, notice, close, save }: Pr
             onChange={e => setStyle({ ...style, opacity: Number(e.target.value) / 100 })} />
         </label>
         <label className="calibration-slider">
-          <span>{msg('Толщина линий ')}<output>{style.thickness.toLocaleString('ru')} px</output></span>
+          <span>{msg('Толщина линий ')}<output>{style.thickness.toLocaleString('ru')}{msg(' пкс')}</output></span>
           <input type="range" min={0.5} max={5} step={0.5} value={style.thickness} disabled={hidden}
             onChange={e => setStyle({ ...style, thickness: Number(e.target.value) })} />
         </label>
@@ -274,7 +274,7 @@ function Preview({ source, grid, print, locked, change }: {
 
   return <section className="calibration-map">
     <div className="calibration-file">
-      <span title={name}>{name}</span><small>{width} × {height} px</small>
+      <span title={name}>{name}</span><small>{width} × {height}{msg(' пкс')}</small>
       <button type="button" className="icon" data-testid="calibration-overview" disabled={zoom === 1}
         title={msg('Вся карта')} aria-label={msg('Вся карта')} onClick={() => zoomTo(1)}><Maximize /></button>
       <button type="button" className="icon" data-testid="calibration-near"

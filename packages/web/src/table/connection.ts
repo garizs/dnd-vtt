@@ -8,6 +8,7 @@ import { saveAdmission } from './saved-seats.ts';
 import type { CalibrationSource } from './Calibration.tsx';
 import { loadPlayerSeat, playerSeatKey, savePlayerSeat } from './player-seat.ts';
 import { ru } from './ru.ts';
+import { replyMessage } from '@vtt/shared/table/reply-message.ts';
 
 export const installedSheet = import.meta.env.VITE_STANDALONE_SHEET === 'true';
 const launch = installedSheet ? undefined : /^\/gm\/open\/([a-f0-9]{48})$/.exec(location.pathname)?.[1];
@@ -78,7 +79,7 @@ export async function campaignBackups(version: number, action?: BackupAction, si
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(data?.points)) {
-    throw Error(data?.message || msg('Не удалось проверить копии. Откройте стол на компьютере мастера.'));
+    throw Error(replyMessage(data) ?? msg('Не удалось проверить копии. Откройте стол на компьютере мастера.'));
   }
   return data;
 }
@@ -97,7 +98,7 @@ export async function campaignAction(view: View, action: CampaignAction): Promis
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw Error(response.status === 413 ? msg('Архив больше 256 МиБ.') : data.message || msg('Не удалось изменить кампанию.'));
+    throw Error(response.status === 413 ? msg('Архив больше 256 МиБ.') : replyMessage(data) ?? msg('Не удалось изменить кампанию.'));
   }
   if (action.kind === 'export') {
     const url = URL.createObjectURL(await response.blob());
@@ -110,15 +111,17 @@ export async function campaignAction(view: View, action: CampaignAction): Promis
 }
 
 type Source = CalibrationSource & { id: string };
+export class MapReadError extends Error {}
+
 async function readMap(url: string, file?: File, signal?: AbortSignal): Promise<Source> {
   const headers = new Headers({ Authorization: 'Bearer ' + key });
   if (file) headers.set('Content-Type', 'application/octet-stream');
   const result = await fetch(url, { method: file ? 'POST' : 'GET', body: file, headers, cache: 'no-store', signal });
   if (!result.ok) {
-    const message = result.status === 400 ? (await result.json().catch(() => ({}))).message : undefined;
-    throw new Error(message ?? (result.status === 413 ? msg('Размер файла превышает 160 МиБ.') : msg('Не удалось загрузить карту.')));
+    const message = result.status === 400 ? replyMessage(await result.json().catch(() => null)) : undefined;
+    throw new MapReadError(message ?? (result.status === 413 ? msg('Размер файла превышает 160 МиБ.') : msg('Не удалось загрузить карту.')));
   }
-  const source = await result.json();
+  const source = await result.json().catch(() => { throw new MapReadError(msg('Не удалось прочитать данные карты. Откройте её заново.')); });
   return { ...source, name: file?.name ?? msg('Карта локации'), uvtt: !!source.uvtt };
 }
 export const uploadMap = (file: File, signal?: AbortSignal) =>

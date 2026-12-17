@@ -31,6 +31,15 @@ async function table(file?: string) {
   return { ...session, request, library: libraryClient(request) };
 }
 
+it('keeps the translated library error and replaces framework and JSON diagnostics', async () => {
+  const request = (response: Response) => libraryClient(async () => response).list();
+  await expect(request(Response.json({ message: 'Запись уже удалена.' }, { status: 404 })))
+    .rejects.toThrow('Запись уже удалена.');
+  await expect(request(Response.json({ statusCode: 500, error: 'Internal Server Error', message: 'database or disk is full' }, { status: 500 })))
+    .rejects.toThrow('Не удалось открыть библиотеку.');
+  await expect(request(new Response('Not JSON'))).rejects.toThrow('Не удалось прочитать ответ библиотеки.');
+});
+
 it('keeps all library endpoints, previews and private notes out of player, display and archive traffic', async () => {
   const { library, request, gm, player, tv, code } = await table();
   const login = ack(await player.send({ type: 'join', name: 'Лея', code, speed: exampleSpeed, color: colors[0] }));

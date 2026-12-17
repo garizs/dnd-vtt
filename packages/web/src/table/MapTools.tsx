@@ -5,7 +5,7 @@ import type { Grid, View } from '@vtt/shared/table/protocol.ts';
 import { Calibration } from './Calibration.tsx';
 import { MapChange, terrainLoss } from './MapChange.tsx';
 import { LargeMapWarning, mapUploadStep } from './MapUpload.tsx';
-import { currentMap, uploadMap, type Send } from './connection.ts';
+import { currentMap, MapReadError, uploadMap, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './map-tools.css';
 
@@ -70,7 +70,7 @@ export function useMapImport({ disabled, revision, compare, original }: {
       const current = !file || map.id === previous?.id;
       if (!signal.aborted) setSource({ ...map, revision, current, initial: current ? previous?.initial ?? map.initial : map.initial });
     } catch (reason) {
-      if (!signal.aborted) setFailure(reason instanceof Error && !(reason instanceof TypeError) && reason.message
+      if (!signal.aborted) setFailure(reason instanceof MapReadError
         ? reason.message : msg('Не удалось открыть карту. Проверьте связь со столом.'));
     } finally {
       if (!signal.aborted) setLoading(false);
