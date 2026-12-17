@@ -101,20 +101,27 @@ def join_words(words):
             .replace("H it:", "Hit:").replace("s uggestion", "suggestion"))
 
 
-def paragraphs(spans):
+def paragraphs_with_pages(spans):
     words = []
-    for i, (_, font, size, text) in enumerate(spans):
+    pages = []
+    for i, (page, font, size, text) in enumerate(spans):
         if words and (
             i == 1 or size >= 10.8 or spans[i - 1].size >= 10.8
             or (font == "Calibri-BoldItalic" and not text.startswith(("(", ".")))
             or (font == "Calibri-Bold" and text not in {"DEX", "CON", "INT", "WIS", "CHA", "Resistances"})
             or re.match(r"^(At will:|\d/day|Cantrips|[1-9](st|nd|rd|th)[ -]level)", text)
         ):
-            yield join_words(words)
+            yield join_words(words), tuple(dict.fromkeys(pages))
             words = []
+            pages = []
         words.append(text)
+        pages.append(page)
     if words:
-        yield join_words(words)
+        yield join_words(words), tuple(dict.fromkeys(pages))
+
+
+def paragraphs(spans):
+    return (text for text, _ in paragraphs_with_pages(spans))
 
 
 def attack(line):

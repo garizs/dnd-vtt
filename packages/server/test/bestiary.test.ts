@@ -23,7 +23,7 @@ it('offers every Russian SRD 5.1 card as a valid local template', () => {
     expect(summary).toEqual(row);
     expect(text.length).toBeGreaterThan(100);
     expect(text).toMatch(/\nКласс Доспеха \d+[^\n]*\nХиты \d+/);
-    expect(text.replaceAll(/(?<=\d|\b)d(?=\d)/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(text).not.toMatch(/[A-Za-z]/);
     expect(mob.creature?.attacks.every(attack => !/[A-Za-z]/.test(attack.name))).toBe(true);
     expect(JSON.stringify(mob)).not.toContain('Класс Доспеха');
     expect(libraryInput.parse(mob)).toEqual(mob);
@@ -83,12 +83,17 @@ it('renders the goblin and spellcasters with Russian rules, retaining the source
   expect(goblin.text).toContain('Маленький гуманоид (гоблиноид)');
   expect(goblin.text).toContain('Ловкий побег. Гоблин может бонусным действием');
   expect(goblin.text).toContain('«Отход» или «Засада»');
-  expect(goblin.text).toContain('Скимитар. Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт, одна цель. Попадание: 5 (1d6 + 2) рубящего урона.');
+  expect(goblin.text).toContain('Скимитар. Рукопашная атака оружием: +4 к попаданию, досягаемость 5 фт, одна цель. Попадание: 5 (1к6 + 2) рубящего урона.');
   expect(goblin.mob.creature?.attacks.map(attack => attack.name)).toEqual(['Скимитар', 'Короткий лук']);
   const mage = monsterDetails('archmage')!.text;
   expect(mage).toContain('1-й уровень (4 ячейки): «Обнаружение магии», «Опознание», «Доспехи мага»*, «Волшебная стрела»');
   expect(mage).toContain('Архимаг накладывает эти заклинания на себя перед боем.');
   expect(monsterDetails('wererat')!.text).toContain('тёмное зрение 60 фт (только в облике крысы)');
+  // SRD 5.1 pp. 318, 372, 384. The gorgon has horns, elephants have tusks.
+  expect(monsterDetails('gorgon')!.mob.creature?.attacks[0]?.name).toBe('Удар рогами');
+  for (const id of ['elephant', 'mammoth']) {
+    expect(monsterDetails(id)!.mob.creature?.attacks[0]?.name).toBe('Удар бивнями');
+  }
 });
 
 it('preserves less common printed values, including zero reach and zero walking speed', () => {

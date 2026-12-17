@@ -4,7 +4,7 @@ import re
 import unittest
 
 from generate import catalogue, pymupdf, render, source, verified
-from translate import check_pair
+from translate import check_pair, russian_dice
 
 
 class Bestiary(unittest.TestCase):
@@ -101,7 +101,7 @@ class TranslationValidation(unittest.TestCase):
     def test_signed_formulas_units_and_bounds(self):
         # SRD p. 261. A number along with the translated unit and lower bound.
         source = 'The target is at least 1 mile away, takes 6 (1d12 - 1) acid damage, and is stunned for 1 minute.'
-        ru = 'Цель находится не менее чем в 1 миле, получает 6 (1d12 - 1) урона кислотой и ошеломлена на 1 минуту.'
+        ru = 'Цель находится не менее чем в 1 миле, получает 6 (1к12 - 1) урона кислотой и ошеломлена на 1 минуту.'
         self.assertEqual(check_pair(source, ru, check_rules=True), [])
         for old, new, expected in (
             ('- 1', '+ 1', 'numeric tokens'),
@@ -112,6 +112,13 @@ class TranslationValidation(unittest.TestCase):
         ):
             with self.subTest(new=new):
                 self.assertTrue(any(expected in issue for issue in check_pair(source, ru.replace(old, new), True)))
+
+    def test_russian_dice_in_rules_text(self):
+        source = 'Roll a d6 and take 3 (1d6) damage.'
+        ru = russian_dice('Бросьте d6 и получите 3 (1d6) урона.')
+        self.assertEqual(ru, 'Бросьте к6 и получите 3 (1к6) урона.')
+        self.assertEqual(check_pair(source, ru), [])
+        self.assertTrue(check_pair(source, ru.replace('к6', '6', 1)))
 
 
 if __name__ == "__main__":

@@ -344,6 +344,12 @@ Vampire Form Only|только в облике вампира
 Bat or Vampire Form Only|только в облике летучей мыши или вампира
 """)
 
+# SRD 5.1 pp. 372 and 384. Here Gore is a strike with tusks.
+ATTACK_NAME_OVERRIDES = {
+    'elephant': {'Gore': 'Удар бивнями'},
+    'mammoth': {'Gore': 'Удар бивнями'},
+}
+
 ATTACK_REACH = glossary("""
 to hit with shillelagh|к попаданию с «Дубинкой»
 to hit|к попаданию

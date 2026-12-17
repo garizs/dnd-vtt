@@ -338,6 +338,12 @@ export const monsterTypes: Record<string, string> = {
   'undead': 'Нежить',
 };
 
+// Labels used in saved templates before the two tusk attacks were distinguished.
+export const legacyRussianAttackNames: Record<string, Partial<Record<number, string>>> = {
+  elephant: { 0: 'Удар рогами' },
+  mammoth: { 0: 'Удар рогами' },
+};
+
 // Search synonyms only. A saved personal copy keeps the name chosen by the GM.
 export const monsterAliases: Record<string, string[]> = {
   'Aboleth': ['аболеф'],

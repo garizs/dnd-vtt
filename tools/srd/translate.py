@@ -7,7 +7,7 @@ import json
 import pathlib
 import re
 
-from translation_terms import (ALIGNMENTS, ATTACK_NAMES, ATTACK_NOTES, ATTACK_REACH, COMMON_FIELDS,
+from translation_terms import (ALIGNMENTS, ATTACK_NAMES, ATTACK_NAME_OVERRIDES, ATTACK_NOTES, ATTACK_REACH, COMMON_FIELDS,
                                DAMAGE, FIELD_NAMES, LANGUAGES, PROTECTIONS, SIZES, SPELL_NOTES,
                                TAGS, TYPE_GENDER)
 
@@ -131,15 +131,16 @@ ATTACK_TYPES = {
 }
 
 
-def attack_name(title):
+def attack_name(ident, title):
     label, _, note = title.removesuffix(')').partition(' (')
-    return ATTACK_NAMES[label] + (f' ({ATTACK_NOTES[note]})' if note else '')
+    translated = ATTACK_NAME_OVERRIDES.get(ident, {}).get(label, ATTACK_NAMES[label])
+    return translated + (f' ({ATTACK_NOTES[note]})' if note else '')
 
 
-def attack_line(attack, line, tail):
-    title, attack_type, reach = attack.groups()
+def attack_line(name, attack, line, tail):
+    _, attack_type, reach = attack.groups()
     reach = reach.rstrip('.').replace('ft. one', 'ft., one')
-    start = f'{attack_name(title)}. {ATTACK_TYPES[attack_type]}: {substitute(reach, ATTACK_REACH)}. Попадание:'
+    start = f'{name}. {ATTACK_TYPES[attack_type]}: {substitute(reach, ATTACK_REACH)}. Попадание:'
     hit = HIT.match(line[attack.end():])
     if not hit:
         return start + ' ' + tail
@@ -176,7 +177,8 @@ def spell_line(line, spell_names):
     return f'{label}: {", ".join(items)}' + ('. * Архимаг накладывает эти заклинания на себя перед боем.' if note else '')
 
 
-NUMBER = re.compile(r'\d[\d,]*[dк]\d+(?: *[+\-−–] *\d+)?|[+\-−]?\d+(?:\s?[/–]\s?\d+|,\d{3})*%?')
+DICE = re.compile(r'(?<![\w])(?P<count>\d[\d,]*)?d(?=\d+\b)')
+NUMBER = re.compile(r'(?<!\w)(?:\d[\d,]*)?[dк]\d+(?: *[+\-−–] *\d+)?|[+\-−]?\d+(?:\s?[/–]\s?\d+|,\d{3})*%?')
 LATIN = re.compile(r'[A-Za-z]+')
 MEASURES = (
     ('distance (feet)', r'feet|ft|foot', r'фт|фут\w*'),
@@ -244,11 +246,16 @@ def numbers(line):
 
 def measure(line, units):
     line = re.sub(r'(?<=\d)(?:st|nd|rd|th|-(?:й|го|е))\b', '', line)
-    return re.findall(r'(\d+(?:[/–d]\d+)*)[\s-]*(?:' + units + r')\b', line, re.I)
+    values = re.findall(r'(\d+(?:[/–dк]\d+)*)[\s-]*(?:' + units + r')\b', line, re.I)
+    return [value.lower().replace('к', 'd') for value in values]
 
 
 def frequencies(line):
     return re.findall(r'(\d+)(?:/(?:day|день)| раз(?:а)? в день)\b', line, re.I)
+
+
+def russian_dice(line):
+    return DICE.sub(lambda match: (match['count'] or '') + 'к', line)
 
 
 def check_pair(source, translated, check_rules=False):
@@ -264,7 +271,7 @@ def check_pair(source, translated, check_rules=False):
         for label, en, ru in RULE_TERMS:
             if re.search(en, source, re.I) and not re.search(ru, translated, re.I):
                 issues.append(f'missing term: {label}')
-    if any(word != 'd' for word in LATIN.findall(translated)):
+    if LATIN.search(translated):
         issues.append('Latin text in Russian card')
     if bool(source.strip()) != bool(translated.strip()):
         issues.append('blank paragraph mismatch')
@@ -286,7 +293,7 @@ def catalogue(translation, audit):
         group_name = group(m)
         source_bucket, ru_bucket = SEGMENTS[group_name], translation[group_name]
         lines = [names[m['name']], identity(heading[1], m, types)]
-        lines.extend(header(line) for line in heading[2:])
+        lines.extend(russian_dice(header(line)) for line in heading[2:])
         attack_names = []
         variant = False
         for line_number, line in enumerate(body, len(heading) + 1):
@@ -308,11 +315,13 @@ def catalogue(translation, audit):
                     tail = ru_bucket[index]
                 attack = ATTACK.match(line)
                 if attack:
-                    translated = attack_line(attack, line, tail)
+                    name = attack_name(m['id'], attack[1])
+                    translated = attack_line(name, attack, line, tail)
                     if not variant:
-                        attack_names.append(attack_name(attack[1]))
+                        attack_names.append(name)
                 else:
                     translated = tail
+            translated = russian_dice(translated)
             lines.append(translated)
             audit.append(source_record(m, line_number, line, translated, segment))
         for index, (source, ru) in enumerate(zip(heading, lines), 1):
