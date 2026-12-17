@@ -22,7 +22,7 @@ const optional = (el: HTMLInputElement) => el.value === '' ? undefined : el.valu
 function issueMessage([part, index, field]: PropertyKey[]) {
   if (part === 'attacks' && typeof index === 'number') {
     if (field === 'name') return msg('Укажите название атаки №') + (index + 1) + '.';
-    if (field === 'damage') return msg('Проверьте урон атаки №') + (index + 1) + msg('. Введите число до 9999 или формулу вроде 1d6+2.');
+    if (field === 'damage') return msg('Проверьте урон атаки №') + (index + 1) + msg('. Введите число до 9999 или формулу вроде 1к6+2.');
     if (field === 'hit') return msg('Бонус попадания для атаки №') + (index + 1) + msg(' должен быть целым числом от −99 до 99.');
   }
   if (part === 'initiative') return msg('Введите целое число от −99 до 99 для бонуса инициативы.');
@@ -82,7 +82,7 @@ export function CreatureFields({ value = empty, onChange, issues }: Props) {
           update({ attacks: [...attacks, { name: '', hit: 0, damage: '' }] });
         }}><Plus />{msg('Добавить атаку')}</button>
       </div>
-      <small>{msg('Урон можно задать формулой вроде 1d6+2 или числом. Для атаки без урона оставьте поле пустым.')}</small>
+      <small>{msg('Урон можно задать формулой вроде 1к6+2 или числом. Для атаки без урона оставьте поле пустым.')}</small>
       {attacks.map((attack, index) => <div className="creature-attack" role="group" key={index}
         aria-label={msg('Атака ') + (index + 1)}>
         <label>{msg('Название атаки')}

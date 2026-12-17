@@ -256,7 +256,7 @@ try {
   assert(dice.dropped === 0 || dice.dropped === 1);
   assert.deepEqual(await wizard.locator('.roll .die').evaluateAll(nodes => nodes.map(n => n.classList.contains('dropped'))),
     [dice.dropped === 0, dice.dropped === 1]);
-  await history.first().getByText('1d20+2 · Преимущество').waitFor();
+  await history.first().getByText('1к20+2 · Преимущество').waitFor();
   assert.equal(Number(await history.first().locator('.dice-value').innerText()), initiative.total);
   assert.equal(await history.count(), 3);
   await tv.getByTestId('dice-display').getByText(mage.name).waitFor();

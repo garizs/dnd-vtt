@@ -13,7 +13,7 @@ type Props = { view: View; send: Send; disabled: boolean; error: string };
 const modes = { normal: msg('Обычно'), advantage: msg('Преимущество'), disadvantage: msg('Помеха') };
 const quickDice = [4, 6, 8, 10, 12, 20, 100];
 
-export function description(roll: CombatRoll, die = 'd') {
+export function description(roll: CombatRoll, die = msg('к')) {
   if (roll.kind !== 'digital') return roll.kind === 'physical' ? msg('Физический бросок') : msg('Без броска');
   return roll.formula.replaceAll('d', die) + (roll.mode === 'normal' ? '' : ' · ' + modes[roll.mode]);
 }
@@ -62,7 +62,7 @@ function History({ view }: { view: View }) {
 export function Dice({ view, send, disabled, error }: Props) {
   const [open, setOpen] = useState(false);
   const [manual, setManual] = useState(false);
-  const [formula, setFormula] = useState('1d20');
+  const [formula, setFormula] = useState(msg('1к20'));
   const [mode, setMode] = useState<RollMode>('normal');
   const [amount, setAmount] = useState('');
   const [privateRoll, setPrivateRoll] = useState(!view.self);
@@ -117,17 +117,17 @@ export function Dice({ view, send, disabled, error }: Props) {
           <label>{msg('Формула')}
             <input value={formula} onChange={event => setFormula(event.target.value)}
               data-testid="dice-formula" maxLength={formulaLimit} autoComplete="off" spellCheck={false}
-              autoCapitalize="none" placeholder={msg("1d20+5 или 2d6+1d4")} aria-invalid={!!formula && !valid} />
+              autoCapitalize="none" placeholder={msg("1к20+5 или 2к6+1к4")} aria-invalid={!!formula && !valid} />
           </label>
           <div className="dice-options dice-quick" role="group" aria-label={msg("Выбрать куб")}>
             {quickDice.map(sides => <button key={sides} type="button" aria-pressed={parsed?.formula === '1d' + sides}
-              onClick={() => { setFormula('1d' + sides); if (sides !== 20) setMode('normal'); }}>d{sides}</button>)}
+              onClick={() => { setFormula(msg`1к${sides}`); if (sides !== 20) setMode('normal'); }}>{msg`к${sides}`}</button>)}
           </div>
-          {!!formula && !valid && <small role="alert">{msg('Проверьте формулу. Например, 1d20+5 или 2d6−1.')}</small>}
-          <div className="dice-options" role="group" aria-label={msg("Режим броска d20")}>
+          {!!formula && !valid && <small role="alert">{msg('Проверьте формулу. Например, 1к20+5 или 2к6−1.')}</small>}
+          <div className="dice-options" role="group" aria-label={msg("Режим броска к20")}>
             {(Object.keys(modes) as RollMode[]).map(value => <Button key={value} type="button"
               data-testid={'dice-' + value} disabled={value !== 'normal' && !parsed?.singleD20}
-              title={value !== 'normal' ? msg('Для формулы с одним d20') : undefined}
+              title={value !== 'normal' ? msg('Для формулы с одним к20') : undefined}
               aria-pressed={selected === value} onClick={() => setMode(value)}>{modes[value]}</Button>)}
           </div>
         </>}
@@ -136,7 +136,7 @@ export function Dice({ view, send, disabled, error }: Props) {
             title={preparing ? msg('В приватном режиме доступны только тайные броски.') : msg('После броска результат увидят все за столом.')}
             data-testid="dice-public"><Eye />{msg('Всем')}</Button>
           <button type="button" aria-pressed={secret} onClick={() => setPrivateRoll(true)}
-            data-testid="dice-gm"><LockKeyhole />{view.self ? msg('Мне и ГМу') : msg('Только мне')}</button>
+            data-testid="dice-gm"><LockKeyhole />{view.self ? msg('Мне и мастеру') : msg('Только мне')}</button>
         </div>
         {preparing && <small>{msg('При подготовке доступны только тайные броски.')}</small>}
         <button type="submit" className="primary" data-testid="dice-submit" disabled={locked || !valid}>

@@ -68,10 +68,13 @@ export async function rehearseParty(gm: Page, tv: Page, mira: Page, other: Page,
   assert.equal(await history(gm).locator('.dice-value').innerText(), '17');
   assert.equal(owner.length, 0);
   await mira.getByTestId('dice-open').tap();
+  const six = mira.getByRole('button', { name: 'к6', exact: true });
+  await six.tap();
+  assert.equal(await mira.getByTestId('dice-formula').inputValue(), '1к6');
   await mira.getByTestId('dice-gm').tap();
   await mira.getByTestId('dice-formula').fill('2к6+3');
   await mira.getByTestId('dice-submit').tap();
-  await history(gm).filter({ hasText: '2d6+3' }).getByText('Тайно').waitFor();
+  await history(gm).filter({ hasText: '2к6+3' }).getByText('Тайно').waitFor();
   await capture(gm, 'gm-rolls');
   assert.equal(display.length + observer.length, 0);
 
@@ -82,11 +85,12 @@ export async function rehearseParty(gm: Page, tv: Page, mira: Page, other: Page,
   await mira.getByTestId('dice-submit').tap();
   const banner = tv.getByTestId('dice-display');
   await banner.getByText('Мира').waitFor();
+  await banner.getByText('1к20+4 · Преимущество').waitFor();
   const total = await banner.locator('.dice-value').innerText();
   await capture(tv, 'tv-roll');
   await other.getByTestId('dice-open').tap();
   for (const page of [gm, mira, other]) {
-    await history(page).first().getByText('1d20+4 · Преимущество').waitFor();
+    await history(page).first().getByText('1к20+4 · Преимущество').waitFor();
     assert.equal(await history(page).first().locator('.dice-value').innerText(), total);
     assert.equal(await history(page).count(), page === gm ? 3 : page === mira ? 2 : 1);
   }
@@ -96,6 +100,8 @@ export async function rehearseParty(gm: Page, tv: Page, mira: Page, other: Page,
     const frame = frames[0];
     assert(frame?.type === 'view');
     assert.deepEqual(frame.view.rolls?.map(roll => roll.visibility), ['public']);
+    const roll = frame.view.rolls?.[0];
+    assert.equal(roll?.kind === 'digital' && roll.formula, '1d20+4');
     assert(!frame.view.tokens.some(token => token.slots));
   }
   for (const page of [gm, mira, other]) await page.keyboard.press('Escape');

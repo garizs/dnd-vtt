@@ -90,7 +90,9 @@ export function Readiness({ playUrl }: { playUrl?: string }) {
         <ul>{report.problems.map(label => <li key={label}>{label}</li>)}</ul></div>
         : <p>{report.files ? msg('Карты и изображения найдены · ') + report.files : msg('Внешних файлов у кампании нет')}</p>}
       {disk == null ? <p>{msg('Не удалось измерить свободное место.')}</p> :
-        <p>{msg('Свободно ')}{disk > 1024 ? (disk / 1024).toFixed(1) + msg(' ГиБ') : disk + msg(' МиБ')}
+        <p>{msg('Свободно ')}{disk > 1024
+          ? msg`${(disk / 1024).toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ГиБ`
+          : msg`${disk.toLocaleString('ru-RU')} МиБ`}
           {disk < 512 && <b>{msg(' · Мало места для карт и резервных копий')}</b>}</p>}
     </> : !error && <p>{msg('Проверяем файлы…')}</p>}
     <h3>{msg('Связь с телефоном')}</h3>

@@ -180,11 +180,13 @@ function Card({ creature, token, view, send, disabled }: CardProps) {
         return <div className="creature-columns" key={i}>
           <span title={name + range}>{name}{range}</span>
           <button type="button" disabled={locked} data-testid={'creature-hit-' + i}
-            aria-label={name + msg(' · Бросить атаку ') + attack} title={name + msg(' · Атака ') + attack}
+            aria-label={name + msg(' · Бросить атаку ') + attack.replace('d', msg('к'))}
+            title={name + msg(' · Атака ') + attack.replace('d', msg('к'))}
             onClick={() => roll(msg('Атака · ') + name, attack)}>{msg('к20')}{signed(hit)}</button>
           {parseFormula(damage) ? <button type="button" disabled={locked} data-testid={'creature-damage-' + i}
-            aria-label={name + msg(' · Бросить урон ') + damage} title={name + msg(' · Урон ') + damage}
-            onClick={() => roll(msg('Урон · ') + name, damage)}>{damage.replace(/d/i, msg('к'))}</button>
+            aria-label={name + msg(' · Бросить урон ') + damage.replace(/d/gi, msg('к'))}
+            title={name + msg(' · Урон ') + damage.replace(/d/gi, msg('к'))}
+            onClick={() => roll(msg('Урон · ') + name, damage)}>{damage.replace(/d/gi, msg('к'))}</button>
             : <span title={damage ? msg('Фиксированный урон') : msg('Без броска урона')}>{damage || '—'}</span>}
         </div>;
       })}

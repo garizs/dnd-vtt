@@ -21,7 +21,7 @@ function rollEntry(view: View, roll: Roll): Entry {
   const roster = roll.visibility === 'gm' ? view.tokens : view.preview?.tokens;
   const target = roll.targetId && view.locationId === view.activeId && roster?.find(t => t.id === roll.targetId);
   const heading = target ? roll.author + ' → ' + target.name : roll.author;
-  const detail = roll.kind === 'physical' ? msg('Физический бросок') : roll.formula +
+  const detail = roll.kind === 'physical' ? msg('Физический бросок') : roll.formula.replaceAll('d', msg('к')) +
     (roll.mode === 'advantage' ? msg(' · Преимущество') : roll.mode === 'disadvantage' ? msg(' · Помеха') : '');
   return {
     key: roll.id, kind: 'roll', visibility: roll.visibility, heading, detail, total: roll.total,

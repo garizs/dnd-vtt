@@ -193,7 +193,7 @@ const phonePage = `<!doctype html><html lang="ru"><meta charset="utf-8">
   <button id="start" data-testid="rtt-start">Измерить задержку</button>
   <div id="result" data-testid="rtt-result" hidden>
     <span id="progress"></span><span id="count" data-testid="rtt-count"></span>
-    <div id="metrics" hidden>Медиана <span id="median" data-testid="rtt-median"></span> · p95 <span id="p95" data-testid="rtt-p95"></span></div>
+    <div id="metrics" hidden>Медиана <span id="median" data-testid="rtt-median"></span> · 95-й процентиль <span id="p95" data-testid="rtt-p95"></span></div>
   </div>
   <p id="notice" role="status"></p>
   <small>Только обмен сообщениями. Время хода и отрисовки сюда не входит.</small>

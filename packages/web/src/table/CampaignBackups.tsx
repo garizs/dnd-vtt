@@ -103,7 +103,7 @@ export function BackupPanel({ copies, disabled }: { copies: Copies; disabled: bo
   }
   const warning = error || copies.error || data?.warning;
   return <section className="backup-panel" data-testid="backup-panel">
-    <p>{msg('Стол сохраняет каждый подтверждённый ход. Отдельная копия создаётся в течение пяти минут после изменений и при завершении игры.')}</p>
+    <p>{msg('Стол сохраняет каждый подтверждённый ход. После изменений стол планирует копирование через четыре минуты. При завершении игры он запускает копирование без ожидания таймера.')}</p>
     <div className="campaign-actions">
       <button type="button" className="primary" disabled={locked || !data} data-testid="backup-now"
         onClick={() => void submit({ kind: 'copy' })}><Check />{msg('Создать копию')}</button>

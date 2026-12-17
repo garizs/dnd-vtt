@@ -104,12 +104,38 @@ async function run() {
     const itemBefore = await backpack(home);
     const deckBefore = await deck(home);
     await home.getByRole('button', { name: 'Меню', exact: true }).tap();
+    const downloadAttempt = await home.evaluateHandle(() => URL.createObjectURL);
+    await home.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true });
+      URL.createObjectURL = () => { throw new DOMException('Native error while saving', 'NotAllowedError'); };
+    });
+    await home.getByRole('button', { name: /^Сохранить героя/ }).tap();
+    const saveError = home.getByRole('status').getByText('Не удалось сохранить героя. Не удалось скачать файл. Проверьте, разрешены ли загрузки в браузере.');
+    await saveError.waitFor();
+    const saveMessage = await saveError.innerText();
+    await home.evaluate(original => { URL.createObjectURL = original; }, downloadAttempt);
+    await downloadAttempt.dispose();
     const wait = home.waitForEvent('download');
     await home.getByTestId('game-export').tap();
     const downloaded = await wait;
     const saved = JSON.parse(await readFile(await downloaded.path(), 'utf8'));
     assert.equal(saved.character.id, hero.id);
     assert(!JSON.stringify(saved).includes(hero.notes));
+    await home.getByTestId('game-export').tap();
+    await home.evaluate(() => {
+      HTMLAnchorElement.prototype.click = () => { throw new DOMException('Native error while starting download', 'NotAllowedError'); };
+      File.prototype.text = async () => { throw new DOMException('Native error while reading', 'NotReadableError'); };
+    });
+    await home.getByRole('button', { name: 'Заменить файл', exact: true }).tap();
+    const replacementError = home.getByRole('alert').getByText('Не удалось скачать файл. Проверьте, разрешены ли загрузки в браузере.');
+    await replacementError.waitFor();
+    const replacementMessage = await replacementError.innerText();
+    const receipt = await home.evaluate(id => JSON.parse(localStorage.getItem('dnd-sheet-v1')!).state.transfers[id], hero.id);
+    assert.equal(receipt.transferId, saved.transferId);
+    await home.getByTestId('result-input').setInputFiles(file('Мира.json', hero));
+    const readError = home.getByRole('alert').getByText('Импорт не выполнен. Не удалось прочитать файл. Сохраните его на устройстве и выберите снова.');
+    await readError.waitFor();
+    const readMessage = await readError.innerText();
     const gm = await browser.newPage();
     const tv = await browser.newPage();
     const game = await browser.newPage({ viewport: { width: 390, height: 820 }, hasTouch: true, isMobile: true });
@@ -138,7 +164,8 @@ async function run() {
     assert.equal(spellRules(after.first), rules);
     assert.equal(spellRules(after.second), rules);
     assert.equal(deckAfter, deckBefore);
-    return { before, after, itemBefore, itemAfter, deck: deckAfter, hero: saved.character.id, url: new URL(game.url()).pathname };
+    return { before, after, itemBefore, itemAfter, deck: deckAfter, saveMessage, replacementMessage, readMessage,
+      previousExportRetained: true, hero: saved.character.id, url: new URL(game.url()).pathname };
   } finally {
     await browser?.close();
     await Promise.all([server?.app.close(), site.close()]);

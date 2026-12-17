@@ -74,13 +74,13 @@ it('keeps the newest batch in order and reveals private rolls only inside the GM
   const frame = { ...gm, rolls: [secret, roll('zero'), roll('saved')] };
   const feed = updateSessionFeed(loaded, frame)!;
   expect(feed.entries[0]).toMatchObject({
-    kind: 'roll', visibility: 'gm', heading: 'Тайный автор → Вожак', detail: '1d20+7 · Преимущество', total: 27,
+    kind: 'roll', visibility: 'gm', heading: 'Тайный автор → Вожак', detail: '1к20+7 · Преимущество', total: 27,
   });
   expect(feed.entries[1]).toMatchObject({ heading: 'Ира → ???', total: 0, summary: '0 · Ира · Физический бросок' });
   expect(JSON.stringify(feed)).not.toMatch(/broadcast-key|Записка мастера|Правила мастера/);
   const collapsed = renderToStaticMarkup(<SessionFeed entries={feed.entries} />);
   expect(collapsed).toContain('Тайный бросок');
-  expect(collapsed).not.toMatch(/Тайный автор|Вожак|1d20|session-feed-entry/);
+  expect(collapsed).not.toMatch(/Тайный автор|Вожак|1к20|session-feed-entry/);
   expect(updateSessionFeed(feed, { ...frame, rolls: frame.rolls.slice(1) })!.entries).toEqual(feed.entries);
 });
 
