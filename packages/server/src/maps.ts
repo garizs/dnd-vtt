@@ -7,6 +7,7 @@ import { fits, span } from '@vtt/shared/table/footprint.ts';
 import { reliefFits, reliefSchema, spansRelief } from '@vtt/shared/table/relief.ts';
 import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
 import { UvttInputError } from '@vtt/shared/table/uvtt.ts';
+import { maxLights } from '@vtt/shared/table/lighting.ts';
 import { MapInputError, MapTiles, maxMapBytes, tileSize } from './map-tiles.ts';
 import { currentScene, type Campaign, type Scene } from './locations.ts';
 import { resizeTerrain, sourceTerrain } from './terrain.ts';
@@ -20,7 +21,11 @@ function source(id: string, info: Info, preview: string) {
   const { width, height, uvtt } = info;
   const initial = uvtt && fitGrid(info, { ...defaultGrid, ...uvtt.grid });
   if (uvtt && !initial) throw new MapInputError('Сетка Universal VTT выходит за пределы допустимого размера.');
-  return { id, width, height, preview, initial, uvtt: !!uvtt, warnings: uvtt?.warnings };
+  const warnings = uvtt?.warnings?.slice();
+  if (uvtt && uvtt.lights.filter(s => s.intensity && s.range).length > maxLights) {
+    warnings?.push(`Будут учтены первые ${maxLights} активных источника света в пределах поля.`);
+  }
+  return { id, width, height, preview, initial, uvtt: !!uvtt, warnings };
 }
 
 // Never use the private source hash as a public URL. A request is bound to a

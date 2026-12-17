@@ -13,6 +13,7 @@ import { MapTiles } from './map-tiles.ts';
 import { loadCampaign, migrateHealth, type Campaign } from './locations.ts';
 import { checkPendingMove } from './opportunities.ts';
 import { sourceTerrain } from './terrain.ts';
+import { initialLighting } from './vision.ts';
 import { registerLibrary } from './library.ts';
 import { ReliefLibrary } from './relief-library.ts';
 
@@ -90,6 +91,9 @@ function readGame(game: Game) {
     // Earlier saves kept all UVTT metadata in map_sources. An explicitly
     // empty wall list is already edited and must not be repopulated.
     if (!scene.terrain && scene.asset) scene.terrain = sourceTerrain(scene, game.maps);
+    if (scene.lightingRevision == null && !scene.lighting && scene.asset && scene.grid) {
+      scene.lighting = initialLighting(game.maps.info(scene.asset)?.uvtt, scene.grid);
+    }
     checkPendingMove(scene, campaign);
   }
   const migrated = migrateHealth(campaign);

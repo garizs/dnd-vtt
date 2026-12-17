@@ -156,8 +156,9 @@ function compute(campaign: VisionRules, scene: Scene) {
   const heroes = publicTokens.filter(t => t.kind === 'hero');
   const players = new Map<string, Vision>();
   const visible = new Set<string>();
-  if (!scene.initiative || !scene.tokens.some(t => t.kind === 'hero')) {
-    // Outside combat (and before the first hero arrives) the GM directs the screen.
+  if (!scene.initiative) {
+    // Outside combat the GM directs the screen. In a fight the absence
+    // of an observer must never reveal an otherwise unseen opponent.
     for (const token of publicTokens) visible.add(token.id);
     return { players, display: { visible } as Vision, manual: true };
   }

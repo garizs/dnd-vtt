@@ -123,19 +123,27 @@ it('clips fractional UVTT origins once and distinguishes old saves from delibera
   const source = JSON.parse(uvtt.toString());
   source.resolution.map_origin = { x: 10.75, y: 8.25 };
   source.line_of_sight = [[{ x: 10.75, y: 11 }, { x: 17, y: 11 }]];
+  source.lights[0].position = { x: 13.25, y: 10.5 };
+  source.environment = { ambient_light: '000000' };
   const asset = await upload(session, Buffer.from(JSON.stringify(source)), true);
   const shifted = { ...grid, cols: 15, rows: 8, offsetX: 20, offsetY: 60 };
   const expected = [{ kind: 'wall', from: { x: 0, y: 2 }, to: { x: 6, y: 2 } }];
   ack(await gm.send({ ...calibrate(gm, asset.id), grid: shifted }));
   expect(gm.view.terrain?.walls).toEqual(expected);
+  const lighting = { ambient: 'dark', darkvision: {}, sources: [{ at: { x: 2, y: 1 }, bright: 15, dim: 15 }] } as const;
+  expect(gm.view.lighting).toEqual(lighting);
   await session.app.close();
   const db = new DatabaseSync(path);
   try {
-    db.exec(`UPDATE journal SET snapshot = json_remove(snapshot, '$.scenes[0].terrain', '$.scenes[0].terrainRevision')
+    db.exec(`UPDATE journal SET snapshot = json_remove(snapshot, '$.scenes[0].terrain', '$.scenes[0].terrainRevision',
+      '$.scenes[0].lighting', '$.scenes[0].lightingRevision')
       WHERE id = (SELECT max(id) FROM journal)`);
   } finally { db.close(); }
   const old = await setup(path);
   expect(old.gm.view.terrain?.walls).toEqual(expected);
+  expect(old.gm.view.lighting).toEqual(lighting);
+  ack(await old.gm.send({ type: 'lighting', context: old.gm.view.locationId, revision: old.gm.view.lightingRevision!,
+    lighting: { ...lighting, sources: [] } }));
   const edit = (client: Client) => ({
     type: 'terrain' as const, context: client.view.locationId,
     revision: client.view.terrainRevision!, mapRevision: client.view.mapRevision!,
@@ -144,6 +152,7 @@ it('clips fractional UVTT origins once and distinguishes old saves from delibera
   await old.app.close();
   const clean = await setup(path);
   expect(clean.gm.view.terrain?.walls).toEqual([]);
+  expect(clean.gm.view.lighting?.sources).toEqual([]);
   expect(clean.tv.view.ink).toBeUndefined();
   ack(await clean.gm.send({ ...edit(clean.gm), change: { kind: 'reset' } }));
   expect(clean.gm.view.terrain?.walls).toEqual(expected);
@@ -185,7 +194,7 @@ it('keeps UVTT geometry in SQLite and restores the selected map, grid and player
   for (const { key: token, client } of viewers) {
     denied(await get(app, current, token));
     const frames = JSON.stringify(client.traffic);
-    for (const secret of [png.toString('base64'), asset.preview, 'Секретный вход', 'FF86AACC', '"uvtt"', '"walls"', '"lights"']) {
+    for (const secret of [png.toString('base64'), asset.preview, 'Секретный вход', 'FF86AACC', '"uvtt"', '"walls"', '"lights"', '"lighting"']) {
       expect(frames).not.toContain(secret);
     }
   }

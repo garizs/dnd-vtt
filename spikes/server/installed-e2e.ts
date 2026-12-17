@@ -402,6 +402,11 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     async function select(name: string) {
       await reopened.getByRole('button', { name: 'К списку' }).tap();
       await reopened.locator('button.card').filter({ hasText: name }).tap();
+      if (name === mage.name) {
+        await reopened.getByTestId('hud-turn').waitFor();
+        assert.equal((await saved(reopened)).currentId, id);
+        return;
+      }
       await reopened.locator('.topbar').getByText(name, { exact: true }).waitFor();
       await navigate(reopened, 'Бой');
     }

@@ -129,6 +129,11 @@ try {
   assert.equal(await piece(hero.id).and(map.locator('.area-hit')).count(), 0);
   assert.equal(await piece(ally).getAttribute('data-aim-risk'), 'true');
   assert.equal(await piece(hidden).count(), 0);
+  assert(await map.locator('.piece.area-hit').evaluateAll(hits => hits.length > 0 && hits.every(hit => {
+    const frame = hit.closest('.scroller')!.getBoundingClientRect();
+    const box = hit.getBoundingClientRect();
+    return box.bottom <= frame.bottom + 1 && box.top >= frame.top - 1;
+  })), 'При повороте конуса цели должны оставаться в кадре.');
   await capture('03-cone-landscape');
   await phone.setViewportSize(portrait);
   await capture('04-cone-portrait');

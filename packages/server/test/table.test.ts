@@ -173,7 +173,8 @@ it('checks advance permissions, hides private scores, preserves the active budge
 });
 
 it('keeps a hidden reinforcement out of the traffic and appends it only on reveal', async () => {
-  const { gm, tv } = await setup();
+  const { gm, tv, player, code } = await setup();
+  accepted(await player.send({ type: 'join', code, ...hero }));
   await gm.send({ type: 'turn', id: gm.view.tokens[0]!.id });
   const previous = tv.traffic.length;
   const revision = gm.view.initiative!.revision;

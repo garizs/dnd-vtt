@@ -56,10 +56,11 @@ function MapContainer({ spell, immersive, hud, choosing, children }: { spell?: b
 type MapBoardProps = ComponentProps<typeof Board> & {
   me: Token; hint: string; onArrow?: (dx: number, dy: number) => Cell;
   focusTarget?: Token;
+  focusArea?: Area;
   previewArea?: (area?: Area) => void;
 };
 
-function MapBoard({ me, hint, onArrow, focusTarget, previewArea, ...board }: MapBoardProps) {
+function MapBoard({ me, hint, onArrow, focusTarget, focusArea, previewArea, ...board }: MapBoardProps) {
   const { view, placement } = board;
   const grid = view.grid ?? defaultGrid;
   const { scroller, zoom, toggleZoom, pinching } = useMapZoom(grid.cols, grid.rows);
@@ -83,15 +84,12 @@ function MapBoard({ me, hint, onArrow, focusTarget, previewArea, ...board }: Map
 
   // Board normally re-centres on the hero when its viewport changes. On the
   // separate targeting map keep the latest visible choice in frame instead.
-  const origin = useRef<Cell | undefined>(undefined);
-  useLayoutEffect(() => { origin.current = placement?.preview?.origin; });
   const focusId = focusTarget?.id;
-  const aiming = !!placement;
   useLayoutEffect(() => {
     const frame = scroller.current!;
-    if (!zoom || (!focusId && !aiming)) return;
+    if (!zoom || (!focusId && !focusArea)) return;
     function reveal() {
-      if (frame.hasAttribute('data-map-gesture')) return;
+      if (frame.hasAttribute('data-map-gesture') || frame.querySelector('.area-aim:active')) return;
       const rect = frame.getBoundingClientRect();
       const piece = focusId && frame.querySelector<HTMLElement>('.piece[data-id="' + CSS.escape(focusId) + '"]');
       if (piece) {
@@ -100,12 +98,12 @@ function MapBoard({ me, hint, onArrow, focusTarget, previewArea, ...board }: Map
           box.top >= rect.top && box.bottom <= rect.top + frame.clientHeight) return;
         frame.scrollBy(box.left + box.width / 2 - rect.left - frame.clientWidth / 2,
           box.top + box.height / 2 - rect.top - frame.clientHeight / 2);
-      } else if (origin.current) {
+      } else if (focusArea) {
         const map = frame.querySelector('.board')!.getBoundingClientRect();
         // After a rotation show the intersection and the visible hits together.
         // Looking at the rendered pieces also accounts for tiny and large figures.
-        let left = map.left + origin.current.x * map.width / grid.cols;
-        let top = map.top + origin.current.y * map.height / grid.rows;
+        let left = map.left + focusArea.origin.x * map.width / grid.cols;
+        let top = map.top + focusArea.origin.y * map.height / grid.rows;
         let right = left, bottom = top;
         for (const hit of frame.querySelectorAll('.piece.area-hit')) {
           const box = hit.getBoundingClientRect();
@@ -118,11 +116,11 @@ function MapBoard({ me, hint, onArrow, focusTarget, previewArea, ...board }: Map
           (top + bottom - frame.clientHeight) / 2 - rect.top);
       }
     }
-    if (focusId || aiming) reveal();
+    reveal();
     const observer = new ResizeObserver(reveal);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [zoom, focusId, aiming, grid.cols, grid.rows, scroller]);
+  }, [zoom, focusId, focusArea, grid.cols, grid.rows, scroller]);
 
   // AimArea starts on pointerdown. The first finger may instead be the
   // beginning of a pinch. Preview drags locally and commit only a solo lift.
@@ -337,7 +335,7 @@ export function SpellMap({ view, images, disabled, aoe, range, value, onChange, 
     </div>}
     <p className="aim-hint">{aoe && !preset ? msg('Для этой области нет шаблона. Укажите цели вручную.') : hint}</p>
     <MapBoard view={view} spellTokens={tokens} images={images} me={me} placement={placement}
-      focusTarget={focusTarget} previewArea={setDraft}
+      focusTarget={focusTarget} focusArea={template} previewArea={setDraft}
       aimOverlay={center => <AimLayer actor={me} targets={selected} origin={preview?.origin} grid={grid}
         range={range} alternating={view.alternating} center={center} />}
       aimRisk={new Set(risk.map(t => t.id))}

@@ -12,6 +12,7 @@ import { ack, connect, database, setup } from './table-fixture.ts';
 type Client = Awaited<ReturnType<typeof connect>>;
 const xy = (x: number, y = 4) => ({ x, y });
 const enemy = 'Полуночный дозор';
+const portrait = 'data:image/jpeg;base64,/9j/YWJj';
 const roll = (targetId: string) => ({
   type: 'roll', targetId, visibility: 'public', roll: { kind: 'physical', total: 19 },
 } as const);
@@ -34,6 +35,7 @@ function absent(id: string, ...clients: Client[]) {
     const json = JSON.stringify(client.traffic);
     expect(json).not.toContain(id);
     expect(json).not.toContain(enemy);
+    expect(json).not.toContain(portrait);
     expect(json).not.toMatch(/"lighting"|"heroSight"|Секретный приказ/);
   }
 }
@@ -49,12 +51,25 @@ async function encounter(path?: string) {
   const first = ack(await player.send({ ...join, name: 'Мира' }));
   const back = ack(await second.send({ ...join, name: 'Лия' }));
   await place(gm, back.id!, xy(2, 0));
-  ack(await gm.send({ type: 'add', at: xy(8), name: enemy, color: colors[4], speed: 30,
+  ack(await gm.send({ type: 'add', at: xy(8), name: enemy, portrait, color: colors[4], speed: 30,
     hp: 24, ac: 11, note: 'Секретный приказ', hidden: true }));
   const id = gm.view.tokens.find(t => t.name === enemy)!.id;
   ack(await gm.send({ type: 'turn', id: first.id! }));
   return { ...table, second, first, back, id };
 }
+
+it('does not reveal the whole encounter during a combat with no observer on the board', async () => {
+  const { gm, tv } = await setup();
+  const enemy = gm.view.tokens[0]!.id;
+  expect(sees(tv, enemy)).toBe(true);
+  ack(await gm.send({ type: 'turn', id: enemy }));
+  expect(tv.view.tokens).toEqual([]);
+  expect(tv.view.initiative?.order).toEqual([]);
+  expect(tv.view.turn).toBeNull();
+  expect(sees(gm, enemy)).toBe(true);
+  ack(await gm.send({ type: 'turn', id: null }));
+  expect(sees(tv, enemy)).toBe(true);
+});
 
 it('limits live messages, queue, targets, signals and damage to witnesses and the shared TV', async () => {
   const { gm, player, second, tv, app, id, first, back } = await encounter();
@@ -77,6 +92,7 @@ it('limits live messages, queue, targets, signals and damage to witnesses and th
   expect(gm.view.heroSight![back.id!]).not.toContain(id);
   for (const client of [player, tv]) {
     expect(sees(client, id)).toBe(true);
+    expect(JSON.stringify(client.traffic)).toContain(portrait);
     expect(client.view.initiative?.order).toContain(id);
   }
   expect(await second.send(roll(id))).toEqual(denied);
