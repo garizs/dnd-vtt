@@ -1,4 +1,5 @@
 /** Run after lab:build. Four independent browsers. Save only public counts and rendered game screens. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -181,11 +182,11 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   const fog = paintFog(undefined, grid, { kind: 'rect', points: [point(12, 0), point(15, 8)], radius: 0 }, false);
   await update({ type: 'fog', mask: fog, revision: master.latest().fogRevision!, mapRevision: master.latest().mapRevision! });
   await gm.locator('.person').getByText('Мира', { exact: true }).click();
+  for (const hero of [sheet, phone]) await battlePhone(hero, { width: 844, height: 390 });
   cursor.splice(0, cursor.length, ...clients.map(frame));
   await gm.getByText('Передать ход', { exact: true }).click();
   for (const hero of [sheet, phone]) {
     await hero.getByTestId('hud-resources').waitFor();
-    await hero.setViewportSize({ width: 844, height: 390 });
     await hero.locator('.tile-layer img[src^="blob:"]').first().waitFor();
   }
   assert.equal(owner.latest().self, mira);
@@ -293,6 +294,25 @@ await rehearseTable(folder, async ({ gm, tv, sheet, phone, master, display, owne
   const strike = { natural: hit.attack.natural, total: hit.attack.total, hit: hit.hit, critical: hit.critical,
     formula: hit.damage?.kind === 'digital' ? hit.damage.formula : undefined,
     damage: hit.amount, before, after, undone: true };
+  // SRD 5.1 p. 307. The comma before the save must not disable the crossbow.
+  const drow = await update({ ...monsterDetails('drow')!.mob, type: 'add', at: point(2, 1), hidden: false });
+  assert(drow);
+  await update({ type: 'turn', id: drow });
+  await gm.locator('.details').getByText('Эльф-дроу', { exact: true }).first().waitFor();
+  await gm.getByTestId('creature-attack').click();
+  await gm.getByTestId('creature-weapon').selectOption('1');
+  await gm.getByTestId('creature-target').selectOption(mira);
+  await gm.getByText(/30\/120 фт/).first().waitFor();
+  await shots(gm, '11-crossbow');
+  await gm.getByTestId('creature-apply').click();
+  await gm.getByTestId('creature-applied').waitFor();
+  const crossbow = master.latest().outcome!;
+  assert.equal(crossbow.actor, drow);
+  assert.equal(crossbow.results[0]?.attack?.kind, 'digital');
+  assert.match(crossbow.rider!, /Сл 13/);
+  for (const observer of [owner, guest, display]) {
+    assert(!JSON.stringify(observer.received).includes('отдельно проверьте яд'));
+  }
   const report = { reports, tiles, strike, reconnect: true, ambient: true, darkvision: true, localLight: true, frames: clients.map(frame) };
   await writeFile(resolve(dest, 'vision.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));

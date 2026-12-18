@@ -1,4 +1,5 @@
 /** Run after building the table and /sheet/. Four separate Chromium sessions, in-memory campaign. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -55,6 +56,8 @@ async function joinSheet(gm: Page, sheet: Page, origin: string, code: string, op
   const session = sheet.getByTestId('sheet-session');
   await session.locator('.session-profile').getByText('Инициатива +2', { exact: true }).waitFor();
   if (guest) await session.getByTitle('Сиреневый').tap();
+  // Admission can open the combat tab automatically.
+  await battlePhone(sheet);
   await session.getByTestId('sheet-join').tap();
   // The game edition sends a saved character. The real GM must grant this
   // initial seat even when the room permits immediate quick joins.
@@ -100,6 +103,7 @@ async function connect(browser: Browser, origin: string, key: string, errors: Er
     await phone.getByLabel('Имя').fill('Ивар');
     await phone.getByLabel('Скорость').fill('30');
     await phone.getByTitle('Сиреневый').tap();
+    await battlePhone(phone);
     await phone.getByText('Войти в игру').tap();
     await phone.locator('.phone').waitFor();
   }

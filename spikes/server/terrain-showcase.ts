@@ -1,6 +1,7 @@
 /** node spikes/server/terrain-showcase.ts ../work/clearing.png ../work/relief-show
  * One hand-marked 3:2 illustration. All edits, previews and movement use the
  * shipped UI. The WebSocket observers below only read the real traffic. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -290,6 +291,7 @@ async function seat() {
   await sheet.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
+  await battlePhone(sheet);
   await sheet.getByTestId('sheet-join').tap();
   const waiting = sheet.getByTestId('lobby-waiting');
   await waiting.or(sheet.getByTestId('sheet-connected')).waitFor();
@@ -317,6 +319,10 @@ async function seat() {
   await map.locator('.tile-layer img[src^="blob:"]').first().waitFor();
   assert.equal(owner.latest().locationName, name);
   assert.equal(owner.latest().turn, id);
+  // The two sockets deliver the turn independently. Take the GM baseline
+  // only after the master also confirms which hero owns the turn.
+  await board.locator('.piece.active[data-id="' + id + '"]').waitFor();
+  assert.equal(master.latest().turn, id);
   return id;
 }
 async function tapDestination(at: Cell) {
@@ -327,9 +333,10 @@ async function tapDestination(at: Cell) {
   assert(x >= clip.x && x < clip.x + clip.width && y >= clip.y && y < clip.y + clip.height);
   await sheet.touchscreen.tap(x, y);
 }
-async function landscape() {
-  await sheet.setViewportSize({ width: 915, height: 412 });
-  await map.getByRole('button', { name: 'Вся карта' }).tap();
+async function frameRoute(width = 900) {
+  if (await map.locator('.board.enlarged').isVisible()) {
+    await map.getByRole('button', { name: 'Вся карта' }).tap();
+  }
   const overview = map.locator('.board:not(.enlarged)');
   await overview.waitFor();
   const b = await overview.boundingBox();
@@ -340,7 +347,7 @@ async function landscape() {
   const x = b.x + b.width / 2, y = b.y + b.height * 8.5 / rows;
   for (let i = 0; i <= 5; i++) {
     const progress = i / 5;
-    const r = b.width / 6 + (900 - b.width) / 6 * progress;
+    const r = b.width / 6 + (width - b.width) / 6 * progress;
     await cdp.send('Input.dispatchTouchEvent', {
       type: i ? 'touchMove' : 'touchStart',
       touchPoints: [0, 1].map(id => ({ id, x: x + (id ? r : -r), y: y + (157 - y) * progress })),
@@ -377,11 +384,12 @@ async function rehearse(detour: Route) {
   assert.deepEqual(await probe('gm-player', road, true), detour);
   const first = await stoppingPoint(detour, 6, 30);
   await field('close').click();
+  await frameRoute();
   await capture(sheet, 'player-road');
   await preview(detour, 'player-route');
   await first.checkPlayer();
   await map.locator('.route-preview button.icon').last().tap();
-  await landscape();
+  await frameRoute(720);
   await preview(detour, 'player-overview');
   await map.getByTestId('move-partial').check();
   await map.getByTestId('move-partial-confirm').waitFor();
@@ -389,10 +397,6 @@ async function rehearse(detour: Route) {
   assert(!owner.sent.some(c => c.type === 'move'));
   assert.deepEqual(actor(), before);
   await map.locator('.route-preview button.icon').last().tap();
-  await map.getByRole('button', { name: 'Вся карта' }).tap();
-  await sheet.setViewportSize({ width: 412, height: 915 });
-  await map.getByTestId('hud-focus').tap();
-  await map.locator('.board.enlarged').waitFor();
   await field('open').click();
   await field('tab-edge').click();
   await field('stairs').click();
@@ -405,6 +409,7 @@ async function rehearse(detour: Route) {
   assert.equal(reliefStep(value, point(road.x, south), stairs), 'open');
   assert.equal(value.edges[stairs.x + ',' + stairs.y + ',S'], 'stairs');
   assert.deepEqual(actor(), before);
+  await frameRoute();
   await preview(shortcut, 'player-stairs', true);
   await map.getByTestId('move-confirm').tap();
   await board.getByTitle('Мира · ' + coord(goal)).waitFor();
@@ -417,7 +422,7 @@ async function rehearse(detour: Route) {
   assert.deepEqual(back, { path: [...shortcut.path].reverse(), cost: shortcut.cost });
   const last = await stoppingPoint(back, 2, 10);
   await field('close').click();
-  await map.getByTestId('hud-focus').tap();
+  await frameRoute();
   await tapDestination(road);
   await last.checkPlayer();
   // Block the last pass on the real meadow after the mobile preview.

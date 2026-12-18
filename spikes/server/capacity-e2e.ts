@@ -30,7 +30,7 @@ const config = {
   players: full ? 8 : 1, gm: mode !== '--smoke-tv', displays: full ? 2 : Number(mode === '--smoke-tv'),
   tokens: full ? 300 : 16, warmup: full ? 8 : 1, moves: full ? 80 : 4, limitMs: 150,
   grid: { ...defaultGrid, cols: 32, rows: 18, cellPx: 32 },
-  mobile: { width: 393, height: 852 }, desktop: { width: 1920, height: 1080 }, deviceScaleFactor: 1,
+  mobile: { width: 852, height: 393 }, desktop: { width: 1920, height: 1080 }, deviceScaleFactor: 1,
 };
 const { cols, rows, cellPx } = config.grid;
 const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
@@ -161,7 +161,7 @@ async function arm(client: Client, actor: Token, to: Cell, sender: boolean) {
     const measurement = new Promise<Frame | null>(resolve => {
       let first = 0, arrived = false, finished = false;
       const observer = new win.MutationObserver(() => {
-        if (el.getAttribute('title') !== title) return;
+        if (!el.getAttribute('title')?.startsWith(title + ' · ')) return;
         observer.disconnect();
         win.requestAnimationFrame(tick);
       });
@@ -197,6 +197,11 @@ async function move(clients: Client[], sender: Client, actor: Token): Promise<Sa
   await sender.page.getByTestId('table-map').locator('.scroller').press(to.x === 3 ? 'ArrowRight' : 'ArrowLeft');
   const button = sender.page.getByTestId('move-confirm').filter({ hasText: coord(to) });
   await button.waitFor();
+  // Wait for the full-screen map to paint the route before timing the tap.
+  await sender.board.locator('.piece[data-id="' + actor.id + '"]').evaluate(async el => {
+    const doc = el.ownerDocument, win = doc.defaultView!;
+    await new Promise<void>(done => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done())));
+  });
   await Promise.all(clients.map(client => arm(client, actor, to, client === sender)));
   await button.tap();
   const frames = await Promise.all(clients.map(async client => {
@@ -256,7 +261,8 @@ async function run(browser: Browser, host: Host) {
   for (let i = 1; i <= config.displays; i++) await (await open('tv-' + i)).goto(origin + '/display#' + scene.display);
   for (const { name, board } of clients) {
     stage = 'поле ' + name;
-    await board.scrollIntoViewIfNeeded();
+    // A fully visible element can still sit behind the sheet's sticky controls.
+    await board.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
     await board.locator('.piece').nth(config.tokens - 1).waitFor();
     check(await board.locator('.piece').count() === config.tokens, 'Неверное число фигур');
     await board.locator('.tile-layer img[src^="blob:"]').first().evaluate(img => img.decode());
@@ -265,6 +271,7 @@ async function run(browser: Browser, host: Host) {
     const index = i % config.players;
     stage = 'перемещение ' + (i + 1) + ' от ' + clients[index]!.name;
     const sample = await move(clients, clients[index]!, scene.heroes[index]!);
+    await clients[index]!.board.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
     check(!faults.size, [...faults].join(', '));
     if (i >= config.warmup) samples.push(sample);
   }

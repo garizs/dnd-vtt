@@ -191,10 +191,10 @@ export async function rehearseLocations(gm: Page, tv: Page, players: Page[], cap
   assert.equal(requests.length, 0);
   await tv.locator('[data-initiative-role=current]').getByText('Мира').waitFor();
   assert.equal(await tv.getByText(second).count(), 0);
-  await player.locator('footer').getByText(first, { exact: false }).waitFor();
+  await player.getByTestId('table-map').getByRole('group', { name: first + ' · ' }).waitFor();
   await select(second);
   await tv.locator(tile).waitFor();
-  await player.locator('footer').getByText(second, { exact: false }).waitFor();
+  await player.getByTestId('table-map').getByRole('group', { name: second + ' · ' }).waitFor();
   await gm.frameLocator('.soundtrack iframe').getByText('Тест встраивания YouTube').waitFor();
   const box = await music.boundingBox();
   assert(box && box.width >= 200 && box.height >= 200 && box.y + box.height <= gm.viewportSize()!.height);
@@ -218,7 +218,7 @@ export async function rehearseLocations(gm: Page, tv: Page, players: Page[], cap
   assert.equal(requests.length, 1);
   assert.equal(await music.getAttribute('src'), url.href);
   await gm.getByTestId('broadcast-curtain').click();
-  await player.locator('footer').getByText(third, { exact: false }).waitFor();
+  await player.getByTestId('table-map').getByRole('group', { name: third + ' · ' }).waitFor();
   await gm.frameLocator('.soundtrack iframe[src*="abcdefghijk"]').getByText('Тест встраивания YouTube').waitFor();
   assert.equal(requests.length, 2);
   await gm.getByTitle('Остановить музыку').click();
@@ -232,7 +232,7 @@ export async function rehearseLocations(gm: Page, tv: Page, players: Page[], cap
   await library.click();
   await select(first);
   await tv.locator('[data-initiative-role=current]').getByText('Мира').waitFor();
-  await player.locator('footer').getByText(first, { exact: false }).waitFor();
+  await player.getByTestId('table-map').getByRole('group', { name: first + ' · ' }).waitFor();
   assert.equal(requests.length, 3);
   assert(requests.every(request => request.gm));
   for (const page of [tv, ...players]) assert.equal(await page.locator('iframe').count(), 0);

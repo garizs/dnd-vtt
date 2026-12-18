@@ -304,7 +304,7 @@ function Combat(props: TableCombatProps) {
   const set = useStore(s => s.setRollMode);
   if (!bound || !view) return null;
   const me = view.tokens.find(t => t.id === view.self);
-  const disconnected = !ready && !!view.initiative;
+  const disconnected = !ready;
   return <section className="session-card" data-testid="sheet-connected">
     <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b></div>
     <div className="map-alerts" data-offline={disconnected || undefined}>
@@ -335,14 +335,14 @@ function Combat(props: TableCombatProps) {
       }) }} />}
     </div>
     {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
-    {!view.initiative && <><FigureLegend view={view} /><SignalSettings /></>}
   </section>;
 }
 
 function Turn({ sheet, c, interactionOnly }: TableCombatProps & { interactionOnly?: boolean }) {
   const { view, disabled: busy, send } = useSession();
   const token = view?.tokens.find(t => t.id === view.self);
-  if (!view?.initiative || !token) return null;
+  if (!view || !token) return null;
+  if (!view.initiative) return interactionOnly ? null : <><FigureLegend view={view} /><SignalSettings /></>;
   const disabled = busy || incapacitated(token.movement?.conditions);
   const actions = actionsOf(token);
   const mine = view.turn === token.id;

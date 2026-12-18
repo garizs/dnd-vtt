@@ -8,6 +8,7 @@ const positive = points.min(1);
 export const healthChange = z.discriminatedUnion('kind', [
   // PHB 2014 p. 197. Critical refers to failures at 0 HP. The input is final damage.
   z.object({ kind: z.literal('damage'), amount: positive, critical: z.literal(true).optional() }),
+  z.strictObject({ kind: z.literal('deathSave') }),
   z.object({ kind: z.literal('heal'), amount: positive }),
   z.object({ kind: z.literal('temp'), amount: points }),
   z.object({ kind: z.literal('clear') }),
@@ -31,6 +32,8 @@ export function changeHealth(hp: Health | undefined, change: HealthChange): Heal
   if (change.kind === 'set') return { current: change.current, max: change.max, temp: change.temp };
   if (!hp?.max) return undefined;
   switch (change.kind) {
+    // The server resolves the face and possible recovery in the same transaction.
+    case 'deathSave': return hp.current === 0 ? { ...hp } : undefined;
     case 'temp': return { ...hp, temp: change.amount };
     case 'heal': return { ...hp, current: Math.min(hp.max, hp.current + change.amount) };
     case 'damage': {

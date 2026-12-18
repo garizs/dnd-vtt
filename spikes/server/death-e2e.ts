@@ -46,8 +46,37 @@ await rehearseTable('death-e2e', async ({ gm, sheet, mira, profile, master, owne
   await saved(5, 0);
   await undo.click();
   await saved(0, 1);
+  await hero.click();
+  await gm.getByTestId('death-roll').click();
+  await gm.getByTestId('death-status').filter({ hasText: /к20 · \d+/ }).waitFor();
+  await capture(gm, 'gm-save');
+  const rolled = master.latest().tokens.find(t => t.id === mira)!;
+  assert(rolled.deathRoll && rolled.deathRoll >= 1 && rolled.deathRoll <= 20);
+  assert.deepEqual(rolled.deathSaves, owner.latest().sheet?.deathSaves);
+  await gm.keyboard.press('Escape');
+  await undo.click();
+  await saved(0, 1);
+
+  // Physical faces exercise the actual roll callback and the server acknowledgement.
+  await sheet.getByTestId('hud-hp').tap();
+  const save = sheet.getByRole('button', { name: 'Спасбросок от смерти', exact: true });
+  for (const face of [10, 20]) {
+    await save.tap();
+    await sheet.getByTestId('sheet-roll-physical').tap();
+    await sheet.getByTestId('sheet-roll-input').fill(String(face));
+    await sheet.getByTestId('sheet-roll-private').tap();
+    await sheet.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
+    if (face === 10) {
+      await sheet.locator('.death-saves .dot.on').first().waitFor();
+      await capture(sheet, 'sheet-save');
+      assert.deepEqual(master.latest().tokens.find(t => t.id === mira)?.deathSaves, { ok: 1, fail: 1 });
+    } else {
+      await saved(1, 0);
+      assert(!master.latest().tokens.find(t => t.id === mira)?.deathSaves);
+    }
+  }
   for (const client of [guest, display]) {
-    assert(!/deathSaves|healthTarget|"critical"/.test(JSON.stringify(client.received)));
+    assert(!/deathSaves|deathRoll|healthTarget|"critical"/.test(JSON.stringify(client.received)));
   }
 });
 console.log('Здоровье при 0 хитов, критическое попадание, лечение и отмена в листе проверены.');

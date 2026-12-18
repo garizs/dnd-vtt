@@ -99,6 +99,10 @@ export function TileLayer({ view }: { view: View }) {
     const resize = new ResizeObserver(schedule);
     resize.observe(layer);
     if (scroller) resize.observe(scroller);
+    // Closing a sheet conflict can move the map into view without scrolling
+    // or resizing it. Recompute the visible tiles when its viewport returns.
+    const visibility = scroller ? new win.IntersectionObserver(schedule, { threshold: [0, 1] }) : undefined;
+    if (scroller) visibility?.observe(scroller);
     const transform = new MutationObserver(schedule);
     if (win.frameElement) transform.observe(win.frameElement, { attributes: true, attributeFilter: ['style'] });
     win.addEventListener('scroll', schedule, true);
@@ -111,6 +115,7 @@ export function TileLayer({ view }: { view: View }) {
       if (url) URL.revokeObjectURL(url);
       win.cancelAnimationFrame(animation);
       resize.disconnect();
+      visibility?.disconnect();
       transform.disconnect();
       win.removeEventListener('scroll', schedule, true);
       localScroll?.removeEventListener('scroll', schedule);

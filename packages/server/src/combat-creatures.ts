@@ -26,13 +26,17 @@ function weapons(token: Token) {
     const kind = /\. (Melee or Ranged|Ranged|Melee) Weapon Attack:/.exec(line)?.[1];
     // Compound, conditional and alternative damage, special targeting and
     // spell attacks remain manual. A post-hit rider is a separate GM step.
-    const hit = /one (?:target|creature)\. Hit: \d+(?: \([^)]+\))? ([a-z]+) damage\.(.*)$/.exec(line);
+    // SRD 5.1 p. 307 (drow). A comma before a poison save ends a single
+    // damage roll just like a period. Do not accept arbitrary comma clauses.
+    const hit = /one (?:target|creature)\. Hit: \d+(?: \([^)]+\))? ([a-z]+) damage(?:\.|,(?= and the target must succeed on a DC \d+ Constitution saving throw or be poisoned\b))(.*)$/.exec(line);
     if (!hit || !kind) return null;
     const distance = /range (\d+)(?:\/(\d+))? ft/.exec(line);
     if ((kind !== 'Melee' && !distance) || (kind !== 'Ranged' && attack.reach == null)) return null;
     const range = distance ? { normal: Number(distance[1]), long: distance[2] ? Number(distance[2]) : undefined } : undefined;
     const reach = kind === 'Ranged' ? undefined : attack.reach;
-    const rider = hit[2]?.trim() ? 'После попадания проверьте дополнительный эффект в описании атаки.' : undefined;
+    const rider = m.id === 'drow' && original.name === 'Hand Crossbow'
+      ? 'При попадании отдельно проверьте яд. Спасбросок Телосложения Сл 13. При провале цель отравлена на 1 час, при итоге 8 или ниже также без сознания. Цель проснётся от урона или если другое существо действием её растормошит.'
+      : hit[2]?.trim() ? 'После попадания проверьте дополнительный эффект в описании атаки.' : undefined;
     return { range, reach, rider, damageType: hit[1]!, magical: /^Magic Weapons\./m.test(m.text) };
   });
 }

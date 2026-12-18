@@ -92,7 +92,7 @@ await rehearseTable('terrain-e2e', async ({
     await page.locator('.board .spot.denied').waitFor();
     assert.equal(await page.getByRole('button', { name: /Переместить/ }).count(), 0);
   }
-  await capture(sheet, 'sheet-closed-360');
+  await capture(sheet, 'sheet-closed-800');
   assert([owner, guest].every(c => !c.sent.some(cmd => cmd.type === 'move')));
 
   // Neither phone should need to reselect its destination after the door opens.
@@ -102,7 +102,7 @@ await rehearseTable('terrain-e2e', async ({
   await tv.locator('.terrain-ink .open').waitFor({ state: 'attached' });
   await field('toggle').filter({ hasText: 'Закрыть дверь' }).waitFor();
   assert.equal(master.latest().terrain?.walls.find(w => w.kind === 'door')?.closed, false);
-  await capture(phone, 'phone-open-360');
+  await capture(phone, 'phone-open-800');
   await phone.getByText('Переместить · F6').tap();
   await position('Ивар · F6');
   // PHB 2014 p. 192. No diagonal shortcuts around the ends of the doorway.
@@ -156,7 +156,7 @@ await rehearseTable('terrain-e2e', async ({
   for (const [at, left] of [[point(6, 4), 20], [point(7, 3), 15], [point(8, 2), 5]] as const) {
     await tap(sheet, at);
     await map.getByText('Останется ' + left + ' фт').waitFor();
-    if (left === 20) await capture(sheet, 'sheet-difficult-360');
+    if (left === 20) await capture(sheet, 'sheet-difficult-800');
     await map.getByText('Переместить · ' + coord(at)).tap();
     await position('Мира · ' + coord(at));
     await map.getByText(left + ' / 30 фт', { exact: true }).waitFor();
@@ -230,7 +230,7 @@ await rehearseTable('terrain-e2e', async ({
   const check = owner.sent.filter(c => c.type === 'checkRoute').at(-1);
   assert.deepEqual(check?.preview.path.map(coord), ['I3', 'I4', 'H4']);
   await position('Мира · I3');
-  await capture(sheet, 'sheet-waypoint-360');
+  await capture(sheet, 'sheet-waypoint-800');
   await exceed.tap();
   await position('Мира · H4');
   const move = owner.sent.filter(c => c.type === 'move').at(-1);

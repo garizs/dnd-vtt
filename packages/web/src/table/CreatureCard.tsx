@@ -129,7 +129,7 @@ function Card({ creature, token, view, send, disabled }: CardProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [last, setLast] = useState<{ id: string; label: string }>();
   const locked = disabled || !!view.paused;
-  const automatic = view.activeWeapons?.some(Boolean);
+  const automatic = view.turn === token.id && view.activeWeapons?.some(Boolean);
   const blocked = actionsOf(token).action ? msg('Действие потрачено')
     : incapacitated(token.movement?.conditions) || token.defeated ? msg('Не может действовать')
     : view.pendingMove ? msg('Завершите перемещение') : '';
@@ -157,9 +157,12 @@ function Card({ creature, token, view, send, disabled }: CardProps) {
         </div> : <span>{sizeNames[creature.size]}{msg(' · Иниц. ')}{signed(creature.initiative)}</span>}
       </div>
     </div>
+    {!automatic && creature.attacks.length > 0 && !token.hidden && !token.defeated && view.turn !== token.id &&
+      <small>{msg('Для атаки с выбором цели передайте ход этой фигуре. Ручные броски ниже видит только мастер.')}</small>}
     {automatic && <button type="button" className="creature-attack primary" disabled={locked || !!blocked}
       data-testid="creature-attack" onClick={() => { setLast(undefined); setStriking(true); }}>
       <Swords />{blocked || msg('Атаковать')}</button>}
+    {automatic && !blocked && <small>{msg('Выберите оружие и цель. Попадание и урон рассчитаются автоматически.')}</small>}
     {row && <div className="creature-applied" data-testid="creature-applied" role="status">
       {view.tokens.find(t => t.id === row.id)?.name} · {row.pending || (row.hit
         ? (row.critical ? msg('Критическое попадание') : msg('Попадание')) + msg(' · урон ') + row.amount

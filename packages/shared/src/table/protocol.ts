@@ -261,6 +261,9 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   turnSpells?: { economy: HeroProfile['spells'][number]['economy']; level: number }[];
   reach?: number;
   health?: Health;
+  // Only the GM and the owner receive death saves. Bound heroes persist them in their profile.
+  deathSaves?: HeroProfile['deathSaves'];
+  deathRoll?: number;
   slots?: SpellSlots;
   healthRevision?: number;
   inspiration?: boolean;

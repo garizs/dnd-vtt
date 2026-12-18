@@ -51,7 +51,7 @@ await rehearseTable('figures-e2e', async ({
   const board = gm.locator('.board');
   const field = (key: string) => gm.getByTestId('figure-' + key);
   const at = async (id: string, cell: Cell) => Promise.all(pages.map(page =>
-    piece(page, id).and(page.locator('[title$=" · ' + coord(cell) + '"]')).waitFor()));
+    piece(page, id).and(page.locator('[title*=" · ' + coord(cell) + ' · "]')).waitFor()));
   const actor = (id: string) => master.latest().tokens.find(token => token.id === id)!;
   const row = (id: string) => gm.locator('.list .row[data-token-id="' + id + '"]');
   async function select(id: string) {
@@ -79,7 +79,7 @@ await rehearseTable('figures-e2e', async ({
       assert(token && !Object.hasOwn(token, 'figureRevision'));
     }
   }
-  async function geometry(cell: Cell) {
+  async function geometry(cell: Cell, span = 2) {
     await at(guard, cell);
     for (const page of pages) {
       const figure = piece(page, guard);
@@ -91,7 +91,14 @@ await rehearseTable('figures-e2e', async ({
       const p = (await figure.boundingBox())!;
       const w = b.width / cols, h = b.height / rows;
       assert(Math.abs(p.x - b.x - cell.x * w) < 1 && Math.abs(p.y - b.y - cell.y * h) < 1, 'Incorrect anchor');
-      assert(Math.abs(p.width - 2 * w) < 1 && Math.abs(p.height - 2 * h) < 1, 'Expected a 2×2 figure');
+      assert(Math.abs(p.width - span * w) < 1 && Math.abs(p.height - span * h) < 1, 'Wrong footprint');
+      const avatar = (await figure.locator('.avatar').boundingBox())!;
+      assert(Math.abs(avatar.x + avatar.width / 2 - b.x - (cell.x + span / 2) * w) < 1.5, 'Horizontal grid shift');
+      // On TV a one-cell portrait makes room for the name inside the same square.
+      const caption = page === tv && span === 1 && await figure.locator('.tag').isVisible();
+      const expected = b.y + cell.y * h + (caption ? avatar.height : span * h) / 2;
+      assert(Math.abs(avatar.y + avatar.height / 2 - expected) < 1.5,
+        `Vertical grid shift on page ${pages.indexOf(page)}: expected ${expected}, got ${avatar.y + avatar.height / 2}`);
     }
   }
   async function drag(id: string, destination: Cell, grip = .5) {
@@ -104,7 +111,7 @@ await rehearseTable('figures-e2e', async ({
     await gm.mouse.up();
   }
   for (const page of players) await page.getByRole('button', { name: 'Вся карта' }).tap();
-  await at(guard, start);
+  await geometry(start, 1);
   await setFigure(guard, large);
   await geometry(start);
   // An unsaved change to a custom space must not move or resize anyone.
@@ -199,8 +206,8 @@ await rehearseTable('figures-e2e', async ({
     }
   }
   await capture(tv, 'tv-figures-1920');
-  await capture(sheet, 'sheet-figures-360');
-  await capture(phone, 'phone-figures-360');
+  await capture(sheet, 'sheet-figures-800');
+  await capture(phone, 'phone-figures-800');
 
   await select(guard);
   await gm.getByText('Передать ход', { exact: true }).click();

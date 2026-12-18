@@ -1,4 +1,5 @@
 /** Real, separate sheet build. No HTTP interception, real profiles or requests to GitHub. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
@@ -66,11 +67,29 @@ async function board(gm: Page) {
 }
 
 const saved = async (page: Page) => JSON.parse(await page.evaluate('localStorage.getItem("dnd-sheet-v1")')).state;
-const navigate = (page: Page, tab: string) => page.locator('.bottomnav').getByText(tab, { exact: true }).tap();
+async function navigate(page: Page, tab: string) {
+  if (tab === 'Бой') await battlePhone(page);
+  await page.locator('.bottomnav').getByText(tab, { exact: true }).tap();
+}
 const currentTab = (page: Page, tab: string) => page.locator('.bottomnav [aria-current=page]').filter({ hasText: tab }).waitFor();
 const hp = (page: Page, value: number) => page.locator('.card').filter({ has: page.getByRole('heading',
   { name: 'Хиты', exact: true }) }).getByText(String(value), { exact: true }).waitFor();
 const tile = (page: Page) => page.getByTestId('table-map').locator('.tile-layer img[src^="blob:"]').first();
+
+async function checkBackground(page: Page) {
+  const image = tile(page);
+  await image.waitFor({ timeout: 3000 });
+  assert(await image.evaluate(async el => {
+    const img = el as typeof el & { decode(): Promise<void>; naturalWidth: number; naturalHeight: number };
+    await img.decode();
+    const rect = img.getBoundingClientRect();
+    const clip = img.closest('.scroller')!.getBoundingClientRect();
+    const win = img.ownerDocument.defaultView!;
+    return img.naturalWidth > 1 && img.naturalHeight > 1 &&
+      Math.min(win.innerWidth, rect.right, clip.right) > Math.max(0, rect.left, clip.left) &&
+      Math.min(win.innerHeight, rect.bottom, clip.bottom) > Math.max(0, rect.top, clip.top);
+  }), 'The player must see decoded map art without moving the camera');
+}
 
 // Feed pixels from the actual public TV viewport to the production QR reader.
 // This tests the invitation and video path, not a physical camera or autofocus.
@@ -201,7 +220,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       const { left, width, top, bottom } = el.getBoundingClientRect();
       return [top + 2, bottom - 2].every(y => el.contains(el.ownerDocument.elementFromPoint(left + width / 2, y)));
     }, await refused.elementHandle());
-    await capture(page, 'denied-360');
+    await capture(page, 'denied-800');
     assert.equal(control.count(), 0);
     assert.equal(sent.length, 0);
     await page.getByTestId('sheet-address').fill(new URL(table).host);
@@ -265,11 +284,12 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     assert.equal(sockets.length, closed);
     await page.getByTestId('sheet-code').fill(code);
     await page.getByTestId('sheet-join').tap();
-    await currentTab(page, 'Бой');
+    await assertBattleMap(page);
     await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
     await (await dispute(page)).getByRole('button', { name: 'Принять ресурсы со стола' }).tap();
     await page.getByTestId('sheet-resource-conflict').waitFor({ state: 'hidden' });
-    await hp(page, 17);
+    await assertBattleMap(page);
+    await page.getByTestId('hud-hp').getByText('17', { exact: true }).waitFor();
     assert.equal((await saved(page)).chars[id].hp.current, 17);
     assert.equal(sent.filter(c => c.type === 'join').length, 1);
     const profile = sent.find(c => c.type === 'join')?.profile;
@@ -278,12 +298,10 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     assert.equal(profile?.spells.find(s => s.id === 'burning-hands')?.save?.dc, 13);
     assert.equal(control.count(), 1);
     await tv.getByTitle('Мира · C5').waitFor();
-    await tile(page).waitFor();
-    assert(await tile(page).evaluate(async img => {
-      const tile = img as { decode(): Promise<void>; naturalWidth: number };
-      await tile.decode();
-      return tile.naturalWidth > 1;
-    }));
+    // The conflict is an overlay. Closing it must leave decoded art on a full
+    // map without scrolling or moving the camera.
+    await checkBackground(page);
+    await capture(page, 'conflict-resolved-800');
     const seat = received.filter(f => f.type === 'ack').find(f => f.key)?.key;
     assert(seat && seat !== key);
     const match = tiles.find(t => t.method === 'GET' && t.status === 200);
@@ -294,6 +312,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     const row = gm.locator('.list .row').filter({ hasText: mage.name });
     const slots = row.getByTestId('slots-button');
     await slots.filter({ hasText: '5/6' }).waitFor();
+    await hud(page, 'sheet');
     await navigate(page, 'Магия');
     await row.locator('.person').click();
     await gm.getByText('Передать ход', { exact: true }).click();
@@ -305,14 +324,14 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(page, 'Магия');
     await page.getByTestId('sheet-enter').waitFor();
     await currentTab(page, 'Магия');
-    await capture(page, 'invitation-360');
+    await capture(page, 'invitation-800');
     await page.getByTestId('sheet-enter').tap();
     await map.getByText('Ваш ход').waitFor();
     await map.getByRole('button', { name: 'Вся карта' }).tap();
     await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
     await tapCell(page, 3, 4);
     await map.getByText('Останется 25 фт').waitFor();
-    await capture(page, 'move-360');
+    await capture(page, 'move-800');
     await map.getByText('Переместить · D5').tap();
     await tv.getByTitle('Мира · D5').waitFor();
     await map.getByText('25 / 30 фт').waitFor();
@@ -349,7 +368,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       await image.decode();
       return image.naturalWidth > 1;
     }));
-    await capture(page, 'spell-360');
+    await capture(page, 'spell-800');
     await page.getByTestId('aim-resolve').uncheck();
     await page.getByTestId('sheet-cast').tap();
     await slots.filter({ hasText: '4/6' }).waitFor();
@@ -383,7 +402,8 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     control.resume();
     await reopened.getByTestId('hud-turn').waitFor();
     await reopened.getByTestId('sheet-connected').waitFor();
-    await tile(reopened).waitFor();
+    await assertBattleMap(reopened);
+    await checkBackground(reopened);
     await reopened.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
     await reopened.getByTestId('table-map').getByText('25 / 30 фт').waitFor();
     await reopened.getByTestId('hud-hp').getByText('11', { exact: true }).waitFor();
@@ -396,7 +416,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
       assert(await reopened.locator('.session-turn').getByText(label, { exact: true }).isDisabled());
     }
     await hud(reopened, 'map');
-    await capture(reopened, 'resumed-360');
+    await capture(reopened, 'resumed-800');
     // A seat belongs to one local character. The other save must not inherit
     // the invitation, map, online resources or ability to act on this turn.
     async function select(name: string) {
@@ -437,7 +457,7 @@ await withOfflinePwa(dist, async ({ warm, cold, permission, address, origin, url
     await navigate(left, 'Магия');
     await left.locator('.slots .slot.used').nth(1).waitFor();
     assert.equal(await left.locator('.slots .slot.used').count(), 2);
-    await capture(left, 'offline-360');
+    await capture(left, 'offline-800');
     assert.equal(sockets.length, attempts, 'Automatic connection after explicit exit');
     assert.equal(control.count(), 0);
     assert(sockets.every(path => path === table.replace(/^http/, 'ws') + '/api/table'));

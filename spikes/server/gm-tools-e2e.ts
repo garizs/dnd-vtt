@@ -185,7 +185,7 @@ await rehearseTable('gm-tools-e2e', async ({
   await tapCell(phone, 4, 5);
   await phone.getByTestId('move-confirm').filter({ hasText: 'E6' }).tap();
   for (const screen of [tv, mini]) await publicMap(screen, 'E6');
-  assert.equal(await piece(ivar).getAttribute('title'), 'Ивар · C6');
+  assert.equal(await piece(ivar).getAttribute('title'), 'Ивар · C6 · Союзники');
   await capture(gm, 'private-location-1366');
   await key('KeyG');
   await publicMap(large, 'C6', false);

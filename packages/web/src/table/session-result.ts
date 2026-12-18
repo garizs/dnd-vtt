@@ -8,7 +8,10 @@ export function resultFileName(hero: string) {
 
 // One private result, never the whole lobby, campaign or browser storage.
 export function downloadResult(result: SessionResult) {
-  const blob = new Blob([JSON.stringify(result)], { type: 'application/json' });
+  // Like the standalone sheet, keep JSON readable even after a Windows-1251 re-save.
+  const text = JSON.stringify(result).replace(/[\u0080-\uffff]/g,
+    unit => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'));
+  const blob = new Blob([text], { type: 'application/json' });
   const link = document.createElement('a');
   link.download = resultFileName(result.name);
   link.href = URL.createObjectURL(blob);

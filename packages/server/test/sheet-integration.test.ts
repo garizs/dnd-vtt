@@ -1147,6 +1147,7 @@ it('rejects stale or foreign counter corrections, projects death saves only to t
   expect(player.view.sheet?.concentration).toBeTruthy();
   ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'damage', amount: 20 } }));
   expect(player.view.sheet).toMatchObject({ deathSaves: { ok: 0, fail: 0 }, concentration: null });
+  expect(gm.view.tokens.find(t => t.id === id)!.deathSaves).toEqual({ ok: 0, fail: 0 });
   const set = { type: 'health' as const, id, revision: 1, deathSaves: { ok: 1, fail: 2 },
     change: { kind: 'set' as const, max: 24, current: 0, temp: 0 } };
   expect(await player.send({ ...set, change: { ...set.change, current: 2 } })).toEqual(rejected('invalid'));

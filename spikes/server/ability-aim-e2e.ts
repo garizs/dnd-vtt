@@ -1,4 +1,5 @@
 /** Connected bard, GM, ally and TV. Run after pnpm lab:build. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { cols, rows } from '@vtt/shared/table/protocol.ts';
 import { hud } from './hud.ts';
@@ -20,8 +21,8 @@ await rehearseTable('ability-aim-e2e', async ({
   }
   const hero = gm.locator('.list .row').filter({ hasText: 'Мира' }).locator('.person');
   if (await gm.locator('.list .row.chosen').filter({ hasText: 'Мира' }).count() === 0) await hero.click();
+  await battlePhone(sheet, { width: 844, height: 390 });
   await gm.getByText('Передать ход', { exact: true }).click();
-  await sheet.setViewportSize({ width: 844, height: 390 });
   await sheet.getByTestId('table-map').getByText('Ваш ход').waitFor();
   const actions = () => master.latest().tokens.find(t => t.id === mira)?.actions;
   const used = (id: string) => owner.latest().sheet?.resources.find(r => r.id === id)?.used;

@@ -1,0 +1,90 @@
+/* Quick seats share PlayerMap with character sheets. Only the manual tools differ. */
+.phone.full-map.guest-hud {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  max-width: none;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: #0d191f;
+  --hud-top: calc(env(safe-area-inset-top) + 6px);
+  --hud-left: calc(env(safe-area-inset-left) + 6px);
+  --hud-right: calc(env(safe-area-inset-right) + 6px);
+  --hud-edge: calc(env(safe-area-inset-bottom) + 6px);
+  --hud-bottom: calc(var(--hud-edge) + 76px);
+  --hud-ink: #f4f7f4;
+  --hud-gold: #ffd994;
+  --hud-plate: linear-gradient(158deg, #203940f7, #101d29fa 64%, #112434fa);
+  --hud-line: 1px solid #b3d3d563;
+  --hud-shadow: 0 3px 12px #0008, inset 0 1px #ffffff18;
+  --text: var(--hud-ink);
+  --surface: var(--panel);
+  --good: #99edbe;
+  --seat: clamp(230px, 31vw, 296px);
+}
+.phone.full-map.guest-hud .scroller { max-width: none; max-height: none; }
+.guest-hud > :is(header, .turn-controls, .guest-tools, .player-score, .inspiration, .hp-undo) {
+  position: absolute;
+  background: var(--hud-plate);
+  border: var(--hud-line);
+  border-radius: 12px;
+  box-shadow: var(--hud-shadow);
+  color: var(--hud-ink);
+  padding: 5px;
+  gap: 4px;
+}
+.guest-hud > header, .guest-hud > .turn-controls {
+  bottom: var(--hud-edge);
+  left: var(--hud-left);
+  height: 70px;
+  display: flex;
+  align-items: center;
+}
+.guest-hud > header { width: var(--seat); }
+.guest-hud > header .portraitButton h2 { font: 600 14px system-ui; color: var(--hud-gold); }
+.guest-hud > header .portraitButton > svg { display: none; }
+.guest-hud > .turn-controls { left: calc(var(--hud-left) + var(--seat) + 4px); right: var(--hud-right); overflow-x: auto; }
+.guest-hud > header :is(.health-button,.slots-button,.dice-open) { min-width: 48px; min-height: 48px; }
+.guest-hud > header .health-button > span:only-of-type:not(.health-button-values),
+.guest-hud > header .health-button:has(.health-button-values) > svg { display: none; }
+.guest-hud > header .health-button:not(:has(.health-button-values)) > svg { width: 20px; height: 20px; }
+.guest-hud > .turn-controls > button {
+  flex: 1 1 0;
+  min-width: 48px;
+  padding-inline: 1px;
+  height: 56px;
+  font-size: clamp(11px, 1.38vw, 14px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.guest-hud > .turn-controls small { font-size: 10px; }
+@media (max-width: 749px) {
+  .phone.full-map.guest-hud:has(.turn-controls) { --hud-bottom: calc(var(--hud-edge) + 118px); --seat: 176px; }
+  .guest-hud:has(.turn-controls) > header, .guest-hud > .turn-controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(48px,1fr));
+    height: 112px;
+  }
+  .guest-hud:has(.turn-controls) > header { grid-template-columns: 48px 48px 1fr; }
+  .guest-hud:has(.turn-controls) > header .portraitButton { grid-column: 1/-1; }
+  .guest-hud > .turn-controls > button { height: 48px; }
+}
+.guest-hud > .guest-tools { display: flex; top: var(--hud-top); left: var(--hud-left); padding: 0; }
+.guest-tools button { width: 46px; height: 46px; padding: 0; color: var(--hud-gold); background: none; }
+.guest-hud > .player-score {
+  top: var(--pad-top);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 76vw);
+  max-height: calc(100dvh - var(--pad-top) - var(--pad-bottom));
+  overflow: auto;
+}
+.guest-hud > .inspiration { top: var(--pad-top); left: var(--hud-left); }
+.guest-hud > .hp-undo { bottom: calc(var(--pad-bottom) + 60px); left: var(--hud-left); }
+.phone.guest-hud[data-choosing] > :is(header,.turn-controls,.inspiration) { display: none; }
+.guest-hud > .rotate-map { display: none; }
+@media (orientation: portrait) {
+  .guest-hud > :not(.rotate-map) { display: none !important; }
+  .guest-hud > .rotate-map { display: grid; place-items: center; text-align: center; height: 100%; }
+}

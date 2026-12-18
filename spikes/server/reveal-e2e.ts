@@ -266,7 +266,7 @@ await rehearseTable('reveal-e2e', async ({
     await detail.getByTestId('enemy-speeds').filter({ hasText: '55' }).waitFor();
     await detail.getByTestId('enemy-attacks').filter({ hasText: attack.name }).waitFor();
     for (const [key, value] of Object.entries(texts)) await detail.getByTestId('enemy-' + key).filter({ hasText: value }).waitFor();
-    await capture(page, page === tv ? 'tv-all-1920' : page === sheet ? 'sheet-all-360' : 'phone-all-360');
+    await capture(page, page === tv ? 'tv-all-1920' : page === sheet ? 'sheet-all-800' : 'phone-all-800');
   }
   await capture(gm, 'gm-reveal-1366');
   for (const key of ['attacks', 'conditions', 'features', 'speeds', 'ac', 'defenses'] as const) {

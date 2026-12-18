@@ -32,7 +32,7 @@ function observe(page: Page) {
 try {
   const gm = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-  const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 360, height: 800 }, deviceScaleFactor: 1 });
+  const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 800, height: 360 }, deviceScaleFactor: 1 });
   for (const page of [gm, tv, phone]) {
     page.setDefaultTimeout(5000);
     page.on('pageerror', error => errors.push(error));
@@ -110,7 +110,7 @@ try {
   await apply();
   await check(end);
   // The passive mark must not consume a player's tap on the same cell.
-  await phone.getByText('Вся карта').tap();
+  await phone.getByRole('button', { name: 'Вся карта', exact: true }).tap();
   await tapCell(phone, end.x, end.y);
   await phone.getByText('Переместить · ' + coord(end)).waitFor();
   await phone.getByTitle('Отмена').tap();

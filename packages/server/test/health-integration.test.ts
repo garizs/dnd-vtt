@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { deathSave } from '../src/combat.ts';
 import { colors, type Command } from '@vtt/shared/table/protocol.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
 
@@ -19,6 +20,39 @@ function token(client: Client, id: string) {
 function health(client: Client, id: string, change: HealthChange) {
   return client.send({ type: 'health', id, revision: token(client, id).healthRevision ?? 0, change });
 }
+
+it('uses natural faces and stops on stabilization or death (PHB 2014 p. 197)', () => {
+  expect(deathSave(undefined, 9)?.saves).toEqual({ ok: 0, fail: 1 });
+  expect(deathSave(undefined, 10)?.saves).toEqual({ ok: 1, fail: 0 });
+  const stable = deathSave({ ok: 2, fail: 2 }, 10)?.saves;
+  expect(stable).toEqual({ stable: true, ok: 0, fail: 0 });
+  expect(deathSave(stable, 1)).toBeUndefined();
+  expect(deathSave({ ok: 1, fail: 2 }, 1)?.saves).toEqual({ ok: 1, fail: 3 });
+  expect(deathSave({ ok: 0, fail: 3 }, 20)).toBeUndefined();
+  expect(deathSave({ ok: 2, fail: 2 }, 20)).toEqual({ current: 1, saves: undefined });
+});
+
+it('shares a quick hero death roll only with the owner and GM, with stale protection and undo', async () => {
+  const { gm, player, tv, code } = await setup();
+  const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
+  ack(await health(player, id, { kind: 'set', max: 20, current: 2, temp: 0 }));
+  expect(await health(gm, id, { kind: 'deathSave' })).toMatchObject({ type: 'reject' });
+  ack(await health(gm, id, { kind: 'damage', amount: 2 }));
+  const roll = { type: 'health', id, revision: 2, change: { kind: 'deathSave' } } as const;
+  ack(await gm.send(roll));
+  const face = token(gm, id).deathRoll!;
+  expect(face).toBeGreaterThanOrEqual(1);
+  expect(face).toBeLessThanOrEqual(20);
+  expect(token(player, id).deathRoll).toBe(face);
+  expect(token(player, id).deathSaves).toEqual(deathSave(undefined, face)?.saves);
+  expect(JSON.stringify(tv.view)).not.toMatch(/deathRoll|deathSaves/);
+  expect(await player.send(roll)).toMatchObject({ type: 'reject', reason: 'stale' });
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(token(player, id).deathRoll).toBeUndefined();
+  expect(token(player, id).deathSaves).toEqual({ ok: 0, fail: 0 });
+  ack(await health(player, id, { kind: 'deathSave' }));
+  expect(token(gm, id).deathRoll).toBeDefined();
+});
 
 it('applies damage to temporary HP first, caps healing and rejects stale health updates', async () => {
   const { gm, player, code } = await setup();

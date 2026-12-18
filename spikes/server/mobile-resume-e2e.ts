@@ -1,4 +1,5 @@
 /** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] · §13 */
+import { battlePhone } from './battle-phone.ts';
 import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import { on } from 'node:events';
@@ -69,6 +70,7 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(table);
     await page.getByTestId('sheet-code').fill(code);
+    await battlePhone(page);
     await page.getByTestId('sheet-join').tap();
     await page.getByTestId('sheet-connected').waitFor();
     const id = views.at(-1)?.self;
@@ -107,10 +109,14 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     assert(hp && hp.current > 1 && !hp.temp);
     duringUpgrade = () => send({ type: 'health', id, revision: current.healthRevision ?? 0,
       change: { kind: 'damage', amount: 1 } });
+    // The turn drawer covers the HP button. Observe the live update on the map.
+    await hud(page, 'map');
+    const health = page.getByTestId('hud-hp');
+    await health.getByText(String(hp.current), { exact: true }).waitFor();
     const resume = performance.now();
     await page.evaluate("window.dispatchEvent(new Event('online'))");
-    await page.getByTestId('hud-hp')
-      .getByText(String(hp.current - 1), { exact: true }).waitFor({ timeout: 3000 });
+    await health.getByText(String(hp.current - 1), { exact: true }).waitFor({ timeout: 3000 });
+    await hud(page, 'turn');
     await ready.waitFor({ timeout: 3000 });
     const elapsed = performance.now() - resume;
     assert(elapsed < 3000, 'Возврат после зависшего подключения превысил 3 с');

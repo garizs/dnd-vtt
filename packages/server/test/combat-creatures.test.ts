@@ -19,11 +19,11 @@ const hero: HeroProfile = {
   }, attacksPerAction: 1, attacks: [], abilities: [], concentration: null, resources: [], spells: [],
 };
 
-async function duel() {
+async function duel(monster = 'goblin') {
   const { gm, tv, player, code } = await setup();
   const target = ack(await player.send({ type: 'join', name: hero.name, profile: hero, speed: 30, color: colors[0], code })).id!;
   const { x, y } = gm.view.tokens.find(t => t.id === target)!;
-  const { mob } = monsterDetails('goblin')!;
+  const { mob } = monsterDetails(monster)!;
   const id = ack(await gm.send({ ...mob, type: 'add', at: { x: x + 1, y }, hidden: false, start: true })).id!;
   const actor = () => gm.view.tokens.find(t => t.id === id)!;
   const victim = () => gm.view.tokens.find(t => t.id === target)!;
@@ -43,8 +43,8 @@ it('only links unambiguous weapon lines by original card, ordinal and name', () 
   }
   const all = monsters.flatMap(m => activeWeapons(entry(m.id)) ?? m.attacks.map(() => null));
   expect(all).toHaveLength(514);
-  expect(all.filter(Boolean)).toHaveLength(370);
-  expect(all.filter(a => a?.rider)).toHaveLength(42);
+  expect(all.filter(Boolean)).toHaveLength(375);
+  expect(all.filter(a => a?.rider)).toHaveLength(47);
   expect(activeWeapons(entry('adult-red-dragon'))?.[0]).toBeNull(); // combined bite + fire
   expect(activeWeapons(entry('wolf'))?.[0]?.rider).toContain('дополнительный эффект');
   const copy = entry('goblin');
@@ -59,6 +59,19 @@ it('only links unambiguous weapon lines by original card, ordinal and name', () 
   }
   copy.stats!.creature!.attacks[0]!.name = 'Удар рогами';
   expect(activeWeapons(copy)?.[0]).toBeNull();
+});
+
+it('resolves the drow crossbow but leaves its poison save to the GM (SRD 5.1 p. 307)', async () => {
+  const { gm, player, tv, actor, shot } = await duel('drow');
+  expect(gm.view.activeWeapons?.[1]).toMatchObject({ range: { normal: 30, long: 120 }, rider: expect.stringContaining('Сл 13') });
+  ack(await gm.send({ ...shot(), attack: 1 }));
+  const row = gm.view.outcome!.results[0]!;
+  expect(row.attack).toMatchObject({ kind: 'digital' });
+  if (row.attack?.kind !== 'digital') throw Error('Missing attack');
+  expect(row.attack.total).toBe(row.attack.natural! + 4);
+  if (row.hit) expect(row.damage).toMatchObject({ formula: row.critical ? '2d6+2' : '1d6+2' });
+  expect(actionsOf(actor()).action).toBe('used');
+  for (const client of [player, tv]) expect(JSON.stringify(client.view)).not.toContain('Сл 13');
 });
 
 it('uses the goblin scimitar once against sheet AC and temp HP and undoes the whole exchange', async () => {

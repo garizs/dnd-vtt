@@ -1,5 +1,6 @@
 // node tools/windows/pwa.mjs <standalone PWA directory> <portable EXE file>
 // No build step, public server, user profile or OS trust-store change.
+import { assertBattleMap, battlePhone } from '../../spikes/server/battle-phone.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -88,6 +89,7 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
     // cold closes the HTTPS server and restarts Chromium on the same temporary profile.
     const page = await cold('granted', observe);
     await page.locator('.topbar').getByText(hero.name, { exact: true }).waitFor();
+    await battlePhone(page);
     return page;
   }
   async function checkMap(page) {
@@ -98,8 +100,9 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
     assert(tiles > 0 && page.url() === url && !failed);
   }
   async function checkHero(page, hp) {
-    await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) })
-      .getByText(String(hp), { exact: true }).waitFor();
+    const health = await page.getByTestId('hud-hp').isVisible() ? page.getByTestId('hud-hp')
+      : page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) });
+    await health.getByText(String(hp), { exact: true }).waitFor();
     const current = await page.evaluate(saved);
     assert(current.id === original.id && current.notes === hero.notes && current.hp.current === hp && current.hp.temp === 0);
     assert(page.url() === url && !failed);
@@ -127,7 +130,7 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   await gm.keyboard.press('Escape');
   stage = 'тайл карты и подтверждённые хиты';
   await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
-  await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await assertBattleMap(page);
   await checkMap(page);
   await damage(5, 6);
   await checkHero(page, 6);
@@ -141,6 +144,7 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   await checkHero(resumed, 4);
   assert(joins === 1 && logins >= 1 && sockets >= 2);
   stage = 'сохранение и выход';
+  await resumed.getByTestId('hud-sheet').tap();
   await resumed.getByTestId('sheet-open-session').tap();
   await resumed.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
   await resumed.getByRole('button', { name: 'Сохранить и выйти' }).tap();

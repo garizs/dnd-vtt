@@ -28,7 +28,7 @@ const started = new Date().toISOString();
 const output = resolve(ensureDir(resolve(DATA, 'frames-e2e')), started.replaceAll(':', '-') + '.json');
 const config = {
   gm: { width: 1920, height: 1080, target: 60 },
-  sheet: { width: 393, height: 852, target: 30 },
+  sheet: { width: 852, height: 393, target: 30 },
   deviceScaleFactor: 1, map: { cols: 32, rows: 18, cell: 64 }, idleMs: 5000,
   inputHz: 120, steps: 240,
 };

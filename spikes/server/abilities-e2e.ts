@@ -1,4 +1,5 @@
 /** Run after building the table and /sheet/. No saved party or device data. */
+import { battlePhone } from './battle-phone.ts';
 import { hud } from './hud.ts';
 import { admitSheet } from './sheet-admission.ts';
 import { strict as assert } from 'node:assert';
@@ -65,6 +66,7 @@ try {
   await phone.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await phone.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await phone.getByRole('button', { name: 'Открыть стол' }).tap();
+  await battlePhone(phone);
   await phone.getByTestId('sheet-join').tap();
   await admitSheet(gm, phone);
   await phone.getByTestId('sheet-connected').waitFor();

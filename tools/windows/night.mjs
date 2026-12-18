@@ -1,3 +1,4 @@
+import { battlePhone } from '../../spikes/server/battle-phone.ts';
 import { scratch } from './scratch.mjs';
 // node tools/windows/night.mjs [personal-dist] [exe] [evidence-directory]
 // The EXE, its bundled server and all browsers share only this disposable lab.
@@ -105,6 +106,10 @@ async function personal(p, { warm, cold }) {
   p.file = await download($(home, 'game-export'));
   assert.equal(p.file.kind, 'dnd-game');
   assert.equal(p.file.character.id, p.id);
+  if (process.argv.includes('--heroes')) {
+    mkdirSync(join(shots, 'heroes'), { recursive: true });
+    writeFileSync(join(shots, 'heroes', p.name + '.dnd.json'), JSON.stringify(p.file));
+  }
   assert(p.file.profile.spells.some(spell => spell.id === p.spell), p.name + ': нет заклинания в файле');
 }
 async function returnToOwner(p) {
@@ -355,6 +360,7 @@ async function joinParty() {
     await $(gm, 'lobby-request').getByText(p.name, { exact: true }).waitFor();
     assert.equal(await $(page, 'table-map').count(), 0);
     assert(!view(page)?.tokens?.length);
+    await battlePhone(page, { width: p.width, height: 390 });
     await $(gm, 'lobby-accept').click();
     await $(page, 'sheet-connected').waitFor();
     p.token = view(page).self;
@@ -383,7 +389,6 @@ async function initiative() {
     const roll = await until(p.name + ': нет инициативы', () => view(gm).initiativeCall?.entries[p.token]);
     assert.equal(roll.kind, 'digital');
     assert.equal(roll.total, roll.faces[0] + p.file.profile.initiative);
-    await page.setViewportSize({ width: p.width, height: 390 });
   }));
   assert.equal(await $(gm, 'collect-result').count(), 4);
   await capture(gm, '07-scores');

@@ -1,4 +1,5 @@
 /** node server/tile-reconnect-e2e.ts <standalone dnd-sheet/dist> after exporting the player client. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import type { ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
@@ -59,11 +60,13 @@ await withOfflinePwa(dist, async ({ address, origin, warm, cold, url }) => {
     await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(new URL(table).host);
     await page.getByTestId('sheet-code').fill(code);
+    // Keep the second tile beyond the right edge until the explicit pan below.
+    await battlePhone(page, { width: 640, height: 360 });
     await page.getByTestId('sheet-join').tap();
     const map = page.getByTestId('table-map');
     const scroller = map.locator('.scroller');
     const tiles = map.locator('.tile-layer img[src^="blob:"]');
-    await scroller.scrollIntoViewIfNeeded();
+    await assertBattleMap(page);
     async function decoded(index: number) {
       return tiles.nth(index).evaluate(async el => {
         const image = el as { decode(): Promise<void>; naturalWidth: number; src: string };
@@ -81,7 +84,7 @@ await withOfflinePwa(dist, async ({ address, origin, warm, cold, url }) => {
     await gm.locator('.row').filter({ hasText: hero.name }).getByTestId('health-button').click();
     await gm.getByTestId('health-amount').fill('1');
     await gm.getByTestId('health-apply').click();
-    await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) })
+    await page.getByTestId('hud-hp')
       .getByText('8', { exact: true }).waitFor();
     assert(stalled && !stalled.destroyed);
     assert.equal(requests.length, 2);

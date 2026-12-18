@@ -71,6 +71,8 @@ export class CombatUndo {
       if (!previous) continue;
       if (this.changed.has(token.id)) {
         token.health = previous.health;
+        token.deathSaves = previous.deathSaves;
+        token.deathRoll = previous.deathRoll;
         token.healthRevision = (token.healthRevision ?? 0) + 1;
         token.raging = previous.raging;
       }

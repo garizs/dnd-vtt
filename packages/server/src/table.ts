@@ -13,7 +13,7 @@ import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { excludedCell } from '@vtt/shared/table/relief.ts';
 import { rememberEdit, restoreEdit, type Undo } from './undo.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
-import { applyHealth, battle, combatFor } from './combat.ts';
+import { applyHealth, deathSave, battle, combatFor } from './combat.ts';
 import { activeWeapons, creatureAttack } from './combat-creatures.ts';
 import { CombatUndo } from './combat-undo.ts';
 import { coveredTargets } from '@vtt/shared/table/effect-path.ts';
@@ -104,9 +104,11 @@ function projectFor(campaign: Campaign, scene: Scene, seat: Seat, invite: string
   const gm = seat.role === 'gm';
   const open = gm ? undefined : revealedCells(scene.fog, grid);
   const { visible, sightMask, brightMask } = sight(campaign, scene, seat);
-  const tokens = gm ? scene.tokens : scene.tokens.filter(t => visible.has(t.id)).map(t => ({
+  const tokens = gm ? scene.tokens.map(t => t.health?.current === 0 && campaign.sheets?.[t.id]
+    ? { ...t, deathSaves: campaign.sheets[t.id]!.profile.deathSaves } : t) : scene.tokens.filter(t => visible.has(t.id)).map(t => ({
     ...(seat.role === 'play' && seat.id === t.id
       ? { movement: t.movement, actions: t.actions, health: t.health, healthRevision: t.healthRevision, slots: t.slots,
+          deathSaves: t.deathSaves, deathRoll: t.deathRoll,
           inspiration: t.inspiration, inspirationRevision: t.inspirationRevision,
           fearSource: t.fearSource && visible.has(t.fearSource) ? t.fearSource : undefined }
       : {}),
@@ -1134,7 +1136,16 @@ export function registerTable(app: FastifyInstance, file: string,
             if (!health && cmd.change.kind !== 'clear') return reject('invalid');
             const binding = draft.sheets?.[token.id];
             if (cmd.deathSaves && (!binding || health?.current !== 0 || cmd.change.kind !== 'set')) return reject('invalid');
-            if (cmd.change.kind === 'damage' && cmd.change.critical && (!binding || token.health?.current !== 0)) return reject('invalid');
+            if (cmd.change.kind === 'deathSave') {
+              if (token.kind !== 'hero' || !health) return reject('invalid');
+              const face = randomInt(1, 21);
+              const result = deathSave(binding ? binding.profile.deathSaves : token.deathSaves, face);
+              if (!result) return reject('invalid');
+              applyHealth(token, binding, cmd.change, { ...health, current: result.current }, result.saves);
+              token.deathRoll = face;
+              break;
+            }
+            if (cmd.change.kind === 'damage' && cmd.change.critical && (token.kind !== 'hero' || token.health?.current !== 0)) return reject('invalid');
             // PHB 2014 pp. 196–198. Share actual losses only: temporary HP
             // absorb damage first, overkill cannot take ordinary HP below 0.
             if (cmd.showDamage && health && token.health && scene.id === campaign.activeId) {

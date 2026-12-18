@@ -1,3 +1,4 @@
+import { battlePhone } from '../../spikes/server/battle-phone.ts';
 import { scratch } from './scratch.mjs';
 // A synthetic, offline file round-trip between two origins. Run with Node 26 after building both clients.
 import assert from 'node:assert/strict';
@@ -225,6 +226,7 @@ async function tableGame(trip) {
   await test(gm, 'lobby-request').getByText(name, { exact: true }).waitFor();
   assert.equal(await test(player, 'table-map').count(), 0);
   await shot(gm, '05-approval');
+  await battlePhone(player);
   await test(gm, 'lobby-accept').click();
   await test(player, 'sheet-connected').waitFor();
   await test(gm, 'lobby-reward').click();
@@ -236,6 +238,7 @@ async function tableGame(trip) {
   await gm.keyboard.press('Escape');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.getByTitle('Мира · C5').waitFor();
+  await player.getByTestId('hud-sheet').tap();
   await magic(player, '06-game-magic');
   await test(gm, 'collect-open').click();
   await test(player, 'sheet-score-enter').tap();

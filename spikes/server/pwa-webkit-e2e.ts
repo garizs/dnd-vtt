@@ -3,6 +3,7 @@
  * CORS preflight and WebP bytes come from an actual disposable HTTPS table.
  * Test TLS trust is scoped to this context. This cannot certify iOS, a production
  * certificate chain, local DNS without WAN, or a Home Screen installation. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -130,10 +131,11 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
     await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
     await page.getByTestId('sheet-address').fill(table);
     await page.getByTestId('sheet-code').fill(code);
+    await battlePhone(page);
     await page.getByTestId('sheet-join').tap();
     await checkMap();
     await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
-    await page.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+    await assertBattleMap(page);
     await damage();
     await verifySave();
     await page.reload();

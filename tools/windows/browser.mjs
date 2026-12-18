@@ -1,3 +1,4 @@
+import { battlePhone } from '../../spikes/server/battle-phone.ts';
 import { scratch } from './scratch.mjs';
 // Browser acceptance test for the finished portable application. No .data,
 // development server, external requests, browser profiles or real heroes.
@@ -122,7 +123,7 @@ async function checkBestiary(gm) {
   assert.equal(await editor.getByLabel('Максимум хитов').inputValue(), '7');
   assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
   await editor.getByText('Поставить на карту · K8').click();
-  await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
+  await gm.locator('.piece.hidden[title^="Гоблин · K8 · "]').waitFor();
   const figure = id => gm.getByTestId('figure-' + id);
   await figure('toggle').click();
   assert.equal(await figure('size').inputValue(), 'small');
@@ -220,6 +221,7 @@ try {
   await player.getByRole('button', { name: 'Открыть стол' }).tap();
   await player.locator('.session-profile').getByText('Хиты 17/20 +2').waitFor();
   assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
+  await battlePhone(player);
   await player.getByTestId('sheet-join').tap();
   await player.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
@@ -230,6 +232,7 @@ try {
   await gm.keyboard.press('Escape');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
   await tv.getByTitle('Мира · C5').waitFor();
+  await player.getByTestId('hud-sheet').tap();
   await player.locator('.bottomnav').getByText('Магия').tap();
   const row = gm.locator('.list .row').filter({ hasText: hero.name });
   const slots = row.getByTestId('slots-button');
@@ -245,6 +248,7 @@ try {
   await player.getByTestId('player-score-roll').tap();
   const total = await player.getByTestId('player-score-value').innerText();
   await gm.getByTestId('collect-result').filter({ hasText: total }).waitFor();
+  await player.getByTestId('hud-sheet').tap();
   await player.locator('.bottomnav').getByText('Магия').tap();
   await gm.getByTestId('collect-start').click();
   await gm.getByTestId('collect-confirm').click();
@@ -308,7 +312,7 @@ try {
   await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
   await gm.getByTitle('Мира · F5').waitFor();
   await gm.locator('.terrain-layer[data-walls="3"] .open').waitFor({ state: 'attached' });
-  await gm.locator('.piece.hidden[title="Гоблин · K8"]').waitFor();
+  await gm.locator('.piece.hidden[title^="Гоблин · K8 · "]').waitFor();
   const restored = frames.slice(resume).map(frame => JSON.parse(frame))
     .findLast(msg => msg.view?.campaign?.name.includes('копия'))?.view;
   assert(restored, 'No new GM view of the imported campaign');

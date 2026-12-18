@@ -49,6 +49,16 @@ try {
   await gm.locator('.board').waitFor();
   await tv.goto(origin + '/display#' + master.view.displayKey);
   await tv.locator('.board').waitFor();
+  // During combat the display shares the sight of the heroes on the map.
+  const player = await browser.newPage({ viewport: { width: 800, height: 360 }, isMobile: true, hasTouch: true });
+  await player.goto(origin + '/j/' + master.view.invite!.slice(-4));
+  await player.getByLabel('Имя').fill('Лия');
+  await player.getByLabel('Скорость').fill('30');
+  await player.getByText('Войти в игру').click();
+  await player.locator('.phone').waitFor();
+  await gm.getByTitle('Лия · C5').waitFor();
+  const hero = master.view.tokens.find(t => t.kind === 'hero')?.id;
+  assert(hero);
   const [guard, wolf, leader] = master.view.tokens.map(t => t.id);
   assert(guard && wolf && leader);
   const dialog = gm.getByRole('dialog');
@@ -98,7 +108,7 @@ try {
   await capture('gm-groups-editor');
   await submit('Сохранить');
   assert.deepEqual(master.view.tokens.filter(t => t.group === 'Засада у моста' && t.hidden).map(t => t.id), [wolf, leader]);
-  assert.deepEqual(display.view.tokens.map(t => t.id), [guard]);
+  assert.deepEqual(display.view.tokens.map(t => t.id), [guard, hero]);
 
   // A visible figure may occupy the hidden wolf's cell. No partial reveal.
   await change(() => gm.getByTitle('Дозорный · K5').dragTo(gm.getByTitle('Волк · M6')));
@@ -111,8 +121,9 @@ try {
   await gm.keyboard.press('Escape');
   await change(() => gm.getByTestId('undo').click());
   await tv.getByTitle('Дозорный · K5').waitFor();
-  await change(() => gm.getByRole('button', { name: 'Начать бой' }).click());
-  queue([guard]);
+  await gm.locator('.person').getByText('Дозорный', { exact: true }).click();
+  await change(() => gm.getByTitle('Начать бой с этой фигуры.').click());
+  queue([guard, hero]);
 
   // Removing the group's own hiding flag must not remove the fog on N3.
   await gm.getByTestId('fog-open').click();
@@ -125,39 +136,41 @@ try {
   await dialog.getByText('Скрыто 2 из 2 · В тумане 1').waitFor();
   await capture('gm-groups');
   await submit('Показать');
-  queue([guard, wolf, leader], [guard, wolf]);
+  queue([guard, hero, wolf, leader], [guard, hero, wolf]);
   await tv.getByTitle('Волк · M6').waitFor();
   assert(!JSON.stringify(display.frames).includes(leader));
   assert(!JSON.stringify(display.frames).includes('Вожак'));
   await gm.getByTestId('fog-open').click();
   await gm.getByTestId('fog-reveal-all').click();
   await change(() => gm.getByTestId('fog-apply').click());
-  queue([guard, wolf, leader]);
+  queue([guard, hero, wolf, leader]);
   await tv.getByTitle('Вожак · N3').waitFor();
   await tv.screenshot({ path: resolve(screenshots, 'tv-groups.png'), animations: 'disabled' });
 
   // Hiding both the current and the next participant skips directly to the guard.
   await change(() => gm.getByRole('button', { name: 'Следующий ход', exact: true }).click());
+  assert.equal(master.view.turn, hero);
+  await change(() => gm.getByRole('button', { name: 'Следующий ход', exact: true }).click());
   assert.equal(master.view.turn, wolf);
   await groups.click();
   await submit('Скрыть');
-  queue([guard], [guard], 2);
+  queue([guard, hero], [guard, hero], 2);
   await tv.getByTitle('Волк · M6').waitFor({ state: 'detached' });
   await groups.click();
   await button('Изменить группу · Засада у моста').click();
   await name.fill('Второй отряд');
   await dialog.getByRole('checkbox', { name: /Волк/ }).uncheck();
   await submit('Сохранить', true);
-  assert.deepEqual(master.view.tokens.map(t => t.group), [undefined, undefined, 'Второй отряд']);
+  assert.deepEqual(master.view.tokens.map(t => t.group), [undefined, undefined, 'Второй отряд', undefined]);
   await groups.click();
   await submit('Показать');
-  queue([guard, leader], [guard, leader], 2);
-  assert.deepEqual(display.view.tokens.map(t => t.id), [guard, leader]);
+  queue([guard, hero, leader], [guard, hero, leader], 2);
+  assert.deepEqual(display.view.tokens.map(t => t.id), [guard, leader, hero]);
   await groups.click();
   await button('Изменить группу · Второй отряд').click();
   await submit('Распустить', true);
   assert(master.view.tokens.every(t => !t.group));
-  queue([guard, leader], [guard, leader], 2);
+  queue([guard, hero, leader], [guard, hero, leader], 2);
   assert.equal(master.sent.filter(cmd => cmd.type === 'group').length, 6);
   assert(!master.frames.some(frame => frame.type === 'reject'));
   assert.doesNotMatch(JSON.stringify(display.frames), /Засада у моста|Второй отряд|"group"|"hidden"/);

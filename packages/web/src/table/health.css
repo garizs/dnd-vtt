@@ -16,6 +16,9 @@
 .phone header > .health-button { margin-left: auto; }
 dialog:has(> .health-editor) > header { justify-content: space-between; }
 .health-editor { display: grid; gap: 14px; min-width: 0; }
+.health-death { display: grid; gap: 7px; padding: 12px; border: 1px solid #865446; border-radius: 10px; background: #332623; }
+.health-death strong { color: #ffbdac; }
+.health-death small { line-height: 1.35; }
 .health-editor p { margin: 0; font-size: 14px; }
 .health-editor .health-critical { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
 .health-editor .health-critical input { width: 20px; height: 20px; min-height: 0; accent-color: var(--gold); }

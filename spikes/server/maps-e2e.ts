@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import type { Page, Response, WebSocket } from 'playwright';
 import sharp from 'sharp';
+import { tapCell } from './actions-e2e.ts';
 
 type Capture = (page: Page, name: string) => Promise<void>;
 export type MapClient = { page: Page; socket: WebSocket; frames: string[]; tiles: Response[] };
@@ -28,7 +29,7 @@ export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page,
     const opening = page.waitForEvent('websocket');
     await page.reload();
     await page.locator('.board > canvas').waitFor();
-    if (page === phone || page === other) await page.getByText('Вся карта').tap();
+    if (page === phone || page === other) await page.getByRole('button', { name: 'Вся карта', exact: true }).tap();
     // Portraits were sent at login. No further image frames are needed for a tiled map.
     const socket = await opening;
     const frames: string[] = [];
@@ -71,8 +72,7 @@ export async function rehearseMaps(gm: Page, tv: Page, phone: Page, other: Page,
     }
   }
   async function move(x: number, y: number, label: string) {
-    const board = (await phone.locator('.board').boundingBox())!;
-    await phone.touchscreen.tap(board.x + (x + .5) * board.width / 32, board.y + (y + .5) * board.height / 18);
+    await tapCell(phone, x, y, { cols: 32, rows: 18 });
     await phone.getByText('Переместить · ' + label).tap();
     for (const page of pages) await page.getByTitle('Астрид · ' + label).waitFor();
   }

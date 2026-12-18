@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, FileUp, Download } from 'lucide-react';
-import { gameSave, gameSize, readGameFile, type GameFile } from '@sheet/table/transfer';
+import { gameSave, gameFileSize, readGameFile, type GameFile } from '@sheet/table/transfer';
 import type { Character } from '@sheet/rules/character';
 import { exportFile } from '@sheet/state/download';
 import type { SessionResult } from '@vtt/shared/table/protocol.ts';
@@ -18,7 +18,7 @@ export function GameOffer({ code, preview, compact, request }: {
     setReading(true);
     setError('');
     try {
-      if (file.size > gameSize) throw Error(msg('Размер файла героя превышает 1 МиБ.'));
+      if (file.size > gameFileSize) throw Error(msg('Размер файла героя превышает 1 МиБ.'));
       const text = await file.text().catch(() => { throw Error(msg('Файл недоступен. Сохраните его на телефоне и повторите выбор.')); });
       // A delayed read must not open a preview after leaving the list or
       // reconnecting to a previously approved seat.

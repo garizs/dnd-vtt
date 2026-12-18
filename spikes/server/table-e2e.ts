@@ -1,4 +1,5 @@
 /** test:table [--lan [IPv4]]. Isolated DB, only requests from this computer. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,7 +12,7 @@ import sharp from 'sharp';
 import { WEB_DIST, DATA, ensureDir, args } from './paths.ts';
 import { lanAddresses } from '@vtt/server/lan.ts';
 import { registerTable } from '@vtt/server/table.ts';
-import { checkSpent, rehearseActions, rehearseSecondRound, tapCell } from './actions-e2e.ts';
+import { checkQuickControl, checkSpent, rehearseActions, rehearseSecondRound, tapCell } from './actions-e2e.ts';
 import { rehearseAreas } from './areas-e2e.ts';
 import { rehearseFog } from './fog-e2e.ts';
 import { rehearseParty } from './party-e2e.ts';
@@ -110,6 +111,7 @@ try {
   await phone.getByLabel('Скорость').fill('20');
   await phone.locator('input[type=file]').setInputFiles(resolve(WEB_DIST, 'icon-192.png'));
   await phone.waitForSelector('.crop canvas');
+  await battlePhone(phone);
   await phone.getByText('Войти в игру').tap();
   await phone.waitForSelector('.phone');
   await other.goto(origin + '/play');
@@ -117,6 +119,7 @@ try {
   await other.getByLabel('Имя').fill('Ивар');
   await other.getByLabel('Скорость').fill('30');
   await other.getByTitle('Сиреневый').tap();
+  await battlePhone(other);
   await other.getByText('Войти в игру').tap();
   await other.waitForSelector('.phone');
   await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
@@ -156,14 +159,14 @@ try {
   await tv.getByTitle('Астрид · D5').waitFor();
   await gm.getByText('Передать ход').click();
   await phone.getByText('Ваш ход').waitFor();
-  await other.getByText('Сейчас ход другого участника').waitFor();
+  await other.locator('.initiative-current').filter({ hasText: 'Астрид' }).waitFor();
+  assert(await other.getByTestId('action-action').isDisabled());
   await tv.locator('.banner').waitFor();
   await tapCell(phone, 6, 2);
   await phone.getByText('Останется 5 фт').waitFor();
-  await capture(phone, 'phone');
   const confirmMove = phone.getByText('Переместить · G3');
-  const box = (await confirmMove.boundingBox())!;
-  assert(box.y + box.height <= phone.viewportSize()!.height, 'The move button must fit without scrolling');
+  await checkQuickControl(confirmMove);
+  await capture(phone, 'phone');
   await confirmMove.tap();
   await tv.getByTitle('Астрид · G3').waitFor();
   await phone.getByText('5 / 20 фт').waitFor();
@@ -206,7 +209,7 @@ try {
   await gm.locator('.recovery-link img').waitFor();
   const playUrl = await gm.locator('.recovery-link small').innerText();
   assert.equal(playUrl, origin + '/play');
-  phone = await screen(360, 800, true);
+  phone = await screen(800, 360, true);
   await phone.goto(playUrl);
   await phone.getByRole('button', { name: 'Вернуть героя' }).tap();
   const pin = await phone.locator('.recovery-code output').innerText();

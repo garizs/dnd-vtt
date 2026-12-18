@@ -1,4 +1,5 @@
 /** Native Chromium input in the sheet's shadow roots, including the targeting dialog. */
+import { battlePhone } from './battle-phone.ts';
 import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import type { Locator } from 'playwright';
@@ -34,7 +35,10 @@ function focused(f: Frame) {
 await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display, guest, owner,
   mira, ivar, guard, wolf, leader, capture }) => {
   const map = sheet.getByTestId('table-map');
-  for (const width of [320, 360, 400, 480, 360]) {
+  const nav = sheet.locator('.bottomnav');
+  await hud(sheet, 'sheet');
+  await nav.getByRole('button', { name: 'Лист', exact: true }).tap();
+  for (const width of [320, 360, 400, 480]) {
     await sheet.setViewportSize({ width, height: 800 });
     for (const label of ['к20 обычно', '▲ Преимущество', '▼ Помеха']) {
       const mode = sheet.getByRole('button', { name: label, exact: true });
@@ -51,6 +55,9 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     }
     if (width === 320) await capture(sheet, 'sheet-controls-320');
   }
+  // The toolbar sweep above is outside combat. Leave room for a real horizontal pan.
+  await battlePhone(sheet, { width: 640, height: 360 });
+  await nav.getByRole('button', { name: 'Бой', exact: true }).tap();
   // Keep one distant target and put a visible opponent next to Ivar.
   const scene = gm.locator('.workspace .board');
   const size = (await scene.boundingBox())!;
@@ -88,11 +95,11 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     assert.equal(moved.width, f.width);
     await quiet();
   }
-  async function pinch(root: Locator, from: number, to: number, hold = false) {
+  async function pinch(root: Locator, from: number, to: number, hold = false, offsetY = 0) {
     const f = await frame(root);
     // Use an off-centre midpoint on the movement map. Zooming around the
     // viewport centre instead of between the fingers must fail this check.
-    const dx = root === map ? 28 : 0, dy = root === map ? -24 : 0;
+    const dx = root === map ? 28 : 0, dy = root === map ? -24 : offsetY;
     const fingers = (radius: number) => [
       { id: 1, x: f.cx + dx - radius, y: f.cy + dy }, { id: 2, x: f.cx + dx + radius, y: f.cy + dy },
     ];
@@ -114,7 +121,7 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     focused(await frame(map));
     await pan();
     await pinch(map, 40, 64, true);
-    await capture(sheet, 'sheet-pinch-360');
+    await capture(sheet, 'sheet-pinch-640');
     await pan();
     await pinch(map, 64, 40);
     await map.getByRole('button', { name: 'Вся карта' }).tap();
@@ -128,7 +135,7 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await map.getByRole('button', { name: 'Вся карта' }).tap();
     await map.getByRole('button', { name: 'Приблизить' }).tap();
     focused(await frame(map));
-    await capture(sheet, 'sheet-focus-360');
+    await capture(sheet, 'sheet-focus-640');
     await quiet();
 
     // A deliberate tap after the gestures must still choose the correct square.
@@ -166,12 +173,12 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
       assert.match(result.badge, /✓/);
       assert(result.ring && result.visible, 'Missing target ring or figure outside the viewport ' + id);
     }
-    async function rotate(width: number, height: number) {
+    async function resize(width: number, height: number) {
       const before = await frame(targets);
-      await sheet.setViewportSize({ width, height });
+      await battlePhone(sheet, { width, height });
       await targets.locator('.scroller').scrollIntoViewIfNeeded();
       const after = await frame(targets);
-      assert(Math.abs(before.width - after.width) < 1, 'Rotation must preserve the map scale');
+      assert(Math.abs(before.width - after.width) < 1, 'Resizing must preserve the map scale');
       await quiet();
     }
     async function checkHits(ids: string[]) {
@@ -189,20 +196,21 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     assert.equal(await selected.count(), 1);
     assert.match(await selected.innerText(), /Мира/);
     await marked(mira, 'single');
-    await capture(sheet, 'target-pinch-360');
+    await capture(sheet, 'target-pinch-640');
+    const beforeDeselect = await frame(targets);
     await piece(mira).tap();
     assert.equal(await selected.count(), 0);
     assert.equal(await piece(mira).getAttribute('data-spell-target'), 'available');
     assert.equal(await piece(wolf).getAttribute('data-spell-target'), 'distant');
-    assert((await frame(targets)).left < 100);
+    assert(Math.abs((await frame(targets)).left - beforeDeselect.left) < 2, 'Deselecting a target must not pan the map');
     await targets.getByRole('button', { name: /Волк/ }).tap();
     await marked(wolf, 'single');
     assert.match(await targets.getByTestId('spell-focus').innerText(), /Волк\s*· 50 фт/);
-    await capture(sheet, 'target-list-360');
-    await rotate(800, 360);
+    await capture(sheet, 'target-list-640');
+    await resize(844, 390);
     await marked(wolf, 'single');
     await capture(sheet, 'target-list-landscape');
-    await rotate(360, 800);
+    await resize(640, 360);
     await marked(wolf, 'single');
     await piece(wolf).tap();
     await targets.getByRole('button', { name: /Мира/ }).tap();
@@ -220,11 +228,11 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await info.getByText('Угол 36°').waitFor();
     await info.getByRole('button', { name: /Уменьшить угол/ }).tap();
     await info.getByText('Угол 35°').waitFor();
-    await rotate(800, 360);
+    await resize(844, 390);
     await info.getByText('Угол 35°').waitFor();
     await checkHits([ivar, guard]);
     await capture(sheet, 'cone-landscape');
-    await rotate(360, 800);
+    await resize(640, 360);
     await checkHits([ivar, guard]);
     await info.getByRole('slider').fill('15');
     await checkHits([guard]);
@@ -242,10 +250,11 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await info.getByRole('slider').fill('35');
     await targets.locator('.scroller').scrollIntoViewIfNeeded();
     const initial = await info.innerText();
-    await pinch(targets, 40, 64);
+    // Keep the lower row of targets inside the short spell panel while zooming.
+    await pinch(targets, 40, 64, false, 48);
     assert.equal(await info.innerText(), initial);
     await checkHits([ivar, guard]);
-    await capture(sheet, 'cone-pinch-360');
+    await capture(sheet, 'cone-pinch-640');
     const box = await aim.boundingBox();
     assert(box);
     await sheet.touchscreen.tap(box.x + 4 * box.width / cols, box.y + 5 * box.height / rows);
@@ -261,4 +270,4 @@ await rehearseTable('pinch-e2e', async ({ gm, sheet, phone, tv, master, display,
     await cdp.detach();
   }
 }, { burningHands: true });
-console.log('Проверены жесты, выбор цели и поворот конуса в обеих ориентациях без ложного расхода.');
+console.log('Проверены жесты, выбор цели и поворот конуса на горизонтальных экранах без ложного расхода.');

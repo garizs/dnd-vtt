@@ -1,4 +1,5 @@
 /** In-memory table on loopback. Pass --before to record the unmodified UI without enforcing the new geometry. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -89,6 +90,7 @@ async function journey(gm: Page) {
   await phone.goto(master.current().invite!);
   await phone.getByLabel('Имя').fill('Алёна');
   await phone.getByLabel('Скорость').fill('30');
+  await battlePhone(phone);
   await phone.getByText('Войти в игру').tap();
   await phone.locator('.phone').waitFor();
   await gm.getByText('Закрыть вход и убрать QR с ТВ', { exact: true }).click();
@@ -101,6 +103,9 @@ async function journey(gm: Page) {
   const privateId = master.current().locationId!;
   const sent = master.sent.length;
   await at('dice-open').click();
+  // Move the pointer off the dialog before exercising keyboard focus. A late
+  // pointerout from the opener would otherwise dismiss the keyboard hint.
+  await gm.mouse.move(1, 1);
   await at('dice-public').focus();
   await gm.keyboard.press('Shift+Tab');
   await gm.keyboard.press('Tab');

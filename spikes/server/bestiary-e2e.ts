@@ -272,8 +272,8 @@ await rehearseTable('bestiary-e2e', async ({
   await tv.reload();
   await tv.getByTitle(name + ' 1 · H4').waitFor();
   await capture(tv, 'tv-reveal-1920');
-  await capture(sheet, 'sheet-reveal-360');
-  await capture(phone, 'phone-reveal-360');
+  await capture(sheet, 'sheet-reveal-800');
+  await capture(phone, 'phone-reveal-800');
   const secrets: string[] = [note, group, variant, personal.id, standard.id, standard.name, spark, hit, damage, ...rolls];
   for (const client of viewers) {
     const wire = JSON.stringify(client.received);

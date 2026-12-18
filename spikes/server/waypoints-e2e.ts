@@ -1,3 +1,4 @@
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import { cols, coord, rows, type Cell } from '@vtt/shared/table/protocol.ts';
@@ -18,12 +19,17 @@ await rehearseTable('waypoints-e2e', async ({
   const risk = (page: Page) => page.getByTestId('move-risk');
   async function checkControls(page: Page) {
     const { width, height } = page.viewportSize()!;
-    const bottom = page === sheet ? (await sheet.locator('.react-plate').boundingBox())!.y : height;
+    const dock = page.locator('.hud-dock');
+    if (page === sheet) assert.equal(await dock.count(), 1);
+    const bottom = page === sheet && await dock.isVisible() ? (await dock.boundingBox())!.y : height;
     const buttons = page.locator('.route-preview button');
     assert.equal(await buttons.count(), 4);
+    for (const button of await buttons.all()) {
+      if (await button.isEnabled()) await button.tap({ trial: true });
+    }
     assert(await buttons.evaluateAll((items, bounds) => items.every(item => {
       const box = item.getBoundingClientRect();
-      return box.width >= 48 && box.height >= 48 && box.left >= 0 &&
+      return box.width >= 48 && box.height >= 48 && box.left >= 0 && box.top >= 0 &&
         box.right <= bounds.width && box.bottom <= bounds.bottom;
     }), { width, bottom }), 'Route controls must fit above the bottom bars');
   }
@@ -85,14 +91,14 @@ await rehearseTable('waypoints-e2e', async ({
     await risk(sheet).waitFor();
     await sheet.getByText('Останется 15 фт').waitFor();
   }
-  await sheet.setViewportSize({ width: 320, height: 568 });
+  await battlePhone(sheet, { width: 568, height: 320 });
   await detour();
   await checkControls(sheet);
-  await capture(sheet, 'sheet-detour-risk-320');
+  await capture(sheet, 'sheet-detour-risk-568');
   await sheet.getByTestId('waypoint-undo').tap();
   await sheet.getByText('Останется 25 фт').waitFor();
   assert.equal(await risk(sheet).count(), 0);
-  await sheet.setViewportSize({ width: 360, height: 800 });
+  await battlePhone(sheet, { width: 800, height: 360 });
   await detour();
   assert.deepEqual(checks().map(c => coord(c.at)), ['J5', 'I5', 'J5', 'I5']);
   assert(owner.sent.slice(start).every(c => c.type === 'checkRoute'));
@@ -100,7 +106,7 @@ await rehearseTable('waypoints-e2e', async ({
   assert.deepEqual(preview.path.map(coord), ['H5', 'I5', 'J5', 'I5']);
   assert.deepEqual(frames().slice(0, 3), before.slice(0, 3), 'Draft checks must reply only to the owner');
   for (const page of [gm, tv, phone]) assert.equal(await page.locator('.board .path text').count(), 0);
-  await capture(sheet, 'sheet-detour-risk-360');
+  await capture(sheet, 'sheet-detour-risk-800');
   await confirm(sheet).tap();
   await sheet.getByTestId('move-pending').waitFor();
   await gm.getByText('Выход J5 → I5').waitFor();
@@ -150,7 +156,7 @@ await rehearseTable('waypoints-e2e', async ({
 
   // Switching rules with the draft open must replace the old warning, and
   // approval still sends the complete route even when checks are disabled.
-  await phone.setViewportSize({ width: 320, height: 568 });
+  await battlePhone(phone, { width: 568, height: 320 });
   await choose(phone, point(9, 5));
   await add(phone).tap();
   await phone.getByText('Переместить · J6').waitFor();
@@ -158,7 +164,7 @@ await rehearseTable('waypoints-e2e', async ({
   await risk(phone).waitFor();
   await phone.getByText('Идти сверх лимита').waitFor();
   await checkControls(phone);
-  await capture(phone, 'phone-detour-warning-320');
+  await capture(phone, 'phone-detour-warning-568');
   await rules('off');
   await phone.getByText('Переместить · H6').waitFor();
   assert.equal(await risk(phone).count(), 0);

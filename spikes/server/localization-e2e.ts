@@ -154,9 +154,11 @@ async function run() {
     await game.goto(host.origin + '/sheet/?code=' + encodeURIComponent(code));
     await game.getByTestId('game-file').setInputFiles(file('Мира-игра.dnd.json', saved));
     await game.getByTestId('game-preview').waitFor();
+    await game.setViewportSize({ width: 820, height: 390 });
     await game.getByTestId('sheet-join').tap();
     await gm.getByTestId('lobby-accept').click();
     await game.getByTestId('sheet-connected').waitFor();
+    await game.getByTestId('hud-sheet').tap();
     const after = await magic(game, 'after-transfer');
     const itemAfter = await backpack(game);
     const deckAfter = await deck(game);

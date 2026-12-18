@@ -35,7 +35,7 @@ const js = output.find(item => item.type === 'chunk').code;
 const css = output.find(item => item.fileName.endsWith('.css')).source;
 const browser = await playwright[engine].launch({ headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: 800, height: 360 }, hasTouch: true });
   page.setDefaultTimeout(4000);
   const issues = [];
   page.on('pageerror', e => issues.push(e.message));

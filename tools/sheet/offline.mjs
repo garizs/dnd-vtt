@@ -80,7 +80,7 @@ try {
   assert.equal(hero.hp.current, 7);
   assert.equal(hero.notes, 'Только у владельца');
   assert.deepEqual(problems, []);
-  console.log('Холодный запуск /dnd-sheet/ без сервера и интернета, прежний герой, каталог и вход из «Боя» проверены.');
+  console.log('Холодный запуск /dnd-sheet/ без сервера и интернета, прежний герой, каталог и вход через «За стол» проверены.');
 } finally {
   await context.close();
 }

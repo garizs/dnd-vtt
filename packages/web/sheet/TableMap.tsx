@@ -7,7 +7,7 @@ import { canPlace, clearPath, effectCells } from '@vtt/shared/table/effect-path.
 import { spellRule } from '@vtt/shared/table/combat-spells.ts';
 import { contains, span } from '@vtt/shared/table/footprint.ts';
 import type { SpellRange } from '@vtt/shared/table/casting.ts';
-import { feetPerCell, planMove } from '@vtt/shared/table/movement.ts';
+import { feetPerCell, planMove, type MovePlan } from '@vtt/shared/table/movement.ts';
 import { area, coord, defaultGrid, sameCell, type Area, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { combatFeed } from '../src/table/DisplayFeed.ts';
 import { effectiveSpeed } from '@vtt/shared/table/movement-speed.ts';
@@ -52,7 +52,8 @@ function MapContainer({ spell, immersive, hud, choosing, children }: { spell?: b
     data-hud={hud || undefined} data-choosing={hud && choosing || undefined}>
     {root && createPortal(<>
       <style>{styles}</style>
-      <section className={spell ? 'phone spell-targeting' : 'phone'} aria-label={spell ? msg('Выбор целей на карте') : msg('Карта и очередь')}>{children}</section>
+      <section className={spell ? 'phone spell-targeting' : 'phone full-map'} data-hud={hud || undefined}
+        data-choosing={hud && choosing || undefined} aria-label={spell ? msg('Выбор целей на карте') : msg('Карта и очередь')}>{children}</section>
     </>, root)}
   </div>;
 }
@@ -68,7 +69,7 @@ type MapBoardProps = ComponentProps<typeof Board> & {
 function MapBoard({ me, hint, immersive, onArrow, focusTarget, focusArea, previewArea, ...board }: MapBoardProps) {
   const { view, placement } = board;
   const grid = view.grid ?? defaultGrid;
-  const hud = !!view.initiative && !!board.signals;
+  const hud = !!board.signals;
   const camera = view.initiative && (hud || immersive) ? {
     key: JSON.stringify([view.locationId, view.art?.id, view.map, grid.cols, grid.rows, me.id, me.x, me.y]),
     session: combatFeed(view).session, aiming: !!immersive,
@@ -230,7 +231,11 @@ function offset(from: Cell, dx: number, dy: number, view: View, crossing = false
   return { x: Math.max(0, Math.min(cols - edge, from.x + dx)), y: Math.max(0, Math.min(rows - edge, from.y + dy)) };
 }
 
-function Movement({ view, images, disabled, send, me, setChoosing }: TableProps & { me: Token; setChoosing: (value: boolean) => void }) {
+/** Both ways of joining use the same map, camera, turn queue and movement preview.
+ * A guest without a sheet supplies manual action counters in the bottom dock. */
+export function PlayerMap({ view, images, disabled, send, me, setChoosing, manualTurn }: TableProps & {
+  me: Token; setChoosing: (value: boolean) => void; manualTurn?: (plan: MovePlan) => ReactNode;
+}) {
   const [at, place] = useState<Cell>();
   const [waypoints, setWaypoints] = useState<Cell[]>([]);
   function cancelPlan() { place(undefined); setWaypoints([]); }
@@ -240,9 +245,10 @@ function Movement({ view, images, disabled, send, me, setChoosing }: TableProps 
   const canChoose = allowed && !disabled && !pending && !signals.active;
   useEffect(cancelPlan, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id]);
   const destination = pending?.at ?? at;
-  const plan = useMemo(() => allowed ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog,
+  const showPlan = allowed || (!!manualTurn && !me.defeated);
+  const plan = useMemo(() => showPlan ? planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog,
     { ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: pending ? pending.waypoints : waypoints }) : undefined,
-    [allowed, view.tokens, me, view.turn, destination, view.grid, view.fog, view.ground, view.strictness, view.alternating, pending, waypoints]);
+    [showPlan, view.tokens, me, view.turn, destination, view.grid, view.fog, view.ground, view.strictness, view.alternating, pending, waypoints]);
   const previewing = !!plan && !!at && (!sameCell(at, me) || waypoints.length > 0);
   const choosing = previewing || !!pending || signals.active;
   useLayoutEffect(() => {
@@ -257,14 +263,14 @@ function Movement({ view, images, disabled, send, me, setChoosing }: TableProps 
     {view.turn && view.initiative
       ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
       : <div className="turn"><Swords />{view.initiative ? msg('Ход мастера') : ru.free}</div>}
-    <MapBoard {...{ view, images, me }} signals={signals.board} plan={signals.active ? undefined : plan}
+    <MapBoard {...{ view, images, me }} signals={signals.board} plan={!allowed || signals.active ? undefined : plan}
       selected={me.id} at={allowed && !signals.active ? destination : undefined}
       target={canChoose ? select : undefined} hint={canChoose ? msg('Выберите клетку касанием или стрелками.') : ''}
       onArrow={canChoose ? (dx, dy) => select(offset(at ?? me, dx, dy, view)) : undefined} />
-    {!allowed && !me.defeated && view.initiative && <div className="meter waiting-meter">
+    {!manualTurn && !allowed && !me.defeated && view.initiative && <div className="meter waiting-meter">
       <span>{msg('Скорость')}</span><strong>{effectiveSpeed(me)} {ru.feet}</strong>
     </div>}
-    {plan && !signals.active && <Meter actor={me} plan={plan} view={view} send={send} disabled={disabled || !!pending} />}
+    {plan && !signals.active && (manualTurn ? manualTurn(plan) : <Meter actor={me} plan={plan} view={view} send={send} disabled={disabled || !!pending} />)}
     {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
       : me.defeated ? <p className="defeated-note">{msg('Вы повержены. Мастер может вернуть вас в бой.')}</p>
       : !plan ? <p>{ru.waiting}</p>
@@ -278,9 +284,9 @@ export function TableMap(props: TableProps) {
   const { view, error } = props;
   const me = view.tokens.find(token => token.id === view.self);
   const [choosing, setChoosing] = useState(false);
-  return <MapContainer hud={!!view.initiative} choosing={choosing}>
+  return <MapContainer hud choosing={choosing}>
     {view.paused || !me?.movement ? <p role="status">{ru.paused}</p>
-      : <Movement key={view.locationId + ':' + me.id} {...props} me={me} setChoosing={setChoosing} />}
+      : <PlayerMap key={view.locationId + ':' + me.id} {...props} me={me} setChoosing={setChoosing} />}
     {error && <p role="alert">{error}</p>}
   </MapContainer>;
 }

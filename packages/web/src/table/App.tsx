@@ -2,7 +2,7 @@ import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  CircleSlash2, Copy, Dices, Eye, EyeOff, Maximize,
+  CircleSlash2, Copy, Dices, Eye, EyeOff, BookOpen, Maximize,
   Minimize, Pencil, Plus, QrCode, RotateCcw, Star, Swords, Trash2, Undo2, X,
 } from 'lucide-react';
 import { defaultGrid, coord, maxHeroes, sameCell, type Cell, type View, type Token } from '@vtt/shared/table/protocol.ts';
@@ -13,10 +13,10 @@ import { FigureControls } from './FigureControls.tsx';
 import { HeroCard } from './HeroCard.tsx';
 import { SpeedControls } from './SpeedControls.tsx';
 import { MovePreview } from './Movement.tsx';
-import { MoveDecision, PendingMove } from './Opportunities.tsx';
+import { MoveDecision } from './Opportunities.tsx';
 import { TurnControls } from './TurnControls.tsx';
 import { Board, Avatar } from './Board.tsx';
-import { EnemyList } from './EnemyList.tsx';
+import { PlayerMap } from '../../sheet/TableMap.tsx';
 import { CameraStage } from './Camera.tsx';
 import { useSignals } from './Signals.tsx';
 import { useTerrainTool } from './Terrain.tsx';
@@ -26,7 +26,7 @@ import { MapTools } from './MapTools.tsx';
 import { confirmDesktop, mode, room, useTable, type Send } from './connection.ts';
 import { ru } from './ru.ts';
 import './style.css';
-import { GMInitiative, PhoneInitiative, DisplayInitiative } from './Initiative.tsx';
+import { GMInitiative, DisplayInitiative } from './Initiative.tsx';
 import { DisplayLobby } from './DisplayLobby.tsx';
 import './display.css';
 import { Collect } from './Collect.tsx';
@@ -55,6 +55,8 @@ import { Groups } from './Groups.tsx';
 import { Bestiary } from './Bestiary.tsx';
 import { GMHints, ToolButton } from './GMHints.tsx';
 import './gm.css';
+import '../../sheet/BattleMap.css';
+import './guest-hud.css';
 import { CreatureCard } from './CreatureCard.tsx';
 import { RevealControls } from './RevealControls.tsx';
 import { catalog } from './catalog.ts';
@@ -584,6 +586,13 @@ function Master({ view, images, send, disabled, error }: TableProps) {
               {current.defeated ? <RotateCcw /> : <CircleSlash2 />}{current.defeated ? msg('Вернуть в бой') : msg('Повержен')}
             </button>
           </div>
+          {current.kind === 'hero' && current.health?.current === 0 && !!current.health.max &&
+            <button type="button" className="plain" disabled={disabled || lockedHero} onClick={() => hp.open(current)}>
+              {msg('Спасброски от смерти · ')}{current.deathSaves?.stable || current.deathSaves?.ok === 3 ? msg('Стабилен')
+                : current.deathSaves?.fail === 3 ? msg('Погиб')
+                : msg('Успехи ') + (current.deathSaves?.ok ?? 0) + msg(' · Провалы ') + (current.deathSaves?.fail ?? 0)}
+            </button>}
+          {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.defeated ? <p className="defeated-note">{msg('Ход пропускается. Миниатюра остаётся на карте.')}</p>
             : plan && <TurnControls key={view.locationId + ':' + current.id} actor={current} view={view} plan={plan}
               send={send} disabled={disabled || lockedHero} error={error} gm />}
@@ -591,7 +600,6 @@ function Master({ view, images, send, disabled, error }: TableProps) {
             disabled={disabled || lockedHero || !!view.paused || !!pending} error={error} />
           <FigureControls openRef={figureButton} key={view.locationId} token={current} send={send} disabled={disabled || !!view.paused || !!pending} />
           {current.kind === 'mob' && <RevealControls key={'reveal-' + current.id} token={current} send={send} disabled={disabled || !!view.paused} />}
-          {current.kind === 'mob' && <CreatureCard key={current.id} token={current} view={view} send={send} disabled={disabled} />}
           {current.stats?.note && <p>{current.stats.note}</p>}
           <div className="actions">
             {current.hidden ? <button onClick={() => toggle(current)}><Eye />{ru.show}</button>
@@ -647,21 +655,28 @@ function Master({ view, images, send, disabled, error }: TableProps) {
 
 function Phone({ view, images, send, disabled, error }: TableProps) {
   const me = view.tokens.find(t => t.id === view.self)!;
-  const active = view.tokens.find(t => t.id === view.turn);
   const [editing, edit] = useState(false);
-  const [zoom, setZoom] = useState(true);
-  const [at, place] = useState<Cell>();
+  const [choosing, setChoosing] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [expanded, expand] = useState(false);
   const hp = useHealthPanel(view, false, send, disabled, error);
-  const [waypoints, setWaypoints] = useState<Cell[]>([]);
-  function cancelPlan() { place(undefined); setWaypoints([]); }
-  const signals = useSignals(view, send, disabled);
-  const pending = view.pendingMove;
-  const allowed = !me.defeated && (!view.initiative || active === me);
-  useEffect(cancelPlan, [me.x, me.y, view.turn, me.defeated, pending?.request, view.art?.id, view.locationId]);
-  const destination = pending?.at ?? at;
-  const plan = planMove(view.tokens, me, view.turn, destination, false, view.grid, view.fog,
-    { ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: pending ? pending.waypoints : waypoints });
-  return <main className="phone">
+  useEffect(() => {
+    const change = () => expand(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, []);
+  const full = expanded ? msg('Выйти из полного экрана') : msg('Полный экран');
+  return <main className="phone full-map guest-hud" data-testid="table-map" data-hud data-choosing={choosing || undefined}>
+    <div className="rotate-map" role="status">{msg('Поверните телефон горизонтально')}</div>
+    <PlayerMap {...{ view, images, send, disabled, error, me, setChoosing }}
+      manualTurn={plan => <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!view.pendingMove} />} />
+    <div className="guest-tools">
+      <button aria-label={msg('Обозначения и оповещения')} onClick={() => setHelp(true)}><BookOpen /></button>
+      {document.fullscreenEnabled && <button aria-label={full} title={full} aria-pressed={expanded}
+        onClick={() => void (expanded ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}>
+        {expanded ? <Minimize /> : <Maximize />}
+      </button>}
+    </div>
     <header><button className="portraitButton" title={ru.look} onClick={() => edit(true)}>
       <Avatar token={me} images={images} view={view} /><h2>{me.name}</h2><Pencil />
     </button>
@@ -672,26 +687,12 @@ function Phone({ view, images, send, disabled, error }: TableProps) {
     {me.inspiration && <button className="inspiration" data-testid="spend-inspiration" title={ru.inspirationHint}
       disabled={disabled} onClick={() => send({ type: 'inspiration', id: me.id, active: false,
         revision: me.inspirationRevision ?? 0 })}><Star fill="currentColor" />{ru.spendInspiration}</button>}
-    {view.initiativeCall && !me.defeated ? <PlayerScore view={view} send={send} disabled={disabled} />
-      : active && view.initiative ? <PhoneInitiative view={view} send={send} images={images} disabled={disabled || !!pending} />
-      : <div className="turn"><Swords />{view.initiative ? msg('Ход мастера') : ru.free}</div>}
-    <div className="scroller"><Board view={view} images={images} selected={me.id} at={signals.active ? undefined : destination}
-      signals={signals.board} zoom={zoom} plan={allowed && !signals.active ? plan : undefined}
-      target={allowed && !pending && !signals.active ? p => place(sameCell(p, me) && !waypoints.length ? undefined : p) : undefined} /></div>
-    <footer><span><span className="phone-location">{title(view)}</span> · {coord(me)}</span>
-      {signals.controls}
-      <EnemyList key={view.locationId} view={view} images={images} />
-      <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? <Minimize /> : <Maximize />}{zoom ? ru.overview : ru.closer}</button>
-    </footer>
-    {!me.defeated && !signals.active && <TurnControls actor={me} view={view} plan={plan} send={send} disabled={disabled || !!pending} />}
-    {signals.active ? signals.panel : pending ? <PendingMove actor={me} pending={pending} send={send} disabled={disabled} />
-      : me.defeated ? <p className="defeated-note">{msg('Вы повержены. Мастер может вернуть вас в бой.')}</p>
-      : allowed ? at && (!sameCell(at, me) || waypoints.length > 0) ? <MovePreview actor={me} view={view} plan={plan} at={at} send={send} disabled={disabled}
-      setWaypoints={setWaypoints} cancel={cancelPlan} /> : <p>{ru.phoneHint} {active ? ru.reach : ru.freeHint}</p>
-      : <p>{ru.waiting}</p>}
+    {view.initiativeCall && !me.defeated && <PlayerScore view={view} send={send} disabled={disabled} />}
     {hp.undoButton}
-    <FigureLegend view={view} />
-    <SignalSettings />
+    {help && <Modal title={msg('Обозначения и оповещения')} close={() => setHelp(false)}>
+      <FigureLegend view={view} />
+      <SignalSettings />
+    </Modal>}
     {hp.dialog}
     {editing && <Modal title={ru.look} close={() => edit(false)}>
       <Editor lockSpeed={!!view.initiative} token={me} src={images.get(me.portrait ?? '')} send={send} disabled={disabled} done={() => edit(false)} />

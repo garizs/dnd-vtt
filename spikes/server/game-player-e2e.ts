@@ -42,7 +42,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const errors: Error[] = [];
 async function phone() {
   const page = await browser.newPage({
-    ...devices['Pixel 7'], viewport: { width: 360, height: 770 }, deviceScaleFactor: 1, serviceWorkers: 'block',
+    ...devices['Pixel 7'], viewport: { width: 770, height: 360 }, deviceScaleFactor: 1, serviceWorkers: 'block',
   });
   page.on('pageerror', e => errors.push(e));
   page.setDefaultTimeout(6500);
@@ -70,7 +70,9 @@ async function download(page: Page) {
   await filename.waitFor();
   assert((await filename.innerText()).includes(download.suggestedFilename()));
   assert(await filename.evaluate(el => el.scrollWidth <= el.clientWidth));
-  const file = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const bytes = await readFile(await download.path());
+  const file = JSON.parse(bytes.toString('utf8'));
+  assert.deepEqual(JSON.parse(new TextDecoder('windows-1251').decode(bytes)), file);
   assert(!JSON.stringify(file).includes(key));
   return file;
 }
@@ -94,6 +96,7 @@ try {
   await accept(local);
   const id = view!.lobby!.sheetHeroes[0]!;
   assert(id);
+  await local.getByTestId('hud-sheet').tap();
   await local.locator('.bottomnav button').filter({ hasText: 'Вещи' }).tap();
   await local.locator('.grid5 input').nth(1).fill('27');
   await local.locator('.grid5 input').nth(1).press('Enter');

@@ -6,7 +6,7 @@ import type { HealthChange } from '@vtt/shared/table/health.ts';
 import type { Send } from './connection.ts';
 import { HealthDialog } from './Health.tsx';
 
-type Edit = { id: string; initial?: { digit: string; heal: boolean } };
+type Edit = { id: string; rolled?: number; initial?: { digit: string; heal: boolean } };
 type Undo = { id: string; revision: number; change: HealthChange; broadcast?: boolean };
 
 export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: boolean, error: string) {
@@ -31,7 +31,11 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
     if (!target || cmd.type !== 'health' || cmd.id !== target.id) return;
     const previous = target.health;
     send(cmd, id => {
-      setUndo(previous?.max === 0 ? undefined : {
+      if (cmd.change.kind === 'deathSave') {
+        setEdit(current => current?.id === target.id ? { id: target.id, rolled: cmd.revision + 1 } : current);
+      }
+      const needsSnapshot = target.kind === 'hero' && (previous?.current === 0 || cmd.change.kind === 'deathSave');
+      setUndo(previous?.max === 0 || (needsSnapshot && !gm) ? undefined : {
         id: target.id, revision: cmd.revision + 1,
         broadcast: cmd.showDamage,
         change: previous ? { kind: 'set', ...previous } : { kind: 'clear' },
@@ -40,13 +44,16 @@ export function useHealthPanel(view: View, gm: boolean, send: Send, disabled: bo
     });
   };
   const open = (token: Token, initial?: Edit['initial']) => setEdit({ id: token.id, initial });
-  const dialog = target && !view.paused && <HealthDialog key={target.id} token={target} gm={gm}
+  // The ack and the authoritative view are separate WebSocket frames. Only
+  // reopen with our own result once the matching revision has arrived.
+  const result = edit?.rolled && (target?.healthRevision ?? 0) >= edit.rolled ? edit.rolled : 0;
+  const dialog = target && !view.paused && <HealthDialog key={target.id + ':' + result} token={target} gm={gm}
     onScreen={gm && !view.curtain && view.activeId === view.locationId && !!view.preview?.tokens.some(t => t.id === target.id)}
     bound={bound(target.id)} initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
   // Reverting HP alone can leave a sheet's saves, concentration or rage
   // changed. Only the matching server snapshot can restore them together.
   // The same ticket also retracts a public number on screens that saw it.
-  const revert = updated && undo && (bound(undo.id) || undo.broadcast
+  const revert = updated && undo && (bound(undo.id) || undo.broadcast || (gm && updated.kind === 'hero' && undo.change.kind === 'set' && undo.change.current === 0)
     ? view.undo?.healthTarget === undo.id ? { type: 'undo' as const, id: view.undo.id } : undefined
     : { type: 'health' as const, id: undo.id, revision: undo.revision, change: undo.change });
   const undoButton = updated && revert && <button type="button" className="plain hp-undo" disabled={disabled}

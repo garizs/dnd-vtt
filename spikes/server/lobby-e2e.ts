@@ -1,4 +1,5 @@
 /** Four isolated Chromium contexts with the actual table and sheet builds. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
@@ -168,6 +169,8 @@ try {
   await capture(gm, 'gm-queue-1366');
   await capture(sheet, 'sheet-waiting-360');
   await capture(phone, 'phone-waiting-360');
+  await battlePhone(sheet);
+  await battlePhone(phone);
 
   await applicant.getByTestId('lobby-accept').click();
   const hero = phone.locator('.phone .portraitButton h2');
@@ -179,7 +182,7 @@ try {
   await request(mage.name).getByTestId('lobby-accept').click();
   await sheet.getByTestId('sheet-connected').waitFor();
   await session.waitFor({ state: 'hidden' });
-  await sheet.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await assertBattleMap(sheet);
   const id = owner.latest().self, character = owner.latest().sheet?.characterId;
   assert(id && character);
   assert.equal(owner.sent.find(c => c.type === 'join')?.profile?.characterId, character);

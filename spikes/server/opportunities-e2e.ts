@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
-import { checkSpent, tapCell } from './actions-e2e.ts';
+import { checkQuickControl, checkSpent, tapCell } from './actions-e2e.ts';
 
 type Capture = (page: Page, name: string) => Promise<void>;
 
@@ -12,26 +12,27 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
 
   async function approach(player: Page, name: string, row: number) {
     await player.locator('[data-initiative=phone]').waitFor({ state: 'detached' });
-    await player.getByText('Вся карта').tap();
+    await player.getByRole('button', { name: 'Вся карта', exact: true }).tap();
     await tapCell(player, 9, row - 1);
     await player.getByText('Переместить · J' + row).tap();
     await tv.getByTitle(name + ' · J' + row).waitFor();
-    await player.getByText('Приблизить').tap();
+    await player.getByRole('button', { name: 'Приблизить', exact: true }).tap();
   }
 
   async function request(player: Page, observer: Page, name: string, row: number, screenshot = false) {
     await player.getByText('Ваш ход').waitFor();
     await tapCell(player, 8, row - 1);
     await player.getByTestId('move-risk').waitFor();
+    const confirm = player.getByText('Переместить · I' + row);
+    await checkQuickControl(confirm);
     if (screenshot) await capture(player, 'phone-opportunity');
-    await player.getByText('Переместить · I' + row).tap();
+    await confirm.tap();
     await player.getByTestId('move-pending').waitFor();
     await decision.getByText('Дозорный', { exact: true }).waitFor();
     await decision.getByText('Выход J' + row + ' → I' + row).waitFor();
     assert(await player.getByText('Завершить ход').isDisabled());
     assert(await player.getByTestId('action-action').isDisabled());
-    const cancel = await player.getByTestId('move-cancel').boundingBox();
-    assert(cancel && cancel.y + cancel.height <= player.viewportSize()!.height, 'Cancel must fit the phone screen');
+    await checkQuickControl(player.getByTestId('move-cancel'));
     for (const page of [observer, tv]) {
       assert.equal(await page.locator('[data-testid=move-pending], [data-testid=move-decision]').count(), 0);
     }
@@ -92,7 +93,7 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
   await tapCell(grom, 9, 4);
   await grom.getByText('Переместить · J5').tap();
   await grom.getByText('20 / 30 фт').waitFor();
-  // Keep the same path selected while the GM changes the setting and the player disengages.
+  // Keep the path selected while the GM changes the setting.
   await tapCell(grom, 8, 4);
   const warning = grom.getByTestId('move-risk');
   await warning.waitFor();
@@ -103,8 +104,14 @@ export async function rehearseOpportunities(gm: Page, tv: Page, astrid: Page, gr
   await warning.waitFor();
   await gm.keyboard.press('Escape');
   await gm.getByRole('dialog').waitFor({ state: 'detached' });
+  // The route preview replaces the dock. Cancel it, disengage and choose
+  // the same destination. Previewing and cancelling must not spend movement.
+  await grom.getByTitle('Отмена').tap();
+  await grom.getByText('20 / 30 фт').waitFor();
   await grom.getByTestId('action-disengage').tap();
   await checkSpent(grom, 'action', true);
+  await tapCell(grom, 8, 4);
+  await grom.getByText('Переместить · I5').waitFor();
   assert.equal(await warning.count(), 0);
   await grom.getByText('Переместить · I5').tap();
   await tv.getByTitle('Гром · I5').waitFor();

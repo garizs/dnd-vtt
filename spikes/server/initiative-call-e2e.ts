@@ -7,6 +7,7 @@ import { rehearseTable } from './party-fixture.ts';
 await rehearseTable('initiative-call-e2e', async ({
   gm, tv, sheet, phone, master, display, owner, guest, profile, mira, ivar, roster, wolf, guard, capture,
 }) => {
+  await hud(sheet, 'sheet');
   await sheet.locator('.bottomnav').getByText('Лист').tap();
   const row = (id: string) => gm.locator(`[data-testid=collect-row][data-token-id="${id}"]`);
 
@@ -22,10 +23,11 @@ await rehearseTable('initiative-call-e2e', async ({
   assert.equal(await sheet.getByTestId('player-score-bonus').count(), 0);
   // The existing initiative tiles must route to this card, including after submission.
   const scoreFocus = sheet.locator('[data-testid=player-score]:focus');
+  await hud(sheet, 'hp');
   await sheet.locator('.grid4').getByText('Инициатива', { exact: true }).tap();
   await scoreFocus.waitFor();
   await sheet.getByTestId('player-score-mode').selectOption('advantage');
-  await capture(sheet, 'sheet-advantage-360');
+  await capture(sheet, 'sheet-advantage-800');
   await sheet.getByTestId('player-score-roll').tap();
   await sheet.getByTestId('player-score-result').waitFor();
   await row(mira).getByTestId('collect-result').waitFor();
@@ -40,6 +42,7 @@ await rehearseTable('initiative-call-e2e', async ({
   assert.equal(await row(mira).getByTestId('collect-result').innerText(), String(result.total));
   assert.deepEqual(owner.latest().initiativeCall?.entries[mira], result);
   assert.deepEqual(owner.sent.find(c => c.type === 'initiativeRoll')?.roll, { kind: 'digital', mode: 'advantage' });
+  await hud(sheet, 'sheet');
   await sheet.locator('.bottomnav').getByText('Лист').tap();
   await sheet.locator('.stat').filter({ hasText: 'Инициатива' }).tap();
   await scoreFocus.waitFor();
@@ -49,7 +52,7 @@ await rehearseTable('initiative-call-e2e', async ({
   // Avoid ties with any possible roll by Mira. The physical total already includes modifiers.
   await phone.getByTestId('player-score-physical').tap();
   await phone.getByTestId('player-score-total').fill('24');
-  await capture(phone, 'physical-360');
+  await capture(phone, 'physical-800');
   await phone.getByTestId('player-score-send').tap();
   assert.equal(await phone.getByTestId('player-score-value').innerText(), '24');
   await row(ivar).getByTestId('collect-result').filter({ hasText: '24' }).waitFor();
@@ -73,7 +76,8 @@ await rehearseTable('initiative-call-e2e', async ({
   assert.equal(owner.latest().initiativeCall?.id, call.id);
   assert.deepEqual(owner.latest().initiativeCall?.entries, { [mira]: result });
   assert.equal(await sheet.getByTestId('player-score-roll').count(), 0);
-  await capture(sheet, 'sheet-resume-360');
+  await capture(sheet, 'sheet-resume-800');
+  await hud(sheet, 'sheet');
   await sheet.locator('.bottomnav').getByText('Магия').tap();
   await invitation.waitFor();
   await gm.getByTestId('collect-start').click();
@@ -106,7 +110,7 @@ await rehearseTable('initiative-call-e2e', async ({
   await sheet.getByTestId('hud-turn').filter({ hasText: 'Действие' }).waitFor();
   await sheet.locator('.hud-gems [data-kind=reaction][data-spent=false]').filter({ hasText: 'Реакция' }).waitFor();
   assert.equal(await sheet.getByText('Мой ход', { exact: true }).count(), 0);
-  await capture(sheet, 'waiting-360');
+  await capture(sheet, 'waiting-800');
   for (const player of [sheet, phone]) assert.equal(await player.getByTestId('player-score').count(), 0);
   await gm.getByTestId('delay-open').click();
   const after = gm.locator(`[data-testid=delay-after][data-token-id="${mira}"]`);

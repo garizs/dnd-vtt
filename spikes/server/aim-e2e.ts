@@ -1,4 +1,5 @@
 /** Real touch events, isolated table and synthetic heroes. No device or network setup. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -89,6 +90,7 @@ try {
   await phone.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await phone.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   await test('sheet-open-session').tap();
+  await battlePhone(phone, { width: 844, height: 390 });
   await test('sheet-join').tap();
   await test('lobby-waiting').waitFor();
   for (let i = 0; !view!.lobby?.requests.length && i < 120; i++) await wait(20);
@@ -107,7 +109,6 @@ try {
   const find = (name: string) => view.tokens.find(t => t.name === name)!.id;
   const ally = find(member.name), nearby = find('Страж'), hidden = find('Тень'), distant = find('Волк');
   const changes = () => sent.filter(cmd => ['cast', 'act', 'roll', 'slots', 'action'].includes(cmd.type));
-  const portrait = { width: 360, height: 800 }, landscape = { width: 800, height: 360 };
   await weapon();
   assert(await test('attack-submit').isDisabled());
   assert.equal(await piece(distant).getAttribute('data-spell-target'), 'distant');
@@ -122,7 +123,8 @@ try {
   assert(await test('attack-submit').isEnabled());
   assert.equal(await test('aim-risk').count(), 0);
   assert.equal(await test('aim-rays').locator('g').count(), 1);
-  await phone.setViewportSize(landscape);
+  await battlePhone(phone, { width: 800, height: 360 });
+  assert(await test('attack-submit').isEnabled());
   await capture('02-weapon-landscape');
   await test('aim-back').tap();
   await spell('burning-hands');
@@ -140,8 +142,11 @@ try {
     return box.bottom <= frame.bottom + 1 && box.top >= frame.top - 1;
   })), 'При повороте конуса цели должны оставаться в кадре.');
   await capture('03-cone-landscape');
-  await phone.setViewportSize(portrait);
-  await capture('04-cone-portrait');
+  const selected = await test('spell-hits').innerText();
+  await battlePhone(phone, { width: 640, height: 360 });
+  assert.equal(await test('spell-hits').innerText(), selected);
+  assert.equal(await piece(ally).getAttribute('data-aim-risk'), 'true');
+  await capture('04-cone-640');
   await cancel();
   await spell('lightning-bolt');
   await map.getByRole('button', { name: /Линия/ }).tap();

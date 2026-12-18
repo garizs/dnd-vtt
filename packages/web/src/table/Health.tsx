@@ -79,7 +79,10 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
   const quickChange: HealthChange | undefined = editing.health && value !== undefined ? { kind, amount: value } : undefined;
   const change = manual ? manualChange : quickChange;
   const preview = change ? changeHealth(editing.health, change) : undefined;
-  const atZero = bound && editing.health?.current === 0;
+  const atZero = token.kind === 'hero' && !!editing.health?.max && editing.health.current === 0;
+  const saves = token.deathSaves ?? { ok: 0, fail: 0 };
+  const finished = saves.fail >= 3 ? msg('Герой погиб')
+    : saves.stable || saves.ok >= 3 ? msg('Герой стабилен') : '';
   const canBroadcast = gm && onScreen && !manual && kind === 'damage' && !conflict;
   useEffect(() => { if (!canBroadcast) setBroadcast(false); }, [canBroadcast]);
 
@@ -147,6 +150,19 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
         <div><span>{msg('Сейчас')}</span><HealthValue health={editing.health} /></div>
         <div className="health-track" aria-hidden="true"><span style={{ width: `${editing.health.max ? 100 * editing.health.current / editing.health.max : 0}%` }} /></div>
       </div>}
+      {!conflict && (atZero || token.deathRoll) && <div className="health-death" role="status" data-testid="death-status">
+        <strong>{msg('Спасброски от смерти')}</strong>
+        {token.deathRoll && <span>{msg('к20 · ')}{token.deathRoll} · {token.deathRoll === 20 ? msg('Восстановлен 1 хит')
+          : token.deathRoll === 1 ? msg('Два провала') : token.deathRoll >= 10 ? msg('Успех') : msg('Провал')}</span>}
+        {atZero && (finished ? <b>{finished}</b> : <>
+          <span>{msg('Успехи ')}{saves.ok}/3 · {msg('Провалы ')}{saves.fail}/3</span>
+          <button type="button" data-testid="death-roll" disabled={locked}
+            onClick={() => send({ type: 'health', id: token.id, revision: editing.revision, change: { kind: 'deathSave' } })}>
+            {msg('Спасбросок от смерти · к20')}
+          </button>
+          <small>{msg('В начале хода. Бросок без модификаторов. Если игрок уже бросил на листе, повторять не нужно.')}</small>
+        </>)}
+      </div>}
       {manual ? <>
         {!editing.health?.max && <p>{editing.health ? msg('Укажите максимум хитов, чтобы учитывать урон и лечение.') : msg('Укажите максимум хитов. Текущие по умолчанию будут равны максимуму.')}</p>}
         <div className="health-fields">
@@ -182,7 +198,7 @@ export function HealthDialog({ token, gm, bound, onScreen, send, disabled, error
             onChange={event => setCritical(event.target.checked)} />
           {msg('Критическое попадание при 0 хитов')}
         </label>}
-        <small>{atZero && kind === 'damage'
+        <small>{atZero && !finished && kind === 'damage'
           ? value && value >= editing.health!.max ? msg('Урон достиг максимума хитов. В листе будут отмечены три провала.')
             : critical ? msg('Введите итоговый урон. Герой получит два провала спасброска от смерти.')
             : msg('Герой получит один провал спасброска от смерти, даже если урон поглотят временные хиты.')

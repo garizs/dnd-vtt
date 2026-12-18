@@ -93,7 +93,7 @@ await rehearseTable('speed-e2e', async ({
   await change(phone, 'swim');
   await budget(phone, 25, 40);
   await phone.getByText('Останется 20 фт').waitFor();
-  await capture(phone, 'phone-mixed-360');
+  await capture(phone, 'phone-mixed-800');
 
   // PHB 2014 pp. 195, 290–292. Halving twice leaves 10 ft. Immobilising
   // the hero and then clearing the effects must not refund the 15 ft spent.
@@ -117,7 +117,7 @@ await rehearseTable('speed-e2e', async ({
   await change(phone, 'fly');
   await budget(phone, 0, 0);
   assert.equal(await confirm(phone).count(), 0);
-  await capture(phone, 'phone-grappled-360');
+  await capture(phone, 'phone-grappled-800');
   await open();
   await editor.getByText('Снять состояния').click();
   await save();
@@ -147,7 +147,7 @@ await rehearseTable('speed-e2e', async ({
   await choose(sheet, 2, 4);
   await sheet.locator('.preview.refused').getByText('Нельзя приближаться к источнику страха.').waitFor();
   assert.equal(await confirm(sheet).count(), 0);
-  await capture(sheet, 'sheet-fear-360');
+  await capture(sheet, 'sheet-fear-800');
 
   // The hidden leader is also to the east. Neither the reason nor a probe
   // toward it should reveal its existence. The same open route is now legal.
@@ -158,7 +158,7 @@ await rehearseTable('speed-e2e', async ({
   assert.equal(token(mira).fearSource, leader.id);
   assert.equal(owner.latest().tokens.find(t => t.id === mira)?.fearSource, undefined);
   assert.doesNotMatch(await sheet.locator('.movement-notes').innerText(), /страх|испуг|Дозорный|Вожак/i);
-  await capture(sheet, 'sheet-swim-360');
+  await capture(sheet, 'sheet-swim-800');
   await move(sheet, 'Мира · C5');
   await budget(sheet, 15, 30);
   assert.deepEqual(token(mira).movement?.byMode, { walk: 5, swim: 10 });

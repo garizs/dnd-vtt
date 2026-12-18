@@ -1,4 +1,5 @@
 /** Run after building the table and /sheet/. Isolated Chromium clients, no saved party. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -170,11 +171,12 @@ try {
   assert.equal(await wizard.getByTestId('sheet-code').inputValue(), code);
   assert(!owner.sent.some(f => f.type === 'join'));
   await capture(wizard, 'profile-360');
+  await battlePhone(wizard);
   await wizard.getByTestId('sheet-join').tap();
   await admitSheet(gm, wizard);
   await wizard.getByTestId('sheet-connected').waitFor();
   await wizard.getByTestId('sheet-session').waitFor({ state: 'hidden' });
-  await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Бой' }).waitFor();
+  await assertBattleMap(wizard);
   const profile = owner.sent.find(f => f.type === 'join')?.profile;
   assert(profile);
   assert.equal(profile.name, mage.name);
@@ -188,6 +190,7 @@ try {
   await openSession(other);
   await other.getByRole('button', { name: 'Цвет 2', exact: true }).tap();
   await other.getByTestId('sheet-code').fill(code);
+  await battlePhone(other);
   await other.getByTestId('sheet-join').tap();
   await admitSheet(gm, other);
   await other.getByTestId('sheet-connected').waitFor();
@@ -202,6 +205,7 @@ try {
   await gm.getByTestId('dice-open').click();
   const history = gm.getByTestId('dice-history').locator('li');
   const beforePrivate = [owner.received.length, display.received.length];
+  await other.getByTestId('hud-sheet').tap();
   await other.getByRole('button', { name: 'Кубы', exact: true }).tap();
   await other.getByPlaceholder('2к6 + 3').fill('2к6+3');
   await other.getByRole('button', { name: 'Бросить', exact: true }).tap();
@@ -239,13 +243,14 @@ try {
   await other.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
 
   // PHB 2014 p. 173. The phone keeps the same d20 as the server, including ties.
+  await wizard.getByTestId('hud-sheet').tap();
   await wizard.locator('.bottomnav').getByText('Лист').tap();
   await wizard.locator('.mode-btn').tap();
   await wizard.locator('.stat').filter({ hasText: 'Инициатива' }).tap();
   const request = wizard.getByTestId('sheet-roll');
   await request.getByText('С преимуществом').waitFor();
   await request.getByText('1к20+2').waitFor();
-  await capture(wizard, 'roll-visibility-360');
+  await capture(wizard, 'roll-visibility-800');
   await wizard.getByTestId('sheet-roll-public').tap();
   const initiative = await sheetResult(wizard, owner.received);
   assert.equal(initiative.visibility, 'public');
@@ -261,7 +266,7 @@ try {
   assert.equal(await history.count(), 3);
   await tv.getByTestId('dice-display').getByText(mage.name).waitFor();
   assert.equal(Number(await tv.getByTestId('dice-display').locator('.dice-value').innerText()), initiative.total);
-  await capture(wizard, 'roll-advantage-360');
+  await capture(wizard, 'roll-advantage-800');
   await wizard.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
 
   // PHB 2014 pp. 173, 194. An 18 with +2 reaches 20 without triggering a critical hit.
@@ -278,7 +283,7 @@ try {
   await request.getByTestId('roll-target').tap();
   await request.getByRole('button', { name: /Волк/ }).tap();
   await request.getByTestId('roll-target').tap();
-  await capture(wizard, 'physical-roll-360');
+  await capture(wizard, 'physical-roll-800');
   await wizard.getByTestId('sheet-roll-public').tap();
   await wizard.locator('.roll .total:not(.crit)').waitFor();
   const physical = await physicalResult(wizard, owner.received, 20);
@@ -308,7 +313,7 @@ try {
   await wizard.locator('.bottomnav').getByText('Магия').tap();
   await invitation.waitFor();
   await wizard.locator('.bottomnav [aria-current=page]').filter({ hasText: 'Магия' }).waitFor();
-  await capture(wizard, 'invitation-360');
+  await capture(wizard, 'invitation-800');
   await invitation.tap();
   await wizard.getByTestId('hud-turn').waitFor();
   await invitation.waitFor({ state: 'hidden' });
@@ -349,13 +354,13 @@ try {
   await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
   await tapCell(wizard, 3, 4);
   await map.getByText('Останется 25 фт').waitFor();
-  await capture(wizard, 'movement-360');
+  await capture(wizard, 'movement-800');
   await map.getByText('Переместить · D5').tap();
   await tv.getByTitle('Мира · D5').waitFor();
   await map.getByText('25 / 30 фт').waitFor();
   await other.getByTestId('table-map').getByTitle('Мира · D5').waitFor();
   assert.equal(await other.getByTestId('sheet-enter').count(), 0);
-  await capture(other, 'observer-390');
+  await capture(other, 'observer-844');
 
   // The draft and its targets must stay local until the player confirms.
   const before = owner.sent.length;
@@ -367,7 +372,7 @@ try {
   const distances = wizard.getByTestId('spell-distances');
   await distances.getByText('От себя', { exact: true }).waitFor();
   await distances.getByText('0 фт', { exact: true }).waitFor();
-  await capture(wizard, 'area-360');
+  await capture(wizard, 'area-800');
   await wizard.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
   await wizard.locator('[data-spell=magic-missile]').tap();
   const spell = wizard.getByRole('dialog');
@@ -384,7 +389,7 @@ try {
   assert.equal(await wizard.getByTestId('distance-warning').count(), 0);
   assert.equal(await spellMap.getByText(/Вожак/).count(), 0);
   assert.equal(owner.sent.length, before);
-  await capture(wizard, 'target-360');
+  await capture(wizard, 'target-800');
   await wizard.getByTestId('aim-resolve').uncheck();
   await wizard.getByTestId('sheet-cast').tap();
   await spell.waitFor({ state: 'hidden' });
@@ -486,7 +491,7 @@ try {
   assert.equal(owner.sent.filter(f => f.type === 'join').length, 1);
   assert.equal(owner.sent.filter(f => f.type === 'cast').length, 1);
   await hud(wizard, 'map');
-  await capture(wizard, 'reconnected-360');
+  await capture(wizard, 'reconnected-800');
   await hud(wizard, 'sheet');
   await checkLocalHistory(wizard, physical.total, initiative.total);
   await wizard.getByRole('button', { name: 'Меню' }).tap();
@@ -531,7 +536,7 @@ try {
   const box = (await aim.boundingBox())!;
   await aim.tap({ position: { x: box.width * 13 / cols, y: box.height * 4 / rows } });
   await spellMap.getByText('В области · Волк', { exact: true }).waitFor();
-  await capture(wizard, 'sphere-360');
+  await capture(wizard, 'sphere-800');
   await wizard.getByTestId('aim-resolve').uncheck();
   await wizard.getByTestId('sheet-cast').tap();
   await spell.waitFor({ state: 'hidden' });
@@ -577,7 +582,7 @@ try {
   await wizard.locator('.bottomnav').getByText('Магия').tap();
   await wizard.locator('.slots .slot.used').nth(3).waitFor();
   assert.equal(await wizard.locator('.slots .slot.used').count(), 4);
-  await capture(wizard, 'offline-360');
+  await capture(wizard, 'offline-800');
   await wizard.getByRole('button', { name: 'К списку' }).tap();
   await wizard.locator('button.card').filter({ hasText: reserve.name }).waitFor();
   // The earlier download opens independently, without replacing the newer local character.
@@ -590,7 +595,7 @@ try {
   assert.equal(await wizard.locator('button.card').filter({ hasText: mage.name }).count(), 2);
 
   // A new device recovers the original ID and every counter without the older file.
-  const replacement = await phone(360, 800);
+  const replacement = await phone(800, 360);
   const transfer = observe(replacement);
   await gm.getByRole('button', { name: /^Пригласить/ }).click();
   await gm.getByTestId('lobby-start').click();
@@ -614,7 +619,7 @@ try {
   assert.deepEqual(received.tokens.find(t => t.id === received.self), prior.tokens.find(t => t.id === prior.self));
   assert(!JSON.stringify(transfer).includes(mage.notes));
   checkProjection(transfer.received, hiddenId, imported.characterId);
-  await capture(replacement, 'transfer-360');
+  await capture(replacement, 'transfer-800');
   await replacement.reload();
   await replacement.getByTestId('hud-turn').waitFor();
   await replacement.getByTestId('sheet-connected').waitFor();

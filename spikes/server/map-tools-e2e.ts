@@ -1,3 +1,4 @@
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import type { Page } from 'playwright';
 import { cols, coord, rows, type Camera, type Cell } from '@vtt/shared/table/protocol.ts';
@@ -12,6 +13,7 @@ async function centre(page: Page, at: Cell) {
 
 // Chromium's native touch stream exercises scrolling and pointer cancellation in both maps.
 async function hold(page: Page, at: Cell, swipe = false) {
+  await page.locator('.scroller').scrollIntoViewIfNeeded();
   const session = await page.context().newCDPSession(page);
   const { x, y } = await centre(page, at);
   try {
@@ -122,11 +124,14 @@ await rehearseTable('map-tools-e2e', async ({
   assert.equal(master.sent.filter(c => c.type === 'move').length, 2);
   assert(clients.every(c => c.views.every(v => !v.signal)));
 
+  // Use a screen narrower than the enlarged board for the touch-scroll check.
+  await battlePhone(phone, { width: 640, height: 360 });
   const viewport = phone.locator('.scroller');
   const scroll = await viewport.evaluate(el => el.scrollLeft);
   await hold(phone, { x: 4, y: 4 }, true);
   assert(await viewport.evaluate(el => el.scrollLeft) > scroll);
   assert(!guest.sent.some(c => c.type === 'signal' || c.type === 'move'));
+  await battlePhone(phone, { width: 800, height: 360 });
   for (const page of [sheet, phone]) {
     await page.getByRole('button', { name: 'Вся карта' }).tap();
     await page.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
@@ -166,7 +171,7 @@ await rehearseTable('map-tools-e2e', async ({
   const a = { x: 4, y: 3 }, b = { x: 7, y: 3 }, c = { x: 9, y: 5 };
   await hold(sheet, a);
   await sharedSignal([a], 'Мира · ' + coord(a), mira);
-  await capture(sheet, 'sheet-ping-360');
+  await capture(sheet, 'sheet-ping-800');
   const pingStart = Date.now();
   await hold(phone, b);
   await sharedSignal([b], 'Ивар · ' + coord(b), ivar);
@@ -214,7 +219,7 @@ await rehearseTable('map-tools-e2e', async ({
   await tapCell(phone, c.x, c.y);
   assert.equal(await phone.getByTestId('ruler-distance').innerText(), '25 фт');
   await phone.getByTestId('ruler-draft').waitFor();
-  await capture(phone, 'phone-ruler-360');
+  await capture(phone, 'phone-ruler-800');
   assert.equal(guest.sent.length, start);
   for (const page of [gm, tv, sheet]) {
     assert.equal(await page.getByTestId('ruler-draft').count(), 0);
@@ -226,7 +231,7 @@ await rehearseTable('map-tools-e2e', async ({
   await phone.getByTestId('ruler-draft').waitFor({ state: 'detached' });
   await capture(gm, 'gm-route');
   await capture(tv, 'tv-route');
-  await capture(sheet, 'sheet-route-360');
+  await capture(sheet, 'sheet-route-800');
   await expired('signal-route', routeStart, 10000);
 
   assert.deepEqual(master.latest().tokens, original);

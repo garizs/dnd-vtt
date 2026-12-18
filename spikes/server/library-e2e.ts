@@ -18,7 +18,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const screens = ensureDir(resolve(DATA, 'table-e2e'));
 try {
   const gm = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  const phone = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const phone = await browser.newPage({ viewport: { width: 800, height: 360 } });
   const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const errors: Error[] = [];
   const leaks: string[] = [];

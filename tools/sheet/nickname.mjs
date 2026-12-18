@@ -53,7 +53,7 @@ async function download(button) {
 async function open(role) {
   const context = await browser.newContext({
     ...(role === 'gm' ? { viewport: { width: 1366, height: 768 } }
-      : { ...devices['Pixel 7'], viewport: { width: 390, height: 820 } }),
+      : { ...devices['Pixel 7'], viewport: { width: 820, height: 390 } }),
     deviceScaleFactor: 1, serviceWorkers: 'block', acceptDownloads: true, locale: 'ru-RU',
   });
   context.setDefaultTimeout(6000);

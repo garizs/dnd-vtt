@@ -280,6 +280,8 @@ export function syncParty(campaign: Campaign, source: Scene) {
       copy.color = hero.color;
       copy.reach = hero.reach;
       copy.health = hero.health;
+      copy.deathSaves = hero.deathSaves;
+      copy.deathRoll = hero.deathRoll;
       if (!hero.health?.current || hero.defeated || hero.movement?.conditions?.unconscious) delete copy.raging;
       copy.slots = hero.slots;
       copy.healthRevision = hero.healthRevision;

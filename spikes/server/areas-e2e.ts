@@ -105,7 +105,7 @@ export async function rehearseAreas(gm: Page, tv: Page, mira: Page, others: Page
   assert.deepEqual(sent[0]?.origin, origin);
   assert.equal(sent[0]?.size, 10);
   assert.deepEqual(currentTurn(), before);
-  await mira.getByText('Вся карта').tap();
+  await mira.getByRole('button', { name: 'Вся карта', exact: true }).tap();
   await capture(mira, 'phone-area');
   await capture(tv, 'tv-area');
 

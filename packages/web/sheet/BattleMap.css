@@ -1,6 +1,6 @@
 /* The board lives in a shadow root. Values shared with BattleHud.css include
    the safe areas, so all controls continue to frame the map on rotation. */
-:host([data-hud]) .phone {
+.phone.full-map[data-hud] {
   display: block;
   height: 100%;
   position: relative;
@@ -10,7 +10,7 @@
   --pad-right: var(--hud-right);
   --combat-preview-margin: 0;
 }
-:host([data-hud]) .phone .scroller {
+.phone.full-map[data-hud] .scroller {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -18,9 +18,6 @@
   max-height: none;
   overflow: auto;
   scrollbar-width: none;
-  /* The whole viewport moves as one under a tall portrait menu. The camera
-     (board centre relative to the frame) is invariant during this preview. */
-  transform: translateY(var(--hud-lift, 0px));
   /* The camera and keyboard cursor use these insets when framing a cell. */
   scroll-padding-top: var(--pad-top);
   scroll-padding-bottom: calc(var(--pad-bottom) + 64px);
@@ -29,27 +26,27 @@
   display: flex;
   background: radial-gradient(ellipse at 50% 60%, #284044 10%, #0b171d 90%);
 }
-:host([data-hud]) .phone .scroller:is([data-map-scaled], :has(.enlarged)) {
+.phone.full-map[data-hud] .scroller:is([data-map-scaled], :has(.enlarged)) {
   /* Reserve half a viewport for pan and the two-finger gesture anchor. The
      camera clamps initial focus to the map, never to this extra space. */
   padding: 49dvh 49vw;
 }
-:host([data-hud]) .phone .scroller .board {
+.phone.full-map[data-hud] .scroller .board {
   flex: none;
   max-height: none;
   margin: auto;
 }
-:host([data-hud]) .phone .scroller:not([data-map-scaled]) .board.enlarged {
+.phone.full-map[data-hud] .scroller:not([data-map-scaled]) .board.enlarged {
   width: max(100vw, calc(48px * var(--cols)), min(60px * var(--cols), (100dvh - 22px) * var(--cols) / var(--rows)));
 }
-:host([data-hud]) .phone .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
+.phone.full-map[data-hud] .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
   padding: var(--pad-top) var(--pad-right) calc(var(--pad-bottom) + 54px) var(--pad-left);
 }
-:host([data-hud]) .phone .scroller:not([data-map-scaled]) .board:not(.enlarged) {
+.phone.full-map[data-hud] .scroller:not([data-map-scaled]) .board:not(.enlarged) {
   width: min(100%, (100dvh - var(--pad-top) - var(--pad-bottom) - 54px) * var(--cols) / var(--rows));
 }
-:host([data-hud]) .phone > :is(.turn, .meter, .preview, .move-pending, .ruler-panel),
-:host([data-hud]) .phone footer button {
+.phone.full-map[data-hud] > :is(.turn, .meter, .preview, .move-pending, .ruler-panel),
+.phone.full-map[data-hud] footer button {
   position: absolute;
   visibility: var(--hud-command, visible);
   background: var(--hud-plate);
@@ -58,7 +55,7 @@
   color: var(--hud-ink);
   box-shadow: var(--hud-shadow);
 }
-:host([data-hud]) .phone > .turn {
+.phone.full-map[data-hud] > .turn {
   top: var(--hud-top);
   left: calc(var(--hud-left) + 105px);
   right: var(--hud-right);
@@ -72,14 +69,14 @@
   gap: 12px;
   margin-inline: auto;
 }
-:host([data-hud]) .phone .initiative-phone header { display: grid; gap: 0; font-size: 13px; }
-:host([data-hud]) .phone .initiative-phone header .initiative-your-turn { color: #99edbe; }
-:host([data-hud]) .phone .initiative-phone .initiative-pair { gap: 6px; align-items: center; }
-:host([data-hud]) .phone .initiative-person { gap: 6px; }
-:host([data-hud]) .phone .initiative-person strong { color: var(--hud-ink); font-size: 14px; }
-:host([data-hud]) .phone .initiative-person small, :host([data-hud]) .phone .initiative-you-next { color: var(--hud-gold); }
-:host([data-hud]) .phone .initiative-pair button { background: #274c44; color: #e2ffea; border: 1px solid #8dcdac6b; min-height: 46px; }
-:host([data-hud]) .phone footer {
+.phone.full-map[data-hud] .initiative-phone header { display: grid; gap: 0; font-size: 13px; }
+.phone.full-map[data-hud] .initiative-phone header .initiative-your-turn { color: #99edbe; }
+.phone.full-map[data-hud] .initiative-phone .initiative-pair { gap: 6px; align-items: center; }
+.phone.full-map[data-hud] .initiative-person { gap: 6px; }
+.phone.full-map[data-hud] .initiative-person strong { color: var(--hud-ink); font-size: 14px; }
+.phone.full-map[data-hud] .initiative-person small, .phone.full-map[data-hud] .initiative-you-next { color: var(--hud-gold); }
+.phone.full-map[data-hud] .initiative-pair button { background: #274c44; color: #e2ffea; border: 1px solid #8dcdac6b; min-height: 46px; }
+.phone.full-map[data-hud] footer {
   position: absolute;
   bottom: var(--pad-bottom);
   right: var(--hud-right);
@@ -87,28 +84,28 @@
   display: flex;
   gap: 4px;
 }
-:host([data-hud]) .phone footer button { position: static; color: var(--hud-gold); padding: 0; width: 48px; min-width: 48px; }
-:host([data-hud]) .phone footer > span, :host([data-hud]) .phone footer button > span { display: none; }
-:host([data-hud]) .phone footer button:hover:enabled, :host([data-hud]) .phone .initiative-pair button:hover:enabled { background: #3a5150; }
-:host([data-hud]) .phone > .meter { bottom: var(--pad-bottom); left: var(--hud-left); display: grid; gap: 0; margin: 0; padding: 0 6px 3px 0; }
-:host([data-hud]) .phone > .waiting-meter {
+.phone.full-map[data-hud] footer button { position: static; color: var(--hud-gold); padding: 0; width: 48px; min-width: 48px; }
+.phone.full-map[data-hud] footer > span, .phone.full-map[data-hud] footer button > span { display: none; }
+.phone.full-map[data-hud] footer button:hover:enabled, .phone.full-map[data-hud] .initiative-pair button:hover:enabled { background: #3a5150; }
+.phone.full-map[data-hud] > .meter { bottom: var(--pad-bottom); left: var(--hud-left); display: grid; gap: 0; margin: 0; padding: 0 6px 3px 0; }
+.phone.full-map[data-hud] > .waiting-meter {
   color: #d2e6ee; padding: 6px 10px; line-height: 1.3; font-size: 12px;
 }
-:host([data-hud]) .phone .meter header { gap: 6px; display: flex; align-items: center; }
-:host([data-hud]) .phone .meter strong { color: #a4ebef; font-size: 13px; white-space: nowrap; }
-:host([data-hud]) .phone .meter .track { margin-left: 6px; height: 4px; background: #486167; }
-:host([data-hud]) .phone .meter .track i { background: #8edeeb; }
-:host([data-hud]) .phone .meter .track .planned { background: var(--hud-gold); }
-:host([data-hud]) .phone .movement-mode { background: none; box-shadow: none; min-height: 42px; padding: 4px 4px 4px 7px; }
-:host([data-hud]) .phone .movement-mode span { color: var(--hud-gold); font-size: 13px; }
-:host([data-hud]) .phone .movement-mode select { min-height: 48px; }
-:host([data-hud]) .phone .movement-notes { color: var(--hud-ink); max-width: 180px; max-height: 40px; overflow: auto; padding-left: 6px; }
-:host([data-hud]) .phone > p { display: none; }
-:host([data-hud]) .phone > :is(.defeated-note, [role=alert], [role=status]) {
+.phone.full-map[data-hud] .meter header { gap: 6px; display: flex; align-items: center; }
+.phone.full-map[data-hud] .meter strong { color: #a4ebef; font-size: 13px; white-space: nowrap; }
+.phone.full-map[data-hud] .meter .track { margin-left: 6px; height: 4px; background: #486167; }
+.phone.full-map[data-hud] .meter .track i { background: #8edeeb; }
+.phone.full-map[data-hud] .meter .track .planned { background: var(--hud-gold); }
+.phone.full-map[data-hud] .movement-mode { background: none; box-shadow: none; min-height: 42px; padding: 4px 4px 4px 7px; }
+.phone.full-map[data-hud] .movement-mode span { color: var(--hud-gold); font-size: 13px; }
+.phone.full-map[data-hud] .movement-mode select { min-height: 48px; }
+.phone.full-map[data-hud] .movement-notes { color: var(--hud-ink); max-width: 180px; max-height: 40px; overflow: auto; padding-left: 6px; }
+.phone.full-map[data-hud] > p { display: none; }
+.phone.full-map[data-hud] > :is(.defeated-note, [role=alert], [role=status]) {
   display: block; position: absolute; left: var(--hud-left); bottom: var(--hud-bottom); max-width: min(46%, 320px);
   margin: 0; border-radius: 10px; background: var(--surface); padding: 8px;
 }
-:host([data-hud]) .phone > :is(.preview, .move-pending, .ruler-panel) {
+.phone.full-map[data-hud] > :is(.preview, .move-pending, .ruler-panel) {
   bottom: var(--hud-edge);
   left: var(--hud-left);
   right: var(--hud-right);
@@ -120,36 +117,36 @@
   max-height: 46dvh;
   overflow: auto;
 }
-:host([data-choosing]) .phone > .meter:not(:has(.movement-notes)),
-:host([data-choosing]) .phone > footer { display: none; }
-:host([data-choosing]) .phone > .meter { top: var(--pad-top); bottom: auto; left: auto; right: var(--hud-right); }
+.phone.full-map[data-choosing] > .meter:not(:has(.movement-notes)),
+.phone.full-map[data-choosing] > footer { display: none; }
+.phone.full-map[data-choosing] > .meter { top: var(--pad-top); bottom: auto; left: auto; right: var(--hud-right); }
 
 @media (min-width: 568px) {
-  :host([data-hud]) .phone .preview.route-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(272px, 54%); }
+  .phone.full-map[data-hud] .preview.route-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(272px, 54%); }
 }
 @media (max-width: 567px) {
-  :host([data-hud]) .phone > .turn { left: var(--hud-left); gap: 5px; padding-left: 6px; }
-  :host([data-hud]) .phone .scroller {
+  .phone.full-map[data-hud] > .turn { left: var(--hud-left); gap: 5px; padding-left: 6px; }
+  .phone.full-map[data-hud] .scroller {
     scroll-padding-top: calc(var(--pad-top) + 48px);
     scroll-padding-bottom: calc(var(--pad-bottom) + 102px);
   }
-  :host([data-hud]) .phone .initiative-person .avatar, :host([data-hud]) .phone .initiative-pair button svg { display: none; }
+  .phone.full-map[data-hud] .initiative-person .avatar, .phone.full-map[data-hud] .initiative-pair button svg { display: none; }
   /* Keep the hero's shape legible beside short names, even when there is
      no space for portraits or two players share the same name and colour. */
-  :host([data-hud]) .phone .initiative-person { gap: 4px; }
-  :host([data-hud]) .phone .initiative-person .avatar:has(.hero-symbol) {
+  .phone.full-map[data-hud] .initiative-person { gap: 4px; }
+  .phone.full-map[data-hud] .initiative-person .avatar:has(.hero-symbol) {
     display: grid; width: 22px; font-size: 0; box-shadow: none;
   }
-  :host([data-hud]) .phone .initiative-person .avatar img { display: none; }
-  :host([data-hud]) .phone .initiative-person .avatar .hero-symbol {
+  .phone.full-map[data-hud] .initiative-person .avatar img { display: none; }
+  .phone.full-map[data-hud] .initiative-person .avatar .hero-symbol {
     inset: 0; width: 100%; height: 100%; padding: 2px;
   }
-  :host([data-hud]) .phone .initiative-pair button, :host([data-hud]) .phone .initiative-phone header { font-size: 12px; }
-  :host([data-hud]) .phone > footer { display: grid; grid-template-columns: 48px 48px; }
-  :host([data-hud]) .phone .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
+  .phone.full-map[data-hud] .initiative-pair button, .phone.full-map[data-hud] .initiative-phone header { font-size: 12px; }
+  .phone.full-map[data-hud] > footer { display: grid; grid-template-columns: 48px 48px; }
+  .phone.full-map[data-hud] .scroller:not([data-map-scaled]):has(.board:not(.enlarged)) {
     padding-block: calc(var(--pad-top) + 48px) calc(var(--pad-bottom) + 102px);
   }
-  :host([data-hud]) .phone .scroller:not([data-map-scaled]) .board:not(.enlarged) {
+  .phone.full-map[data-hud] .scroller:not([data-map-scaled]) .board:not(.enlarged) {
     width: min(100%, (100dvh - var(--pad-top) - var(--pad-bottom) - 150px) * var(--cols) / var(--rows));
   }
 }

@@ -135,7 +135,7 @@ try {
   const errors: Error[] = [];
   const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
   const gm = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, deviceScaleFactor: 1 });
+  const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 852, height: 393 }, deviceScaleFactor: 1 });
   for (const page of [tv, gm, phone]) {
     page.setDefaultTimeout(8000);
     page.on('pageerror', e => errors.push(e));

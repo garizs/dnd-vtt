@@ -1,6 +1,7 @@
 // node tools/windows/soak.mjs [--exe path] [--pwa dist] [--seconds 10800] [--interval 15] [--quick]
 // The timer starts with six live participants. To end early, create STOP next
 // to summary.json. An interrupted run is never reported as a successful soak.
+import { battlePhone } from '../../spikes/server/battle-phone.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -172,6 +173,7 @@ async function joinPlayer(player, i, code) {
     await page.getByTestId('sheet-open-session').tap();
     await page.getByTestId('sheet-address').fill(desktop.origin);
     await page.getByTestId('sheet-code').fill(code);
+    await battlePhone(page);
     await page.getByTestId('sheet-join').tap();
     await page.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
   } else if (!i) {
@@ -188,13 +190,25 @@ async function joinPlayer(player, i, code) {
     await page.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
     await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
     await page.getByRole('button', { name: 'Открыть стол' }).tap();
+    await battlePhone(page);
     await page.getByTestId('sheet-join').tap();
+    // A file-backed hero needs GM approval even when quick join is open.
+    const waiting = page.getByTestId('lobby-waiting');
+    await waiting.or(page.getByTestId('sheet-connected')).waitFor();
+    if (await waiting.isVisible()) {
+      const gm = screens.find(s => s.role === 'gm').page;
+      await gm.getByTestId('invite-open').click();
+      await gm.getByTestId('lobby-request').filter({ hasText: names[i] }).getByTestId('lobby-accept').click();
+      await gm.getByTestId('lobby-request').waitFor({ state: 'detached' });
+      await gm.keyboard.press('Escape');
+    }
     await page.getByTestId('sheet-connected').waitFor();
   } else {
     await page.goto(desktop.origin + '/play');
     await page.getByLabel('Код комнаты').fill(code);
     await page.getByLabel('Имя').fill(names[i]);
     await page.getByLabel('Скорость').fill('30');
+    await battlePhone(page);
     await page.getByText('Войти в игру').tap();
   }
   if (values.pwa) {

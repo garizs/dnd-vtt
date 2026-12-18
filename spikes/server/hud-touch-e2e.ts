@@ -1,6 +1,7 @@
 /** Run with node spikes/server/hud-touch-e2e.ts [built root] [output directory].
  * Chromium's touch emulation, real admission/turns and separate in-memory campaigns.
  * No saved profiles or credentials are included in the output. */
+import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -21,8 +22,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const report: object[] = [];
 
 const cases = [
-  ['wizard', 844, 390], ['wizard', 390, 844], ['wizard', 320, 568],
-  ['wizard', 932, 430], ['fighter', 568, 320], ['monk', 390, 844],
+  ['wizard', 844, 390], ['wizard', 640, 360], ['wizard', 568, 320],
+  ['wizard', 932, 430], ['fighter', 568, 320], ['monk', 844, 390],
 ] as const;
 
 // Test builds, spells and resources, PHB 2014 pp. 70–72, 76–79, 112–115.
@@ -74,7 +75,7 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
   const cdp = await phone.context().newCDPSession(phone);
   const safe = width === 932;
   const insets = { top: 0, bottom: 20, left: 44, right: 44 };
-  const portraitInsets = { top: 35, bottom: 22, left: 0, right: 0 };
+  const resized = width === 844 ? { width: 640, height: 360 } : { width: 844, height: 390 };
   if (safe) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
   const test = (id: string) => phone.getByTestId(id);
   const map = test('table-map');
@@ -110,6 +111,7 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
     await paint();
     const source = await test('aim-dialog').isVisible() ? aim : map;
     const surface = await box(source.locator('.scroller'));
+    assert(surface.width > surface.height, 'Combat left landscape mode');
     assert.equal(surface.width, phone.viewportSize()!.width);
     assert(Math.abs(surface.height - phone.viewportSize()!.height) < .01);
     assert.equal(surface.x, 0);
@@ -163,7 +165,8 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
     const enemy = view!.tokens.find(t => t.name === 'Страж')!;
     const hidden = view!.tokens.find(t => t.name === 'Секретный тролль')!;
     await send({ type: 'invite', open: false });
-    await phone.locator('.bottomnav').getByText('Лист', { exact: true }).tap();
+    await test('hud-sheet').tap();
+    await battlePhone(phone, { width, height });
     await send({ type: 'turn', id: ally.id });
     await map.locator('.initiative-current').filter({ hasText: 'Ивар' }).waitFor();
     await record('01-wait', idle);
@@ -217,11 +220,11 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
       const card = phone.locator('.sheet[role=dialog]');
       await card.getByText('Описание заклинания').tap();
       await record('05-read', test('aim-expand'));
-      if (width === 390) {
+      if (width === 640) {
         await card.evaluate(el => { el.scrollTop = 275; });
-        await phone.setViewportSize({ width: height, height: width });
-        await record('05-read-rotate', test('aim-expand'));
-        await phone.setViewportSize({ width, height });
+        await battlePhone(phone, resized);
+        await record('05-read-resize', test('aim-expand'));
+        await battlePhone(phone, { width, height });
       }
       await card.getByRole('button', { name: 'Закрыть' }).tap();
       assert.equal(await search.inputValue(), 'огнен');
@@ -244,24 +247,22 @@ async function check(kind: 'wizard' | 'fighter' | 'monk', width: number, height:
       assert.equal(await aim.locator('[data-aim-risk=true]').count(), 2);
       await record('06-aim', aimed);
       const before = await test('spell-hits').innerText();
-      if (safe) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: portraitInsets });
-      await phone.setViewportSize({ width: height, height: width });
-      await record('07-rotate', aimed);
+      await battlePhone(phone, resized);
+      await record('07-resize', aimed);
       assert.equal(await test('spell-hits').innerText(), before);
       if (width === 844) {
         const confirm = await box(test('sheet-cast'));
         const startTouch = [{ x: confirm.x + 24, y: confirm.y + 16, id: 1 }];
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: startTouch });
-        await phone.setViewportSize({ width, height });
+        await battlePhone(phone, { width, height });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await paint();
         assert(await test('aim-dialog').isVisible());
         assert.equal(casts().length, 0);
       }
       await test('sheet-cast-cancel').tap();
-      if (safe) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
       assert.equal(casts().length, 0);
-      await phone.setViewportSize({ width, height });
+      await battlePhone(phone, { width, height });
       await test('hud-turn').waitFor();
       await hud(phone, 'spells');
       await ball.tap();

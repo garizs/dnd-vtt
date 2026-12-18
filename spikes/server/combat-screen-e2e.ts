@@ -1,4 +1,5 @@
 /** Built /sheet/ on the same in-memory table as the GM, a guest and the TV. */
+import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import type { Locator } from 'playwright';
 import { cols, rows } from '@vtt/shared/table/protocol.ts';
@@ -34,6 +35,8 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
     await gm.getByRole('dialog', { name: 'Завершить бой' }).getByRole('button', { name: 'Завершить бой', exact: true }).click();
   }
 
+  await assertBattleMap(sheet);
+  await hud(sheet, 'sheet');
   await tab('Магия').tap();
   await control.tap();
   await sheet.getByTestId('sheet-show-map').waitFor();
@@ -55,8 +58,8 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   assert.equal(await sheet.getByTestId('sheet-disconnect').count(), 0);
   await sheet.getByTestId('hud-resources').locator('.hud-magic').waitFor();
   const actions = owner.sent.length;
-  for (const [width, height] of [[320, 568], [360, 800], [844, 390], [568, 320], [640, 360], [800, 360]] as const) {
-    await sheet.setViewportSize({ width, height });
+  for (const [width, height] of [[568, 320], [640, 360], [844, 390], [932, 430], [800, 360]] as const) {
+    await battlePhone(sheet, { width, height });
     await painted();
     await unobstructed(full);
     for (const id of ['hp', 'sheet', 'resources', 'turn', 'attacks', 'abilities', 'spells', 'items', 'reactions', 'more']) {
@@ -84,11 +87,11 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
       const panel = sheet.locator('.combat-panel');
       assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1));
       const panelBox = await panel.boundingBox();
-      assert(panelBox && (width > height ? panelBox.x >= width * .35 : panelBox.y >= height * .20));
+      assert(panelBox && panelBox.x >= width * .35);
       if (section === 'turn') await unobstructed(sheet.locator('.session-turn button').first());
       if (section === 'items') await unobstructed(sheet.getByTestId('sheet-interact'));
       if (section === 'spells') await unobstructed(sheet.locator('[data-spell=burning-hands]'));
-      if (width === 844 || width === 320) await capture(sheet, section + '-' + width);
+      if (width === 844 || width === 568) await capture(sheet, section + '-' + width);
     }
     await hud(sheet, 'map');
     await sheet.getByTestId('hud-resources').tap();
@@ -117,31 +120,31 @@ await rehearseTable('combat-screen-e2e', async ({ gm, sheet, owner, capture }) =
   await dock.waitFor();
 
   // A user gesture must enable distraction-free play even on browsers with
-  // no system Fullscreen API. Changing orientation keeps the same controls.
+  // no system Fullscreen API. Resizing in landscape keeps the same controls.
   await full.evaluate(el => { Object.defineProperty(el.ownerDocument, 'fullscreenEnabled', { value: false, configurable: true }); });
   await full.tap();
   await sheet.locator('.combat-battle.is-expanded').waitFor();
   assert(!await nav.isVisible());
   await capture(sheet, 'expanded-800');
-  await sheet.setViewportSize({ width: 390, height: 844 });
+  await battlePhone(sheet, { width: 640, height: 360 });
   await unobstructed(full);
   await full.tap();
   await dock.waitFor();
   await hud(sheet, 'spells');
-  await sheet.setViewportSize({ width: 844, height: 390 });
+  await battlePhone(sheet, { width: 844, height: 390 });
   await sheet.locator('.combat-battle[data-panel=spells]').waitFor();
   await hud(sheet, 'sheet');
   await current('Магия');
   await sheet.getByTestId('sheet-enter').tap();
   await dock.waitFor();
-  assert.equal(owner.sent.length, actions, 'Rotation, panel browsing or fullscreen sent a game action');
+  assert.equal(owner.sent.length, actions, 'Resizing, panel browsing or fullscreen sent a game action');
   await end();
   await current('Магия');
   await sheet.locator('[data-testid=sheet-open-session][data-status=connected]').waitFor();
   await control.tap();
   await sheet.getByTestId('sheet-show-map').tap();
   await current('Бой');
-  await map.waitFor();
+  await assertBattleMap(sheet);
   assert.equal(owner.sent.filter(c => c.type === 'join').length, 1);
 }, { burningHands: true });
-console.log('OK · session outside actions, automatic HUD, touch targets, sheets, rotation, portrait, landscape and CSS fullscreen');
+console.log('OK · session outside actions, automatic HUD, touch targets, sheets, landscape resizing and CSS fullscreen');
