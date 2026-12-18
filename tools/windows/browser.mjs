@@ -143,12 +143,15 @@ const dir = resolve(import.meta.dirname, '../../../work/windows');
 const cwd = scratch(dir, 'browser-');
 process.env.TMP = process.env.TEMP = cwd;
 const { chromium, devices } = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'))('playwright');
+// A hosted Windows runner renders GM, TV and phone together in software.
+// Keep the local time budget, but allow a cold render on shared CI machines.
+const hosted = process.env.GITHUB_ACTIONS === 'true';
 const child = spawn(join(dir, 'DndVtt-win-x64.exe'), ['--test-browser'], {
   env: {
     LOCALAPPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
     SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32'),
   },
-  cwd, stdio: ['pipe', 'ignore', 'inherit', 'ipc'], timeout: 80000, windowsHide: true,
+  cwd, stdio: ['pipe', 'ignore', 'inherit', 'ipc'], timeout: hosted ? 240_000 : 80_000, windowsHide: true,
 });
 const exit = once(child, 'exit');
 let browser;
@@ -163,7 +166,7 @@ try {
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   async function open(options) {
     const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
-    context.setDefaultTimeout(6500);
+    context.setDefaultTimeout(hosted ? 30_000 : 6500);
     await context.route('**/*', route => {
       if (new URL(route.request().url()).origin === origin) return route.continue();
       issues.push('Внешний HTTP-запрос');
