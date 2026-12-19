@@ -22,12 +22,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint:i18n
       - run: pnpm test
+      - run: pnpm client:pack
       - run: pnpm build
       - run: pnpm --filter @vtt/spikes exec playwright install --with-deps chromium
-      # This job has a single public checkout. The table scenario uses /play
-      # and a real display, without relying on an unpublished sibling sheet.
       - name: Rehearse combat, fog, privacy and reconnection in Chromium
         run: node spikes/server/table-e2e.ts
+      - name: Rehearse binding, casting and ability costs with the packaged sheet
+        run: |
+          node spikes/server/sheet-e2e.ts
+          node spikes/server/abilities-e2e.ts
 
   windows:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -43,13 +46,6 @@ jobs:
         with:
           path: dnd-vtt
           persist-credentials: false
-      - uses: actions/checkout@v7
-        id: sheet
-        with:
-          repository: garizs/dnd-sheet
-          ref: main
-          path: dnd-sheet
-          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: dnd-vtt/package.json
@@ -59,10 +55,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: dnd-vtt/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: npm ci
-        working-directory: dnd-sheet
+      - name: Identify the locked SRD sheet
+        id: sheet
+        run: '"commit=$(node tools/windows/sheet.mjs --source)" >> $env:GITHUB_OUTPUT'
       - run: pnpm --filter @vtt/spikes exec playwright install chromium
-      - name: Build the SRD sheet and test the portable Windows app
+      - name: Package the locked SRD sheet and test the portable Windows app
         run: |
           $env:SOURCE_DATE_EPOCH = git show -s --format=%ct HEAD
           pnpm windows:package

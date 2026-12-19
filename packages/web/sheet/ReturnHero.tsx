@@ -1,7 +1,6 @@
+import { campaignHero, installCampaignHero, type Character } from '@garizs/sheet-host';
 import { useEffect, useState } from 'react';
 import { nickname as nicknameRule, type Admission, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
-import { campaignHero, installCampaignHero } from '@sheet/table/transfer';
-import type { Character } from '@sheet/rules/character';
 import { msg } from '../src/table/i18n.ts';
 import { proofFor, savedSeats } from '../src/table/saved-seats.ts';
 import { WaitingForGM } from '../src/table/WaitingForGM.tsx';

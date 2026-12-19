@@ -1,8 +1,6 @@
+import { gameSave, gameFileSize, readGameFile, type GameFile, type Character, exportFile } from '@garizs/sheet-host';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, FileUp, Download } from 'lucide-react';
-import { gameSave, gameFileSize, readGameFile, type GameFile } from '@sheet/table/transfer';
-import type { Character } from '@sheet/rules/character';
-import { exportFile } from '@sheet/state/download';
 import type { SessionResult } from '@vtt/shared/table/protocol.ts';
 import { msg } from '../src/table/i18n.ts';
 import { downloadResult, resultFileName } from '../src/table/session-result.ts';

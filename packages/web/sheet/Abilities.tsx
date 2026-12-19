@@ -1,13 +1,7 @@
+import { installTableActs, type TableActRequest, type TableActResult, derive, type AttackInfo, attackOffer, actCards, actsFor, abilityAim, useStore } from '@garizs/sheet-host';
 import { msg } from '../src/table/i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { installTableActs, type TableActRequest, type TableActResult } from '@sheet/table/bridge';
-import { derive, type AttackInfo } from '@sheet/rules/derive';
-import { attackOffer } from '@sheet/ui/tabs/attackOffer';
-import { actCards } from '@sheet/rules/acts';
-import { actsFor } from '@sheet/data/personal';
-import { abilityAim } from '@sheet/table/abilityAim';
 import type { AbilityAim, WeaponAim } from '@vtt/shared/table/protocol.ts';
-import { useStore } from '@sheet/state/store';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { ru } from '../src/table/ru.ts';

@@ -14,12 +14,14 @@
     "build": "pnpm -r build",
     "lab": "pnpm --filter @vtt/spikes lab",
     "lab:build": "pnpm --filter @vtt/spikes lab:build",
+    "client:pack": "node tools/sheet/export.mjs",
     "sheet:build": "pnpm --filter @vtt/web sheet:build",
     "start": "pnpm --filter @vtt/web build && pnpm --filter @vtt/server start",
     "windows:build": "node tools/windows/build.mjs",
     "windows:package": "pnpm windows:build && node tools/windows/smoke.mjs --browser && node tools/windows/browser.mjs && node tools/windows/package.mjs"
   },
   "devDependencies": {
+    "@garizs/dnd-sheet-srd": "https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

@@ -1,3 +1,4 @@
+import { abilityRules } from '@garizs/dnd-core/actions';
 import { carrySpent } from '@garizs/dnd-core/resources';
 import { heroProfile, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
@@ -46,13 +47,7 @@ function build(profile: HeroProfile): string {
     ...stats, hp: hp.max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
     resources: rows(resources.map(({ used, ...definition }) => definition)),
     attacks: rows(attacks), spells: rows(spells),
-    abilities: rows(abilities.map(card => {
-      // Match abilities.ts for v1 cards saved before key and grants were sent.
-      // PHB 2014 pp. 72, 78. Action Surge and Flurry of Blows.
-      const key = card.key ?? card.id.replace(/#\d+$/, '');
-      const grants = card.grants ?? (key === 'flurry-of-blows' ? 2 : 0);
-      return { ...card, key, grants, perTurn: card.addsAction ? 1 : card.perTurn };
-    })),
+    abilities: rows(abilities.map(card => ({ ...card, ...abilityRules(card) }))),
   });
 }
 

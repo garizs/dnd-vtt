@@ -2,7 +2,7 @@
 
 [Скачать для Windows x64](https://github.com/garizs/dnd-vtt/releases/latest/download/DndVtt-win-x64.zip) · [SHA-256](https://github.com/garizs/dnd-vtt/releases/latest/download/DndVtt-win-x64.zip.sha256) · [Личный лист](https://garizs.github.io/dnd-sheet/)
 
-Каждый пуш в `main` запускает проверки и сборку Windows с актуальной версией `garizs/dnd-sheet` из `main`. После проверки EXE и тестов на Linux GitHub Releases публикует архив без цифровой подписи. В него входит только каталог SRD. Для пересборки после отдельного изменения листа запустите **Actions → CI → Run workflow** на `main`. Личный лист публикуется независимо через GitHub Pages.
+Каждый пуш в `main` запускает проверки и сборку Windows с зафиксированной SRD-сборкой `@garizs/dnd-sheet-srd`. После проверки EXE и тестов на Linux GitHub Releases публикует архив без цифровой подписи. В него входит только каталог SRD. Для пересборки после отдельного изменения листа запустите **Actions → CI → Run workflow** на `main`. Личный лист публикуется независимо через GitHub Pages.
 
 Для игры на Windows x64 см. [памятку мастера и игрока](tools/windows/Запуск.txt). Устройство с личным героем использует «Взять на игру» до первой встречи. При повторном входе по QR доступ к сохранённому герою можно подтвердить по нику без повторного переноса. [Проверенная пара и границы выпуска](docs/handoff.md).
 
@@ -32,3 +32,12 @@ pnpm lab        # отдельный стенд с диагностикой
 Совместим с пятой редакцией. Бестиарий и лист используют SRD 5.1. Имена, типы и размеры существ переведены на русский. В английских карточках нормализована типографика и выделены характеристики для расчётов. Материалы листа переведены и адаптированы.
 
 This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+## Обновление игровых правил и клиента
+
+Для отдельной сборки достаточно `pnpm install --frozen-lockfile` и `pnpm build`. Команда `pnpm sheet:build` проверяет и распаковывает ровно тот же пакет, который попадает в Windows. Проверяются SHA исходников, совпадение Core в сервере и листе и контрольные суммы файлов. Для тестов личной PWA передайте путь к готовому каталогу `dist` явно.
+
+1. Укажите полный SHA выпуска Core в манифестах сервера и общей библиотеки. Обновите версию пакета игрока и требуемую версию Core в `tools/sheet/export.mjs`.
+2. Выполните `pnpm client:pack`. Корень пакета находится в `dist/player`. Опубликуйте только его дерево в ветке `packages/player-<версия>` этого репозитория. Сопоставьте манифест и дерево с выданным архивом. Подпуть `/protocol` экспортирует схемы и типы VTT. Адаптер игрока использует единственную точку входа `@garizs/sheet-host`, типы которой проверяет сборка листа.
+3. Обновите SHA клиента и Core в Sheet, проверьте личную PWA и выпустите отдельный пакет SRD из проверенного коммита. Зафиксируйте SHA пакета SRD в корневом манифесте VTT и обновите lock-файл. Сборка обойдётся без исходников и личного каталога Sheet.
+4. Проверьте `pnpm typecheck`, `pnpm lint:i18n`, `pnpm test`, `pnpm build`, `node spikes/server/table-e2e.ts` и `node spikes/server/sheet-e2e.ts`. После публикации проверьте commit в описании Windows-релиза и SHA-256 архива.

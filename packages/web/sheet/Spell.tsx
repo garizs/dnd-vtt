@@ -1,9 +1,6 @@
+import { catalogFor, ECONOMY_RU, spellEconomy, spellListKey, type TableSpellProps } from '@garizs/sheet-host';
 import { msg } from '../src/table/i18n.ts';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { catalogFor } from '@sheet/data/personal';
-import { ECONOMY_RU, spellEconomy } from '@sheet/rules/acts';
-import { spellListKey } from '@sheet/rules/listedSpells';
-import type { TableSpellProps } from '@sheet/table/bridge';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { canPlace, clearPath } from '@vtt/shared/table/effect-path.ts';
 import { spellRule } from '@vtt/shared/table/combat-spells.ts';

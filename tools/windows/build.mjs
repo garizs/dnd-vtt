@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { archiveFiles, buildTime, checkPaths } from '../../packages/desktop/src/build-checks.ts';
+import { archiveFiles, checkPaths } from '../../packages/desktop/src/build-checks.ts';
 import unpack from '../../packages/desktop/src/runtime.cjs';
-import { publicSheet } from './sheet.mjs';
+import { sheetFiles } from './sheet.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64' || !process.versions.node.startsWith('26.')) {
   throw Error('Для сборки требуется Node.js 26 x64 на Windows.');
@@ -15,7 +15,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64' || !process.versions.
 const tools = import.meta.dirname;
 const packages = resolve(tools, '../../packages');
 const desktop = join(packages, 'desktop/src');
-const sheet = resolve(packages, '../../dnd-sheet');
+const sheet = sheetFiles();
 const output = resolve(tools, '../../../work/windows');
 mkdirSync(output, { recursive: true });
 const work = scratch(output, 'build-');
@@ -67,16 +67,12 @@ function dependency(name, parent, sub = '', browser = false) {
 
 for (const pkg of ['@garizs/dnd-core', 'fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, join(packages, 'server'));
 for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode', 'jsqr']) dependency(pkg, join(packages, 'web'), '', true);
-for (const pkg of ['@tabler/icons-react', 'zustand', 'workbox-window', 'workbox-precaching', 'workbox-routing']) {
-  dependency(pkg, sheet, '', true);
-}
-const attr = read(join(sheet, 'README.md')).split('## Лицензия контента')[1]?.trim();
-if (!attr?.includes('creativecommons.org/licenses/by/4.0')) throw Error('Проверьте атрибуцию SRD.');
+const attr = sheet.get('NOTICE.txt').toString();
 files.set('www/NOTICE.txt', Buffer.from([
   attr, 'Материалы SRD переведены, сокращены и адаптированы для листа персонажа и бестиария. В статблоках нормализована типографика и выделены игровые характеристики.',
   'Русский перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM) https://rules.omnisgm.com — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. Для бестиария адаптированы формулировки и терминология, исправлены расхождения с исходником. Источник https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1',
   'В описаниях доспехов, вместимости контейнеров, отдельных предметов и заклинаний использован перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM), CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/. Текст сверен с оригиналом и адаптирован к терминологии листа. Источник — https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1/ru',
-  read(join(sheet, 'sources/srd/LICENSE.md')), 'Node.js ' + process.version,
+  sheet.get('NOTICE.md').toString(), 'Node.js ' + process.version,
   read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
 ].join('\n\n').replaceAll('\r\n', '\n')));
 
@@ -128,11 +124,10 @@ for (const file of readdirSync(join(dist, 'assets'))) {
 const entry = html.match(/src="(\/assets\/table-[\w-]+\.js)"/)?.[1];
 const worker = entry && files.get('www' + entry)?.toString().match(/\/assets\/grid-worker-[\w-]+\.js/)?.[0];
 if (!worker || !files.has('www' + worker)) throw Error('Нужна свежая сборка стола с анализатором сетки.');
-const built = await publicSheet(work, buildTime(process.env.SOURCE_DATE_EPOCH));
-walk(built, file => add(join('www/sheet', relative(built, file)), file));
+for (const [path, data] of sheet) files.set('www/sheet/' + path, data);
 
 const bundle = join(work, 'runtime.gz');
-const check = checkPaths([homedir(), work, packages, sheet]);
+const check = checkPaths([homedir(), work, packages]);
 for (const bytes of files.values()) check(bytes);
 writeFileSync(bundle, archiveFiles(files));
 const config = join(work, 'sea.json');

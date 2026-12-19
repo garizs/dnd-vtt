@@ -1,10 +1,9 @@
+import { type Character } from '@garizs/sheet-host';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Character } from '@sheet/rules/character';
 import { flushReceipt, lastReceipt, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
 
-// The VTT checkout can run without a sibling sheet or a generated spell catalog.
-vi.mock('@sheet/table/profile', () => ({ heroProfile: vi.fn() }));
-vi.mock('@sheet/state/store', () => ({
+vi.mock('@garizs/sheet-host', () => ({
+  heroProfile: vi.fn(),
   sameTableResources: (a: Character, b: Character) =>
     a.hp.current === b.hp.current && a.slotsUsed[0] === b.slotsUsed[0],
 }));

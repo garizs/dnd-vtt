@@ -1,16 +1,17 @@
+import { type TableSpellProps } from '@garizs/sheet-host';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import type { TableSpellProps } from '@sheet/table/bridge';
 import { Spell } from './Spell.tsx';
 
 // Exercise the actual spell dialog without mounting a map, socket or catalog.
 const session = vi.hoisted(() => vi.fn());
 vi.mock('./Session.tsx', () => ({ useSession: session }));
 vi.mock('./TableMap.tsx', () => ({ SpellMap: () => null }));
-vi.mock('@sheet/data/personal', () => ({ catalogFor: () => ({ spells: {} }) }));
-vi.mock('@sheet/rules/dice', () => ({ formatDice: () => '' }));
-vi.mock('@sheet/rules/acts', () => ({ spellEconomy: () => ({ economy: 'action' }), ECONOMY_RU: { action: 'Действие' } }));
-vi.mock('@sheet/rules/listedSpells', () => ({ spellListKey: () => 'wizard:detect-magic:' }));
+vi.mock('@garizs/sheet-host', () => ({
+  catalogFor: () => ({ spells: {} }), formatDice: () => '',
+  spellEconomy: () => ({ economy: 'action' }), ECONOMY_RU: { action: 'Действие' },
+  spellListKey: () => 'wizard:detect-magic:',
+}));
 
 function dialog(combat: boolean, ritualOnly = false, id = 'detect-magic', manual = false) {
   session.mockReturnValue({ view: {

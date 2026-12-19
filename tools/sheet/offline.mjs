@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 
 const require = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'));
 const { chromium } = require('playwright');
-const root = resolve(process.argv[2] ?? resolve(import.meta.dirname, '../../../dnd-sheet/dist'));
+if (!process.argv[2]) throw Error('Укажите путь к готовой личной сборке листа.');
+const root = resolve(process.argv[2]);
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8'));
 assert.equal(manifest.start_url, './');
 assert.equal(manifest.scope, './');
@@ -21,7 +22,7 @@ const profile = mkdtempSync(join(tmpdir(), 'dnd-sheet-offline-check-'));
 const problems = [];
 async function start(offline) {
   const context = await chromium.launchPersistentContext(profile, {
-    headless: true, isMobile: true, hasTouch: true, viewport: { width: 360, height: 800 },
+    headless: true, executablePath: process.env.CHROMIUM_PATH, isMobile: true, hasTouch: true, viewport: { width: 360, height: 800 },
     args: ['--host-resolver-rules=EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'],
   });
   if (offline) await context.setOffline(true);

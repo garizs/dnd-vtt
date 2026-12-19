@@ -1,7 +1,7 @@
+import { manualSpellReason, spellFormula } from '@garizs/dnd-core/combatSpells';
 import { exhaustionDisadvantage } from '@garizs/dnd-core/character';
 import { combineRollMode, effectRoll } from '@garizs/dnd-core/dice';
 import { applyDamageTypes, attackOutcome, combinedRoll, rollWeaponDamage, type Protection } from '@garizs/dnd-core/combat';
-import { cantripCount } from '@garizs/dnd-core/spells';
 import { randomInt } from 'node:crypto';
 import type { CombatResolution, CombatResult, CombatRoll } from '@vtt/shared/table/combat-result.ts';
 import { parseFormula, rollDice, type RollMode } from '@vtt/shared/table/dice.ts';
@@ -37,33 +37,13 @@ export function manualReason(source: CombatSource): string | undefined {
     if (!/^[-−]?\d{1,4}$/.test(damage) && !parseFormula(damage)) return 'Уточните формулу урона оружия.';
     return;
   }
-  const { spell, level } = source;
-  const rule = spellRule(spell.id);
-  if (!rule) return 'Определите эффект по описанию заклинания.';
-  if (spell.manual) return 'Учтите особенности героя, изменяющие обычный эффект заклинания.';
-  // SRD 5.1 pp. 100–101. Cantrips use no slot.
-  if (spell.level !== rule.level || !Number.isInteger(level) || level < rule.level || level > 9
-      || (!rule.level && level !== 0) || spell.economy !== rule.economy || spell.concentration || spell.ritual) {
-    return 'Сверьте круг, время накладывания и условия заклинания с карточкой.';
-  }
-  if (!!rule.attack !== (spell.attack != null)) return 'Сверьте вид и бонус атаки заклинанием.';
-  if (rule.save !== spell.save?.ability) return 'Уточните характеристику и сложность спасброска.';
-  if (rule.type === 'heal' && spell.mod == null) return 'Уточните модификатор заклинательной характеристики.';
+  return manualSpellReason(source.spell, source.level);
 }
 
 const signed = (n: number) => n > 0 ? '+' + n : n < 0 ? String(n) : '';
 
 function formulaFor(source: CombatSource, profile?: HeroProfile) {
-  if (source.kind === 'attack') return source.attack.damage;
-  const heroLevel = profile!.level;
-  const { spell, level } = source;
-  const rule = spellRule(spell.id)!;
-  // Cantrip thresholds in SRD 5.1 pp. 114, 124, 144, 169, 174, 176.
-  // Circle of Death adds two dice per higher slot (pp. 124–125).
-  const count = rule.level ? rule.dice + (level - rule.level) * (rule.dicePerSlot ?? 1)
-    : cantripCount(heroLevel);
-  const bonus = spell.id === 'magic-missile' ? count : rule.type === 'heal' ? spell.mod! : 0;
-  return count + 'd' + rule.sides + signed(bonus);
+  return source.kind === 'attack' ? source.attack.damage : spellFormula(source.spell, source.level, profile!.level);
 }
 
 // SRD 5.1 pp. 76–77. Even multiple sources of advantage are cancelled

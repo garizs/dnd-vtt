@@ -1,4 +1,4 @@
-/** node server/tile-reconnect-e2e.ts <standalone dnd-sheet/dist> after exporting the player client. */
+/** node server/tile-reconnect-e2e.ts <standalone dnd-sheet/dist> after building the standalone PWA. */
 import { assertBattleMap, battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import type { ServerResponse } from 'node:http';
@@ -12,7 +12,8 @@ import { registerTable } from '@vtt/server/table.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
 import { sheetConnectionControl, withOfflinePwa } from './pwa-fixture.ts';
 
-const dist = resolve(process.argv[2] ?? '../dnd-sheet/dist');
+if (!process.argv[2]) throw Error('Укажите путь к готовой личной сборке листа.');
+const dist = resolve(process.argv[2]);
 const folder = ensureDir(resolve(DATA, 'tile-reconnect-e2e'));
 await withOfflinePwa(dist, async ({ address, origin, warm, cold, url }) => {
   const app = Fastify();

@@ -1,6 +1,4 @@
-import type { Character } from '@sheet/rules/character';
-import { sameTableResources } from '@sheet/state/store';
-import { heroProfile as deriveProfile } from '@sheet/table/profile';
+import { type Character, sameTableResources, heroProfile as deriveProfile } from '@garizs/sheet-host';
 import { heroProfile } from '@vtt/shared/table/profile.ts';
 import { buildTag } from '@vtt/shared/table/reconcile.ts';
 

@@ -1,12 +1,6 @@
+import { type Character, contextualRollMode, useStore, useCurrent, installTableSession, commitTableResources, TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps, heroProfile as deriveProfile, campaignCharacter, installGameFile, type GameFile, projectResources } from '@garizs/sheet-host';
 import { msg } from '../src/table/i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { Character } from '@sheet/rules/character';
-import { contextualRollMode } from '@sheet/rules/rollcontext';
-import { useStore, useCurrent, installTableSession, commitTableResources } from '@sheet/state/store';
-import { TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps } from '@sheet/table/bridge';
-import { heroProfile as deriveProfile } from '@sheet/table/profile';
-import { campaignCharacter, installGameFile, type GameFile } from '@sheet/table/transfer';
-import { projectResources } from '@sheet/table/resources';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
 import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
 import { classEmblem } from '@vtt/shared/table/footprint.ts';

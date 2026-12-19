@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node vite.sheet.config.ts --if-present",
+    "build": "vite build && node ../../tools/windows/sheet.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "sheet:build": "node vite.sheet.config.ts --check && tsc -p tsconfig.sheet.json && vite build --config vite.sheet.config.ts"
+    "sheet:build": "node ../../tools/windows/sheet.mjs"
   },
   "dependencies": {
     "@vtt/shared": "workspace:*",

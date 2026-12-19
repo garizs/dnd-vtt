@@ -1,11 +1,8 @@
+import { type attackOffer, type AttackInfo, formatDice, parseDice, ECONOMY_RU } from '@garizs/sheet-host';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Eye, EyeOff, X } from 'lucide-react';
-import type { attackOffer } from '@sheet/ui/tabs/attackOffer';
-import type { AttackInfo } from '@sheet/rules/derive';
 import { damageName } from '../src/table/damage-type.ts';
-import { formatDice, parseDice } from '@sheet/rules/dice';
-import { ECONOMY_RU } from '@sheet/rules/acts';
 import type { AbilityAim, Resolution, Token, View, WeaponAim } from '@vtt/shared/table/protocol.ts';
 import { clearPath } from '@vtt/shared/table/effect-path.ts';
 import { msg } from '../src/table/i18n.ts';

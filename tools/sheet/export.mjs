@@ -1,22 +1,19 @@
-// Refresh the player-only module used by dnd-sheet's own Pages build.
-// No other repository is required at the time the PWA is built or played.
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Build and audit the player-only import graph. Ship typed source so that
+// Sheet checks the exact host contract while building both variants.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, relative } from 'node:path';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
 import { isolateBoardStyles } from '../../packages/web/sheet-styles.ts';
 
 const root = resolve(import.meta.dirname, '../../packages/web');
 const entry = join(import.meta.dirname, 'entry.ts');
 const { build, normalizePath } = createRequire(join(root, 'package.json'))('vite');
-const sheet = resolve(root, '../../../dnd-sheet');
-const output = join(sheet, 'src/table/vtt');
-const check = process.argv.includes('--check');
-if (!existsSync(join(sheet, 'src/table/bridge.tsx'))) throw Error('Нужен соседний dnd-sheet с поддержкой стола.');
+const output = resolve(root, '../../dist/player');
+const repo = resolve(root, '../..');
 
 // Let the final build own React and all dependencies. In particular, the map
 // and the sheet must use the same Zustand store and the same TableContext.
-const shared = /^(?:@garizs\/dnd-core\/[\w-]+|@sheet\/[\w/-]+|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
+const shared = /^(?:@garizs\/dnd-core\/[\w-]+|@garizs\/sheet-host|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
 const result = await build({
   root, configFile: false, envDir: false, publicDir: false, logLevel: 'warn',
   define: { 'import.meta.env.VITE_STANDALONE_SHEET': JSON.stringify('true') },
@@ -48,27 +45,42 @@ for (const file of client.moduleIds) {
 if (client.dynamicImports.length || client.imports.some(id => !shared.test(id))) {
   throw Error('Сверьте внешние зависимости с package.json листа.');
 }
-const generated = '/* Generated from dnd-vtt with node tools/sheet/export.mjs. */\n';
-const files = {
-  'client.js': generated + client.code,
-  'client.css': generated + css.source.replace(/\/\*\$vite\$:\d+\*\/\s*$/, ''),
-  'client.d.ts': generated +
-    'import type { ReactNode } from "react";\n' +
-    'export declare function SessionProvider(props: { children: ReactNode }): ReactNode;\n',
+
+rmSync(output, { recursive: true, force: true });
+const save = (path, body) => {
+  mkdirSync(dirname(join(output, path)), { recursive: true });
+  writeFileSync(join(output, path), body.replaceAll('\r\n', '\n'));
 };
-function save(name, text) {
-  const path = join(output, name);
-  const data = text.replaceAll('\r\n', '\n').trimEnd() + '\n';
-  if (check) {
-    if (readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== data) {
-      throw Error('Устарел ' + name + '. Обновите через node tools/sheet/export.mjs.');
+const pending = new Set([entry, join(import.meta.dirname, 'protocol.ts')]);
+const external = new Set();
+for (const file of pending) {
+  const path = normalizePath(relative(repo, file));
+  if (!/^(?:packages\/shared\/src\/grid\/(?:detect|filename)\.ts|tools\/sheet\/(?:entry|protocol)\.ts|packages\/web\/src\/mode\.ts|packages\/(?:web\/sheet|web\/src\/table|shared\/src\/table|shared\/src\/tiles)\/[\w-]+\.(?:tsx?|css))$/.test(path)
+      || /\/(?:main|App)\.tsx$/.test(path)) throw Error('Unexpected player dependency ' + path);
+  const raw = readFileSync(file, 'utf8');
+  const code = isolateBoardStyles.transform(raw, normalizePath(file)) ?? raw;
+  const body = code.replace(/((?:\bfrom|(?<!['"])\bimport|@import)\s*\(?\s*['"])([@a-zA-Z0-9_./?-]+)(['"])/g, (all, start, id, end) => {
+    if (!id.startsWith('.') && !id.startsWith('@vtt/shared/')) {
+      if (!shared.test(id)) throw Error('Unexpected external ' + path + ' ' + id);
+      external.add(id);
+      return all;
     }
-  } else {
-    mkdirSync(output, { recursive: true });
-    writeFileSync(path, data);
-  }
-  return createHash('sha256').update(data).digest('hex');
+    const target = id.startsWith('@vtt/shared/') ? resolve(repo, 'packages/shared/src', id.slice(12))
+      : resolve(dirname(file), id);
+    pending.add(target.replace(/\?inline$/, ''));
+    const ref = normalizePath(relative(dirname(file), target));
+    return start + (ref.startsWith('.') ? ref : './' + ref) + end;
+  });
+  save(path, body);
 }
-const hashes = Object.entries(files).map(([name, data]) => save(name, data) + '  ' + name);
-save('SHA256SUMS', hashes.join('\n'));
-console.log(check ? 'Модуль листа совпадает с исходниками.' : 'Обновлён dnd-sheet/src/table/vtt.');
+for (const id of client.moduleIds) {
+  if (!pending.has(resolve(id.replace(/\?inline$/, '')))) throw Error('Missing dependency ' + id);
+}
+const core = JSON.parse(readFileSync(join(repo, 'packages/shared/package.json'))).dependencies['@garizs/dnd-core'];
+save('package.json', JSON.stringify({
+  name: '@garizs/dnd-vtt-client', version: '1.0.0', private: true, type: 'module',
+  exports: { '.': './tools/sheet/entry.ts', './protocol': './tools/sheet/protocol.ts' },
+  peerDependencies: { '@garizs/dnd-core': '1.0.0', react: '^19', 'react-dom': '^19', 'lucide-react': '1.91.0', jsqr: '1.4.0', zod: '4.6.7' },
+  core,
+}, null, 2) + '\n');
+console.log('Player files:', pending.size, 'External modules:', [...external].sort().join(', '));

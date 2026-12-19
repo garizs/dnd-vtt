@@ -1,3 +1,4 @@
+import { economyUse } from '@garizs/dnd-core/actions';
 import { z } from 'zod';
 import {
   canUseMode, correctMovement, effectiveSpeed, incapacitated, movementConditions, movementMode, movementSpeeds, resetMovement,
@@ -81,20 +82,19 @@ export function applyAction(
   const mine = token.id === turn;
   const state = { ...actionsOf(token) };
   const movement = token.movement!;
+  const budget = { ...state, outsideTurn: !mine, extraActions: token.turnActs?.extraActions };
   switch (change.kind) {
     case 'action':
     case 'ready':
     case 'dash':
     case 'disengage': {
       // One tracked Ready per participant is a table constraint.
-      if (!mine || (change.kind === 'ready' && state.ready)) return 'access';
+      const use = economyUse(budget, 'action');
+      if (use === 'outside' || use === 'spent' || (change.kind === 'ready' && state.ready)) return 'access';
       // PHB 2014 p. 72. Every new main action ends the previous Attack
       // sequence. Replace the object so a failed spell can discard its draft.
       const acts = { ...token.turnActs };
-      if (state.action) {
-        if (!acts.extraActions) return 'access';
-        acts.extraActions--;
-      }
+      if (use === 'extra') acts.extraActions!--;
       if (token.turnActs) {
         delete acts.attacking;
         delete acts.attacks;
@@ -120,14 +120,14 @@ export function applyAction(
       delete state.interaction;
       break;
     case 'bonus':
-      if (!mine || state.bonus) return 'access';
+      if (economyUse(budget, 'bonus') !== 'available') return 'access';
       state.bonus = true;
       break;
     // PHB 2014 pp. 190, 193. The table decides when the trigger occurs.
     // Any other reaction spends the same allowance without executing Ready.
     case 'release':
     case 'reaction':
-      if (state.reaction || (change.kind === 'release' && state.ready !== 'pending')) return 'access';
+      if (economyUse(budget, 'reaction') !== 'available' || (change.kind === 'release' && state.ready !== 'pending')) return 'access';
       if (change.kind === 'release') state.ready = 'released';
       state.reaction = true;
       break;
