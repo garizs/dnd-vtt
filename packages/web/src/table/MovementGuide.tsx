@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
-import type { MovementMode } from '@vtt/shared/table/movement-speed.ts';
+import type { MovementMode } from '../../../shared/src/table/movement-speed.ts';
 import { Modal } from './Modal.tsx';
 
 type Topic = { title: string; text: string; source: string; terms?: string; mode?: MovementMode };

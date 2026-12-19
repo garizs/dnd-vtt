@@ -1,5 +1,5 @@
-import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
-import type { View } from '@vtt/shared/table/protocol.ts';
+import type { CombatEvent } from '../../../shared/src/table/combat-result.ts';
+import type { View } from '../../../shared/src/table/protocol.ts';
 import { schedule } from './DisplaySequence.ts';
 
 type Feed = {

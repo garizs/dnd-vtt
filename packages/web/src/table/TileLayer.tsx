@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { View } from '@vtt/shared/table/protocol.ts';
-import { buildLevels, chooseLevel, visibleTiles, type PyramidInfo } from '@vtt/shared/tiles/pyramid.ts';
+import type { View } from '../../../shared/src/table/protocol.ts';
+import { buildLevels, chooseLevel, visibleTiles, type PyramidInfo } from '../../../shared/src/tiles/pyramid.ts';
 import { getTile, tileSession } from './connection.ts';
 import { preloadedTile } from './scene-preload.ts';
 import { loadTile } from './tile-load.ts';
-import './tile-layer.css';
+
 
 const tileSize = 1024;
 type Tile = { level: number; col: number; row: number; style: CSSProperties; clip: string };

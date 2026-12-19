@@ -1,5 +1,5 @@
-import { defaultGrid, type View } from '@vtt/shared/table/protocol.ts';
-import { reliefFits, reliefSchema, type Relief } from '@vtt/shared/table/relief.ts';
+import { defaultGrid, type View } from '../../../shared/src/table/protocol.ts';
+import { reliefFits, reliefSchema, type Relief } from '../../../shared/src/table/relief.ts';
 import { libraryFetch } from './connection.ts';
 import { msg } from './i18n.ts';
 

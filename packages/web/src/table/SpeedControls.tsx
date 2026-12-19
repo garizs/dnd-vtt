@@ -1,20 +1,20 @@
 import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { BookOpen, ChevronDown, SlidersHorizontal } from 'lucide-react';
-import { actionsOf, movementBudget } from '@vtt/shared/table/actions.ts';
-import { sizeNames } from '@vtt/shared/table/bestiary.ts';
-import { figure } from '@vtt/shared/table/footprint.ts';
-import { immobilizingConditions as effects } from '@vtt/shared/table/reveal.ts';
+import { actionsOf, movementBudget } from '../../../shared/src/table/actions.ts';
+import { sizeNames } from '../../../shared/src/table/bestiary.ts';
+import { figure } from '../../../shared/src/table/footprint.ts';
+import { immobilizingConditions as effects } from '../../../shared/src/table/reveal.ts';
 import {
   canUseMode, effectiveSpeed, incapacitated, modeOf, movementMode, movementRate, movementSpeeds, speedsOf, spentByMode,
   type MovementConditions, type MovementMode,
-} from '@vtt/shared/table/movement-speed.ts';
-import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
+} from '../../../shared/src/table/movement-speed.ts';
+import { coord, type Token, type View } from '../../../shared/src/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { Modal } from './Modal.tsx';
 import { MovementGuide } from './MovementGuide.tsx';
 import { ru } from './ru.ts';
-import './speed-controls.css';
+
 
 type Props = { actor: Token; view: View; send: Send; disabled: boolean; error?: string };
 const names = { walk: msg('Ходьба'), fly: msg('Полёт'), swim: msg('Плавание'), climb: msg('Лазание'), burrow: msg('Копание') };

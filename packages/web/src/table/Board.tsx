@@ -4,13 +4,13 @@ import { EnemyCard } from './EnemyCard.tsx';
 import { classNameOf, HeroSymbol } from './HeroSymbol.tsx';
 import { boardMarkers, ConditionRing, type Marker } from './ConditionRing.tsx';
 import { CircleSlash2, EyeOff, LockKeyhole } from 'lucide-react';
-import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '@vtt/shared/table/protocol.ts';
-import { contains, fits, footprint, sideNames, sideOf, sizeOf, span } from '@vtt/shared/table/footprint.ts';
-import type { MovePlan } from '@vtt/shared/table/movement.ts';
+import { defaultGrid, coord, type Grid, type Token, type View, type Cell } from '../../../shared/src/table/protocol.ts';
+import { contains, fits, footprint, sideNames, sideOf, sizeOf, span } from '../../../shared/src/table/footprint.ts';
+import type { MovePlan } from '../../../shared/src/table/movement.ts';
 import { paint } from './landscape.ts';
 import { SightLayer } from './Lighting.tsx';
 import { mode } from './connection.ts';
-import { areaCells } from '@vtt/shared/table/areas.ts';
+import { areaCells } from '../../../shared/src/table/areas.ts';
 import { AimArea, AreaLayer, type AreaPlacement } from './Areas.tsx';
 import { FogLayer, type FogPlacement } from './Fog.tsx';
 import { MarksLayer, type MarkPlacement } from './Marks.tsx';
@@ -22,7 +22,7 @@ import { ReliefInk } from './ReliefInk.tsx';
 import { obstacle } from './relief-draft.ts';
 import { RouteInk, RouteTarget } from './RouteInk.tsx';
 import { TileLayer } from './TileLayer.tsx';
-import './token-health.css';
+
 
 // Reuse the generated artwork across the board, TV preview and returns from a pause.
 let background: HTMLCanvasElement | undefined;

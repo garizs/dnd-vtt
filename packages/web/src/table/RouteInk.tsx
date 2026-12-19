@@ -1,12 +1,12 @@
 import type { CSSProperties } from 'react';
 import { Mountain } from 'lucide-react';
-import { span } from '@vtt/shared/table/footprint.ts';
-import type { MovePlan } from '@vtt/shared/table/movement.ts';
-import { coord, defaultGrid, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { span } from '../../../shared/src/table/footprint.ts';
+import type { MovePlan } from '../../../shared/src/table/movement.ts';
+import { coord, defaultGrid, type Cell, type Token, type View } from '../../../shared/src/table/protocol.ts';
 import { atHeight } from './relief-draft.ts';
 import { signedFeet } from './ReliefInk.tsx';
 import { routePortion } from './route-portion.ts';
-import './route-preview.css';
+
 
 type Preview = { plan: MovePlan; actor: Token; view: View };
 const point = (p: Cell) => `${p.x * 100},${p.y * 100}`;

@@ -1,7 +1,7 @@
-import { sideOf } from '@vtt/shared/table/footprint.ts';
-import type { Cell, Grid, Token } from '@vtt/shared/table/protocol.ts';
+import { sideOf } from '../../shared/src/table/footprint.ts';
+import type { Cell, Grid, Token } from '../../shared/src/table/protocol.ts';
 import { originDistance, targetDistance } from './spellTargets.ts';
-import type { SpellRange } from '@vtt/shared/table/casting.ts';
+import type { SpellRange } from '../../shared/src/table/casting.ts';
 
 // This layer takes the filtered UI roster only. The server independently
 // resolves the complete geometry. Never derive names/counts from an outcome.

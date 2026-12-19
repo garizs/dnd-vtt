@@ -1,12 +1,12 @@
 import { msg } from './i18n.ts';
 import { useState, type ReactNode } from 'react';
 import { Check, Hourglass, TriangleAlert, X } from 'lucide-react';
-import { actionsOf } from '@vtt/shared/table/actions.ts';
-import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
-import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { actionsOf } from '../../../shared/src/table/actions.ts';
+import { incapacitated } from '../../../shared/src/table/movement-speed.ts';
+import { coord, type Token, type View } from '../../../shared/src/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 import type { Send } from './connection.ts';
-import './opportunities.css';
+
 
 type Pending = NonNullable<View['pendingMove']>;
 type Props = { pending: Pending; actor: Token; send: Send; disabled: boolean };

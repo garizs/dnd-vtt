@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { coord, inBounds, sameCell, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import type { MovePlan } from '@vtt/shared/table/movement.ts';
-import { edgeKey, excludedCell, heightKey, type Relief } from '@vtt/shared/table/relief.ts';
-import { visibleCell } from '@vtt/shared/table/fog.ts';
+import { coord, inBounds, sameCell, type Cell, type Grid, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import type { MovePlan } from '../../../shared/src/table/movement.ts';
+import { edgeKey, excludedCell, heightKey, type Relief } from '../../../shared/src/table/relief.ts';
+import { visibleCell } from '../../../shared/src/table/fog.ts';
 import { atHeight, edgeCells, neighbours, stamp, strokeEdges, type EdgeBrush } from './relief-draft.ts';
 import { edgeNames, ReliefInk, signedFeet } from './ReliefInk.tsx';
 import { resizeBox } from './relief-bounds.ts';

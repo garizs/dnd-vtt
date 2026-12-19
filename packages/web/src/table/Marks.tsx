@@ -1,11 +1,11 @@
 import { msg } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { Check, DoorClosed, Eye, EyeOff, LogOut, MapPin, Package, StickyNote, Trash2, TriangleAlert } from 'lucide-react';
-import { coord, defaultGrid, inBounds, sameCell, type Cell, type Grid, type View } from '@vtt/shared/table/protocol.ts';
-import { markKinds, markLabelLimit, markNoteLimit, type MapMark, type PublicMark } from '@vtt/shared/table/marks.ts';
-import { visibleCell } from '@vtt/shared/table/fog.ts';
+import { coord, defaultGrid, inBounds, sameCell, type Cell, type Grid, type View } from '../../../shared/src/table/protocol.ts';
+import { markKinds, markLabelLimit, markNoteLimit, type MapMark, type PublicMark } from '../../../shared/src/table/marks.ts';
+import { visibleCell } from '../../../shared/src/table/fog.ts';
 import type { Send } from './connection.ts';
-import './marks.css';
+
 
 const kinds = {
   trap: { name: msg('Ловушка'), icon: TriangleAlert },

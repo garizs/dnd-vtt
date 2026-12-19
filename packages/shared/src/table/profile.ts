@@ -176,6 +176,7 @@ export type HeroProfile = z.infer<typeof heroProfile>;
 
 /** A closed evening contains only fields owned by the table. Do not export
  * whole bindings, sockets, per-turn state, other sheets, or private rolls. */
+export const resultConditions = ['grappled', 'restrained', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'prone'] as const;
 export const sessionResult = z.strictObject({
   kind: z.literal('dnd-result'), version: z.literal(1),
   characterId: id, transferId, name: profile.shape.name,
@@ -184,7 +185,7 @@ export const sessionResult = z.strictObject({
   exhaustion: movementConditions.shape.exhaustion,
   slotsUsed: counts, pactUsed: slotCount,
   resources: list(z.strictObject({ id, used: counter }), 128).refine(uniqueIds),
-  conditions: z.array(z.enum(['grappled', 'restrained', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'prone']))
+  conditions: z.array(z.enum(resultConditions))
     .max(7).refine(flags => new Set(flags).size === flags.length),
   concentration: profile.shape.concentration,
 }).refine(r => r.hp.current ? !r.deathSaves : !r.concentration);

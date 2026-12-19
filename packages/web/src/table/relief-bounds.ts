@@ -1,5 +1,5 @@
-import { heightKey, type Relief } from '@vtt/shared/table/relief.ts';
-import type { Cell, Grid } from '@vtt/shared/table/protocol.ts';
+import { heightKey, type Relief } from '../../../shared/src/table/relief.ts';
+import type { Cell, Grid } from '../../../shared/src/table/protocol.ts';
 
 type Box = NonNullable<Relief['bounds']>;
 

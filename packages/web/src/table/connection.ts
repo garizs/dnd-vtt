@@ -2,13 +2,13 @@ import { msg } from './i18n.ts';
 import { modeFromPath } from '../mode.ts';
 import { createCombatFeeds } from './DisplayFeed.ts';
 import { useEffect, useRef, useState } from 'react';
-import type { Admission, Command, Response, View, WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import type { Admission, Command, Response, View, WaitingRoom } from '../../../shared/src/table/protocol.ts';
 import { operationId } from '../../sheet/operation.ts';
 import { saveAdmission } from './saved-seats.ts';
 import type { CalibrationSource } from './Calibration.tsx';
 import { loadPlayerSeat, playerSeatKey, savePlayerSeat } from './player-seat.ts';
 import { ru } from './ru.ts';
-import { replyMessage } from '@vtt/shared/table/reply-message.ts';
+import { replyMessage } from '../../../shared/src/table/reply-message.ts';
 
 export const installedSheet = import.meta.env.VITE_STANDALONE_SHEET === 'true';
 const launch = installedSheet ? undefined : /^\/gm\/open\/([a-f0-9]{48})$/.exec(location.pathname)?.[1];

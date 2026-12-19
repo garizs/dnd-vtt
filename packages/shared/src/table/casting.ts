@@ -1,5 +1,5 @@
 import { spendResource } from '@garizs/dnd-core/resources';
-import { bonusSpellConflict, slotRemaining } from '@garizs/dnd-core/spells';
+import { bonusSpellConflict, slotRemaining, ordinarySource, spellPayment } from '@garizs/dnd-core/spells';
 import { z } from 'zod';
 import { applyAction } from './actions.ts';
 import { incapacitated } from './movement-speed.ts';
@@ -9,7 +9,6 @@ import { applySlots } from './slots.ts';
 
 // SRD 5.1 pp. 100–101. Source IDs are the ones shown by dnd-sheet's
 // spellSlotSources. Never accept the price, action, roll modifiers or level.
-const ordinarySource = /^spellcasting:([1-9])$/;
 export const castRequest = z.strictObject({
   spellId: profileId, classId: profileId, resourceId: profileId.nullable(),
   source: z.union([z.enum(['pact', 'mastery']), z.string().regex(ordinarySource), profileId.startsWith('signature-spell:')]).nullable(),
@@ -44,30 +43,17 @@ export function spendSlot(profile: HeroProfile, token: Token, minimum: number, s
 // no slot. A rejected source never falls back to another available one.
 function spendSource(profile: HeroProfile, token: Token, spell: Spell, { ritual, source }: CastRequest):
   number | 'invalid' | 'access' {
-  if (ritual || spell.resourceId || spell.level === 0) {
-    if (source !== null) return 'invalid';
-    if (ritual || !spell.resourceId) return spell.level;
-    const counter = profile.resources.find(row => row.id === spell.resourceId);
-    if (!counter) return 'access';
-    const used = spendResource(counter);
-    if (used === undefined) return 'access';
-    counter.used = used;
-    return spell.fixedSlot ?? spell.level;
-  }
-  if (!source) return 'invalid';
-
-  if (source === 'pact') return spendSlot(profile, token, spell.level, source);
-  const ordinary = ordinarySource.exec(source);
-  if (ordinary) return spendSlot(profile, token, spell.level, Number(ordinary[1]));
-
-  // PHB 2014 p. 115, SRD 5.1 pp. 53–54. Only the designated wizard spell gets the free
-  // base-level cast. Each signature spell has its own single use per rest.
-  if (source === 'mastery') return spell.feature === 'mastery' ? spell.level : 'access';
-  if (source !== 'signature-spell:' + spell.id || spell.feature !== 'signature') return 'access';
-  const signature = profile.resources.find(row => row.id === source);
-  if (!signature?.max || signature.used) return 'access';
-  signature.used++;
-  return spell.level;
+  return spellPayment(spell, ritual, source, {
+    slot: (minimum, chosen) => spendSlot(profile, token, minimum, chosen),
+    resource(id, signature) {
+      const counter = profile.resources.find(row => row.id === id);
+      if (!counter || (signature && (!counter.max || counter.used))) return false;
+      const used = spendResource(signature ? { max: 1, used: counter.used } : counter);
+      if (used === undefined) return false;
+      counter.used = used;
+      return true;
+    },
+  });
 }
 
 /** The caller selects the seat's verified profile, checks revisions and

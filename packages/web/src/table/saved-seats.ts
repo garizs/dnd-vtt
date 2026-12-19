@@ -1,4 +1,4 @@
-import type { Admission } from '@vtt/shared/table/protocol.ts';
+import type { Admission } from '../../../shared/src/table/protocol.ts';
 import { loadPlayerSeat, playerSeatKey, savePlayerSeat } from './player-seat.ts';
 
 // Only the local game's origin has this index. A new address or browser

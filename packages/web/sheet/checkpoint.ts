@@ -1,8 +1,6 @@
-import type { Character } from '@sheet/rules/character';
-import { sameTableResources } from '@sheet/state/store';
-import { heroProfile as deriveProfile } from '@sheet/table/profile';
-import { heroProfile } from '@vtt/shared/table/profile.ts';
-import { buildTag } from '@vtt/shared/table/reconcile.ts';
+import { type Character, sameTableResources, heroProfile as deriveProfile } from '@garizs/sheet-host';
+import { heroProfile } from '../../shared/src/table/profile.ts';
+import { buildTag } from '../../shared/src/table/reconcile.ts';
 
 export function localBuild(hero: Character) {
   try {

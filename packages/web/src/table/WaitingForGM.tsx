@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts';
-import type { WaitingRoom } from '@vtt/shared/table/protocol.ts';
+import type { WaitingRoom } from '../../../shared/src/table/protocol.ts';
 import type { Send } from './connection.ts';
 import './waiting-room.css';
 

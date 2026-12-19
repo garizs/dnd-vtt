@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Lamp, Moon, Sun, Trash2 } from 'lucide-react';
-import { fogPath } from '@vtt/shared/table/fog.ts';
-import { daylight, maxLightRange, maxLights, type Lighting } from '@vtt/shared/table/lighting.ts';
-import { coord, defaultGrid, type Cell, type View } from '@vtt/shared/table/protocol.ts';
+import { fogPath } from '../../../shared/src/table/fog.ts';
+import { daylight, maxLightRange, maxLights, type Lighting } from '../../../shared/src/table/lighting.ts';
+import { coord, defaultGrid, type Cell, type View } from '../../../shared/src/table/protocol.ts';
 import type { Send } from './connection.ts';
 import { ToolButton } from './GMHints.tsx';
 import { msg } from './i18n.ts';

@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts';
-import type { Token, View } from '@vtt/shared/table/protocol.ts';
-import { conditionText, exactHealth, type Enemy } from '@vtt/shared/table/reveal.ts';
+import type { Token, View } from '../../../shared/src/table/protocol.ts';
+import { conditionText, exactHealth, type Enemy } from '../../../shared/src/table/reveal.ts';
 
 type RingKind = 'prone' | 'effect' | 'both' | 'defeated';
 export type Marker = {

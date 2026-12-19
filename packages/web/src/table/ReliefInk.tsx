@@ -1,10 +1,10 @@
 import { memo, useId, useMemo } from 'react';
-import { defaultGrid, inBounds, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { span } from '@vtt/shared/table/footprint.ts';
-import { edgeKey, heightKey, spansExcluded, type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
+import { defaultGrid, inBounds, type Cell, type Grid, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import { span } from '../../../shared/src/table/footprint.ts';
+import { edgeKey, heightKey, spansExcluded, type Relief, type ReliefKind } from '../../../shared/src/table/relief.ts';
 import { msg } from './i18n.ts';
 import { atHeight, edgeCells, neighbours, obstacle } from './relief-draft.ts';
-import './relief-ink.css';
+
 
 export const edgeNames = {
   ledge: msg('Уступ'), cliff: msg('Отвесная скала'), gentle: msg('Плавный склон'),

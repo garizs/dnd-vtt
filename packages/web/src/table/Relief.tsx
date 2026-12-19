@@ -3,11 +3,11 @@ import {
   Brush, Check, ChevronLeft, Eraser, Eye, FolderOpen, Footprints, Minus, Scan,
   Monitor, Mountain, PaintBucket, Pentagon, Pipette, Plus, RectangleHorizontal, Redo2, Save, Undo2, X,
 } from 'lucide-react';
-import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { fits, span } from '@vtt/shared/table/footprint.ts';
-import { planMove, spansWall } from '@vtt/shared/table/movement.ts';
-import { visibleCell } from '@vtt/shared/table/fog.ts';
-import { spansExcluded, spansRelief, visibleRelief, type Relief } from '@vtt/shared/table/relief.ts';
+import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import { fits, span } from '../../../shared/src/table/footprint.ts';
+import { planMove, spansWall } from '../../../shared/src/table/movement.ts';
+import { visibleCell } from '../../../shared/src/table/fog.ts';
+import { spansExcluded, spansRelief, visibleRelief, type Relief } from '../../../shared/src/table/relief.ts';
 import { msg } from './i18n.ts';
 import { currentMap, type Send } from './connection.ts';
 import { loadRelief, ReliefLibraryError, saveRelief } from './relief-library.ts';

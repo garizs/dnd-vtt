@@ -1,13 +1,13 @@
 import { msg } from './i18n.ts';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Box, Circle, Cone, Cylinder, Eye, EyeOff, MoveHorizontal, Shapes, X } from 'lucide-react';
-import { area, defaultGrid, coord, type Area, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { areaCells, areaPolygon } from '@vtt/shared/table/areas.ts';
-import { footprint, fullyVisible } from '@vtt/shared/table/footprint.ts';
-import { revealedCells } from '@vtt/shared/table/fog.ts';
-import { feetPerCell } from '@vtt/shared/table/movement.ts';
+import { area, defaultGrid, coord, type Area, type Cell, type Grid, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import { areaCells, areaPolygon } from '../../../shared/src/table/areas.ts';
+import { footprint, fullyVisible } from '../../../shared/src/table/footprint.ts';
+import { revealedCells } from '../../../shared/src/table/fog.ts';
+import { feetPerCell } from '../../../shared/src/table/movement.ts';
 import type { Send } from './connection.ts';
-import './areas.css';
+
 
 const shapes = {
   cone: { name: msg('Конус'), icon: Cone, size: msg('Длина') },

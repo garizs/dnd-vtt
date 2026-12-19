@@ -2,8 +2,8 @@ import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, List, X } from 'lucide-react';
-import { sizeOf } from '@vtt/shared/table/footprint.ts';
-import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { sizeOf } from '../../../shared/src/table/footprint.ts';
+import { coord, type Token, type View } from '../../../shared/src/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 import { EnemyCard } from './EnemyCard.tsx';
 

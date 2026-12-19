@@ -1,8 +1,8 @@
 import { msg } from './i18n.ts';
 import { useState, type Ref } from 'react';
-import type { InitiativeResult } from '@vtt/shared/table/collection.ts';
-import type { RollMode } from '@vtt/shared/table/dice.ts';
-import type { Command, View } from '@vtt/shared/table/protocol.ts';
+import type { InitiativeResult } from '../../../shared/src/table/collection.ts';
+import type { RollMode } from '../../../shared/src/table/dice.ts';
+import type { Command, View } from '../../../shared/src/table/protocol.ts';
 import type { Send } from './connection.ts';
 import './player-score.css';
 

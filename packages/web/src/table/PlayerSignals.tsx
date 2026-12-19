@@ -1,7 +1,7 @@
 import { msg } from './i18n.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, ChevronDown, Hourglass, Shapes, Swords, Wifi, WifiOff } from 'lucide-react';
-import type { View } from '@vtt/shared/table/protocol.ts';
+import type { View } from '../../../shared/src/table/protocol.ts';
 import { emblems } from './HeroSymbol.tsx';
 import { participants } from './Initiative.tsx';
 import './player-signals.css';

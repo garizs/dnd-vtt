@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { revealedCells } from '@vtt/shared/table/fog.ts';
-import { fullyVisible } from '@vtt/shared/table/footprint.ts';
-import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { revealedCells } from '../../../shared/src/table/fog.ts';
+import { fullyVisible } from '../../../shared/src/table/footprint.ts';
+import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '../../../shared/src/table/protocol.ts';
 import { msg } from './i18n.ts';
 import './move-trail.css';
 

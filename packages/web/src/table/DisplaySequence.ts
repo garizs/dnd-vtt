@@ -1,4 +1,4 @@
-import type { CombatEvent, CombatRoll } from '@vtt/shared/table/combat-result.ts';
+import type { CombatEvent, CombatRoll } from '../../../shared/src/table/combat-result.ts';
 
 type Target = CombatEvent['results'][number];
 type Frame = {

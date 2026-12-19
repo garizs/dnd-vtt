@@ -1,8 +1,8 @@
 import { msg } from './i18n.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Check, ClockArrowDown, ListOrdered, Swords, Trash2 } from 'lucide-react';
-import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { advanceInitiative, sortInitiative } from '@vtt/shared/table/initiative.ts';
+import { coord, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import { advanceInitiative, sortInitiative } from '../../../shared/src/table/initiative.ts';
 import { Avatar } from './Board.tsx';
 import { classNameOf } from './HeroSymbol.tsx';
 import { DisplayPortrait } from './DisplayLobby.tsx';
@@ -10,7 +10,7 @@ import { EnemyStrip } from './EnemyCard.tsx';
 import { Modal } from './Modal.tsx';
 import { ToolButton } from './GMHints.tsx';
 import type { Send } from './connection.ts';
-import './initiative.css';
+
 
 const text = {
   round: msg('Раунд'), current: msg('Ходит'), next: msg('Следующий'), nextTurn: msg('Следующий ход'),

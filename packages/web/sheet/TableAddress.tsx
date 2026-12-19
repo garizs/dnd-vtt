@@ -2,7 +2,7 @@ import { msg } from '../src/table/i18n.ts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import jsQR from 'jsqr';
-import { parseAddress } from '@vtt/shared/table/address.ts';
+import { parseAddress } from '../../shared/src/table/address.ts';
 import './table-address.css';
 
 type Props = {

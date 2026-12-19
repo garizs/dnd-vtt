@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import type { Cell } from '@vtt/shared/table/protocol.ts';
+import type { Cell } from '../../shared/src/table/protocol.ts';
 
 // Include the footprint of every step, even when the entire detour lies
 // outside the rectangle formed by the player and their chosen destination.

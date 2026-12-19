@@ -1,9 +1,7 @@
-import type { ActCard } from '@sheet/rules/acts';
-import type { TableActRequest } from '@sheet/table/bridge';
-import type { abilityAim } from '@sheet/table/abilityAim';
-import type { ActRequest } from '@vtt/shared/table/abilities.ts';
-import { canPlace, clearPath } from '@vtt/shared/table/effect-path.ts';
-import type { AbilityAim, Token, View } from '@vtt/shared/table/protocol.ts';
+import { type ActCard, type TableActRequest, type abilityAim } from '@garizs/sheet-host';
+import type { ActRequest } from '../../shared/src/table/abilities.ts';
+import { canPlace, clearPath } from '../../shared/src/table/effect-path.ts';
+import type { AbilityAim, Token, View } from '../../shared/src/table/protocol.ts';
 import type { SpellSelection } from './TableMap.tsx';
 import { originDistance, targetDistance, visibleSpellTokens } from './spellTargets.ts';
 

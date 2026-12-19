@@ -1,4 +1,4 @@
-import type { View } from '@vtt/shared/table/protocol.ts';
+import type { View } from '../../../shared/src/table/protocol.ts';
 import { getTile } from './connection.ts';
 
 type Plan = NonNullable<NonNullable<View['locations']>[number]['preload']>;

@@ -1,7 +1,7 @@
-import type { SpellRange } from '@vtt/shared/table/casting.ts';
-import type { Cell, Token } from '@vtt/shared/table/protocol.ts';
-import { defaultReach } from '@vtt/shared/table/protocol.ts';
-import { distanceToOrigin, distanceToTarget } from '@vtt/shared/table/spell-distance.ts';
+import type { SpellRange } from '../../../shared/src/table/casting.ts';
+import type { Cell, Token } from '../../../shared/src/table/protocol.ts';
+import { defaultReach } from '../../../shared/src/table/protocol.ts';
+import { distanceToOrigin, distanceToTarget } from '../../../shared/src/table/spell-distance.ts';
 import { msg } from './i18n.ts';
 import './spell-distance.css';
 

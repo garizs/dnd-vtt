@@ -1,9 +1,7 @@
+import { installTableRolls, type TableRollResult, formatMod, maximum, minimum, parseDice, useStore } from '@garizs/sheet-host';
 import { msg } from '../src/table/i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { installTableRolls, type TableRollResult } from '@sheet/table/rolls';
-import { formatMod, maximum, minimum, parseDice } from '@sheet/rules/dice';
-import { useStore } from '@sheet/state/store';
-import { parseFormula, physicalLimit, type RollMode } from '@vtt/shared/table/dice.ts';
+import { parseFormula, physicalLimit, type RollMode } from '../../shared/src/table/dice.ts';
 import { useSession } from './Session.tsx';
 import { SpellMap } from './TableMap.tsx';
 import './Rolls.css';

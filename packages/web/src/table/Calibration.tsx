@@ -1,10 +1,10 @@
 import { msg } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Check, Grid2X2, Maximize, MoveDownRight, MoveUpLeft, RotateCcw, TriangleAlert, ZoomIn, ZoomOut } from 'lucide-react';
-import type { GridGuess } from '@vtt/shared/grid/detect.ts';
-import { adjustAlignment, measureSquare, printedStep, scaleGrid, suggestAlignment, suggestedFeet, type Alignment } from '@vtt/shared/table/calibration.ts';
-import { feetPerCell } from '@vtt/shared/table/distance.ts';
-import { defaultGrid, maxAxis, maxCellPx, type Grid } from '@vtt/shared/table/protocol.ts';
+import type { GridGuess } from '../../../shared/src/grid/detect.ts';
+import { adjustAlignment, measureSquare, printedStep, scaleGrid, suggestAlignment, suggestedFeet, type Alignment } from '../../../shared/src/table/calibration.ts';
+import { feetPerCell } from '../../../shared/src/table/distance.ts';
+import { defaultGrid, maxAxis, maxCellPx, type Grid } from '../../../shared/src/table/protocol.ts';
 import { Modal } from './Modal.tsx';
 import './calibration.css';
 

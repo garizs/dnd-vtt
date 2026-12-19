@@ -1,12 +1,12 @@
 import { msg } from './i18n.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Eraser, Ruler, Send as SendIcon, Undo2, X } from 'lucide-react';
-import { coord, defaultGrid, sameCell, type Cell, type View } from '@vtt/shared/table/protocol.ts';
-import { clearLine, distance, maxSignalPoints } from '@vtt/shared/table/distance.ts';
-import { visibleToken } from '@vtt/shared/table/fog.ts';
+import { coord, defaultGrid, sameCell, type Cell, type View } from '../../../shared/src/table/protocol.ts';
+import { clearLine, distance, maxSignalPoints } from '../../../shared/src/table/distance.ts';
+import { visibleToken } from '../../../shared/src/table/fog.ts';
 import type { Send } from './connection.ts';
 import { ToolButton } from './GMHints.tsx';
-import './signals.css';
+
 
 export type BoardSignals = {
   controls: ReactNode;

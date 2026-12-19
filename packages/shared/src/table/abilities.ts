@@ -1,5 +1,5 @@
 import { spendResource } from '@garizs/dnd-core/resources';
-import { nextAttack } from '@garizs/dnd-core/actions';
+import { nextAttack, planAbility, slotId, abilitySlot, slotRequestError } from '@garizs/dnd-core/actions';
 import { z } from 'zod';
 import { applyAction, reviseActions } from './actions.ts';
 import { incapacitated } from './movement-speed.ts';
@@ -7,7 +7,7 @@ import { spendSlot } from './casting.ts';
 import { profileId, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { slotLevels } from './slots.ts';
-import { manualAbilityIds } from './manual-abilities.ts';
+
 
 // PHB 2014 pp. 85, 165, 201. Choose a levelled slot or Pact Magic.
 const selection = z.strictObject({
@@ -60,11 +60,13 @@ function spendCost(
   if (cost && 'slot' in cost) {
     // PHB 2014 p. 85. Divine Smite's dialog selects a specific slot.
     // Otherwise use the sheet's first sufficient ordinary slot, then pact.
-    if (key === 'divine-smite' && slot === undefined) return 'invalid';
-    // XGE p. 56. Even an older client must use a warlock slot.
-    if (key === 'eldritch-smite' && slot !== 'pact') return 'access';
-    const source = slot ?? token.slots?.levels.find(s => s.level >= cost.slot && s.current > 0)?.level ?? 'pact';
-    if (spendSlot(profile, token, cost.slot, source) === 'access') return 'access';
+    const error = slotRequestError(key, slot);
+    if (error) return error;
+    const slots = (token.slots?.levels ?? []).map(s => ({ level: s.level, left: s.current, source: 'spell' as const }));
+    const pact = profile.pact;
+    const selected = abilitySlot(pact ? [...slots, { level: pact.level, left: pact.max - pact.used, source: 'pact' }] : slots,
+      key, cost.slot, slot);
+    if (!selected || spendSlot(profile, token, cost.slot, slotId(selected)) === 'access') return 'access';
     return;
   }
   if (slot !== undefined) return 'invalid';
@@ -80,15 +82,11 @@ function useCard(
   profile: HeroProfile, token: Token, turn: string | null, { id, slot }: z.infer<typeof selection>,
 ): Denied | undefined {
   const card = profile.abilities.find(c => c.id === id);
-  if (!card || card.economy === 'passive' || manualAbilityIds.has(id)) return 'access';
-  const key = card.key ?? id.replace(/#\d+$/, '');
-  // PHB 2014 p. 78. Earlier v1 profiles omitted the number of strikes.
-  const flurry = key === 'flurry-of-blows';
-  const grants = card.grants ?? (flurry ? 2 : 0);
-  if ((grants || card.addsAction || flurry) && turn !== token.id) return 'access';
-  if (grants && token.turnActs?.pool) return 'access';
-  if (flurry && (!token.turnActs?.attacking || token.turnActs.attacks !== profile.attacksPerAction)) return 'access';
-  if (key === 'rage' && token.raging) return 'access';
+  if (!card || card.economy === 'passive') return 'access';
+  const plan = planAbility(card, { ...token.turnActs, raging: token.raging,
+    turn: turn === null ? 'inactive' : turn === token.id ? 'own' : 'other' }, profile.attacksPerAction);
+  if (typeof plan === 'string') return 'access';
+  const { key } = plan;
 
   // PHB 2014 pp. 189–190, 192–193. Cards and tracker share the same
   // action, bonus action and reaction. A grant does not refill the others.
@@ -103,21 +101,16 @@ function useCard(
     }
     // PHB 2014 pp. 72, 96. Action Surge is once per turn even when two
     // uses remain. Variants of the same feature share their allowance.
-    const limit = card.addsAction ? 1 : card.perTurn;
-    if (limit || grants) {
+    if (plan.once || plan.pool || plan.extraActions) {
       const acts = token.turnActs ??= {};
-      if (limit) {
-        const used = acts.once?.[key] ?? 0;
-        if (used >= limit) return 'access';
-        acts.once = { ...acts.once, [key]: used + 1 };
-      }
-      if (grants) acts.pool = { abilityId: id, left: grants, ...(flurry ? { kind: 'unarmed' } : {}) };
-      if (card.addsAction) acts.extraActions = (acts.extraActions ?? 0) + 1;
+      if (plan.once) acts.once = plan.once;
+      if (plan.pool) acts.pool = { abilityId: id, ...plan.pool };
+      if (plan.extraActions) acts.extraActions = plan.extraActions;
     }
   }
   const denied = spendCost(profile, token, key, card.cost, slot);
   if (denied) return denied;
-  if (key === 'rage') {
+  if (plan.rage) {
     // PHB 2014 p. 48. Rage immediately ends concentration.
     token.raging = true;
     profile.concentration = null;

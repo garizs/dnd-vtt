@@ -1,9 +1,9 @@
 import { msg } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, X } from 'lucide-react';
-import { coord, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import type { Enemy } from '@vtt/shared/table/reveal.ts';
-import './enemy-card.css';
+import { coord, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import type { Enemy } from '../../../shared/src/table/reveal.ts';
+
 
 type Props = { token: Token; images: Map<string, string> };
 const statuses = { whole: msg('Цел'), wounded: msg('Ранен'), defeated: msg('Повержен') };

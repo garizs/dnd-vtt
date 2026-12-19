@@ -1,4 +1,4 @@
-import type { SpellRange } from '@vtt/shared/table/casting.ts';
+import type { SpellRange } from '../../shared/src/table/casting.ts';
 
 // Accept the sheet's localized range field only. A radius or the length of
 // a cone following "self" belongs to the area, not the casting distance.

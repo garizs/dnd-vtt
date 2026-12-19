@@ -1,18 +1,18 @@
 import { msg } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Footprints, MapPinPlus, Move, Pencil, RotateCw, TriangleAlert, Undo2, X } from 'lucide-react';
-import { coord, sameCell, type Cell, type Command, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { actionsOf } from '@vtt/shared/table/actions.ts';
-import { fearLimit } from '@vtt/shared/table/fear.ts';
-import { type MovePlan } from '@vtt/shared/table/movement.ts';
-import { maxWaypoints } from '@vtt/shared/table/terrain.ts';
+import { coord, sameCell, type Cell, type Command, type Token, type View } from '../../../shared/src/table/protocol.ts';
+import { actionsOf } from '../../../shared/src/table/actions.ts';
+import { fearLimit } from '../../../shared/src/table/fear.ts';
+import { type MovePlan } from '../../../shared/src/table/movement.ts';
+import { maxWaypoints } from '../../../shared/src/table/terrain.ts';
 import type { Send } from './connection.ts';
 import { MovementModeSelect, MovementNotes } from './SpeedControls.tsx';
 import { ReliefNote } from './ReliefInk.tsx';
 import { routePortion } from './route-portion.ts';
 import { ru } from './ru.ts';
-import './waypoints.css';
-import './route-preview.css';
+
+
 
 export function Meter({ actor, plan, view, send, edit, disabled }: {
   actor: Token; plan: MovePlan; view: View; send: Send; edit?: () => void; disabled: boolean;

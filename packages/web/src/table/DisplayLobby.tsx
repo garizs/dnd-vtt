@@ -1,7 +1,7 @@
 import { msg } from './i18n.ts';
 import type { ReactNode } from 'react';
 import { UsersRound } from 'lucide-react';
-import type { Token, View } from '@vtt/shared/table/protocol.ts';
+import type { Token, View } from '../../../shared/src/table/protocol.ts';
 import { Avatar } from './Board.tsx';
 import { HeroSymbol, classNameOf } from './HeroSymbol.tsx';
 

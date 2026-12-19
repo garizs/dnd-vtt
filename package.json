@@ -1,27 +1,19 @@
 {
-  "name": "dnd-vtt",
+  "name": "@garizs/dnd-vtt-client",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.28.0",
-  "engines": {
-    "node": ">=24"
+  "exports": {
+    ".": "./tools/sheet/entry.ts",
+    "./protocol": "./tools/sheet/protocol.ts"
   },
-  "scripts": {
-    "test": "vitest run",
-    "lint:i18n": "node tools/i18n/check.mjs",
-    "i18n:extract": "node tools/i18n/check.mjs --extract",
-    "typecheck": "pnpm -r --parallel typecheck",
-    "build": "pnpm -r build",
-    "lab": "pnpm --filter @vtt/spikes lab",
-    "lab:build": "pnpm --filter @vtt/spikes lab:build",
-    "sheet:build": "pnpm --filter @vtt/web sheet:build",
-    "start": "pnpm --filter @vtt/web build && pnpm --filter @vtt/server start",
-    "windows:build": "node tools/windows/build.mjs",
-    "windows:package": "pnpm windows:build && node tools/windows/smoke.mjs --browser && node tools/windows/browser.mjs && node tools/windows/package.mjs"
+  "peerDependencies": {
+    "@garizs/dnd-core": "1.0.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "1.91.0",
+    "jsqr": "1.4.0",
+    "zod": "4.6.7"
   },
-  "devDependencies": {
-    "@types/node": "26.6.11",
-    "typescript": "7.0.2",
-    "vitest": "5.1.2"
-  }
+  "core": "https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d"
 }

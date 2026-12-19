@@ -1,5 +1,5 @@
-import { planMove, type MovePlan } from '@vtt/shared/table/movement.ts';
-import { sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { planMove, type MovePlan } from '../../../shared/src/table/movement.ts';
+import { sameCell, type Cell, type Token, type View } from '../../../shared/src/table/protocol.ts';
 
 export type Portion = { at: Cell; cells: Cell[]; cost: number; waypoints: Cell[] };
 const computed = new WeakMap<MovePlan, Portion | undefined>();

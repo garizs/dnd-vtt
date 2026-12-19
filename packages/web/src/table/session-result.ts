@@ -1,4 +1,4 @@
-import type { SessionResult } from '@vtt/shared/table/protocol.ts';
+import type { SessionResult } from '../../../shared/src/table/protocol.ts';
 import { msg } from './i18n.ts';
 
 export function resultFileName(hero: string) {

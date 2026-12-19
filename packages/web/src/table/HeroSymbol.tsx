@@ -1,6 +1,6 @@
 import { Axe, Music, Sun, Leaf, Swords, Hand, Shield, BowArrow, VenetianMask, Flame, Eye, BookOpen, Wrench } from 'lucide-react';
-import type { Token } from '@vtt/shared/table/protocol.ts';
-import type { ClassEmblem } from '@vtt/shared/table/footprint.ts';
+import type { Token } from '../../../shared/src/table/protocol.ts';
+import type { ClassEmblem } from '../../../shared/src/table/footprint.ts';
 import { msg } from './i18n.ts';
 
 // Same motifs and primary class as the sheet portrait. No inference from

@@ -4,12 +4,12 @@ import {
   BrickWall, Brush, Check, ChevronLeft, ChevronRight, Columns2, DoorClosed, DoorOpen, Eraser,
   MousePointer2, RotateCcw, Trash2, Undo2, Waypoints,
 } from 'lucide-react';
-import { fillFog, fogPath, paintFog } from '@vtt/shared/table/fog.ts';
-import { coord, defaultGrid, sameCell, type Cell, type Grid, type View } from '@vtt/shared/table/protocol.ts';
-import { wallPaths, type Strictness, type TerrainChange, type Wall, type WallInk } from '@vtt/shared/table/terrain.ts';
+import { fillFog, fogPath, paintFog } from '../../../shared/src/table/fog.ts';
+import { coord, defaultGrid, sameCell, type Cell, type Grid, type View } from '../../../shared/src/table/protocol.ts';
+import { wallPaths, type Strictness, type TerrainChange, type Wall, type WallInk } from '../../../shared/src/table/terrain.ts';
 import type { Send } from './connection.ts';
 import { useReliefTool } from './Relief.tsx';
-import './terrain.css';
+
 
 const tools = {
   select: { label: msg('Выбор'), icon: MousePointer2 },

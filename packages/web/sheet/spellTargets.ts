@@ -1,9 +1,9 @@
-import type { SpellRange } from '@vtt/shared/table/casting.ts';
-import { fullyVisible } from '@vtt/shared/table/footprint.ts';
-import { revealedCells } from '@vtt/shared/table/fog.ts';
-import { defaultGrid, defaultReach, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { distanceToOrigin, distanceToTarget } from '@vtt/shared/table/spell-distance.ts';
-import type { Cell } from '@vtt/shared/table/protocol.ts';
+import type { SpellRange } from '../../shared/src/table/casting.ts';
+import { fullyVisible } from '../../shared/src/table/footprint.ts';
+import { revealedCells } from '../../shared/src/table/fog.ts';
+import { defaultGrid, defaultReach, type Token, type View } from '../../shared/src/table/protocol.ts';
+import { distanceToOrigin, distanceToTarget } from '../../shared/src/table/spell-distance.ts';
+import type { Cell } from '../../shared/src/table/protocol.ts';
 
 // Work only with the current player projection. Check the whole footprint,
 // also when a previously selected figure drops out of sight.

@@ -1,7 +1,7 @@
-import { blockedStep } from '@vtt/shared/table/barriers.ts';
-import { paintFog, visibleCell, type FogShape } from '@vtt/shared/table/fog.ts';
-import { inBounds, type Cell, type Grid } from '@vtt/shared/table/protocol.ts';
-import { edgeKey, heightKey, reliefStep, type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
+import { blockedStep } from '../../../shared/src/table/barriers.ts';
+import { paintFog, visibleCell, type FogShape } from '../../../shared/src/table/fog.ts';
+import { inBounds, type Cell, type Grid } from '../../../shared/src/table/protocol.ts';
+import { edgeKey, heightKey, reliefStep, type Relief, type ReliefKind } from '../../../shared/src/table/relief.ts';
 
 type Bounds = Pick<Grid, 'cols' | 'rows'>;
 export type Edit = { value: Relief; removed?: string[]; flood?: number; exposed?: boolean };

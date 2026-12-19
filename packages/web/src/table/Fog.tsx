@@ -1,11 +1,11 @@
 import { msg } from './i18n.ts';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Brush, Check, CloudFog, Eye, EyeOff, Pentagon, RectangleHorizontal, Undo2 } from 'lucide-react';
-import { defaultGrid, sameCell, type Cell, type Grid, type View } from '@vtt/shared/table/protocol.ts';
-import { fillFog, fogPath, paintFog, revealedCells, type FogShape } from '@vtt/shared/table/fog.ts';
-import { fullyVisible } from '@vtt/shared/table/footprint.ts';
+import { defaultGrid, sameCell, type Cell, type Grid, type View } from '../../../shared/src/table/protocol.ts';
+import { fillFog, fogPath, paintFog, revealedCells, type FogShape } from '../../../shared/src/table/fog.ts';
+import { fullyVisible } from '../../../shared/src/table/footprint.ts';
 import type { Send } from './connection.ts';
-import './fog.css';
+
 
 const tools = {
   brush: { label: msg('Кисть'), icon: Brush, hint: msg('Нажмите на клетку или проведите кистью по карте.') },
