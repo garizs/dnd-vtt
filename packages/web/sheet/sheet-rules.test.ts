@@ -21,6 +21,28 @@ describe.skipIf(!files[root + 'data/gen/spells.json'] || !files[root + 'table/pr
   const send = (c: Character) => heroProfile.parse(deriveProfile(c));
   const role = (classId: string, level: number) => ({ classId, level, hpRolls: [], subclassId: null });
 
+  it('accepts mechanical overrides but no private fields from an actual sheet (PHB 2014 pp. 78, 149)', () => {
+    const c = blankCharacter();
+    c.classes = [role('monk', 5)];
+    c.transferId = 'dagger-session';
+    c.inventory.push({ uid: 'knife', baseId: 'dagger', magicId: null, custom: null, qty: 1,
+      equipped: true, attuned: false, notes: 'private note', stats: { name: 'private name', effect: 'private effect',
+        magical: true, extraDamage: [{ dice: '3d6', type: 'psychic' }] } });
+    const p = send(c);
+    const dagger = p.attacks.find(a => a.id === 'knife')!;
+    expect(dagger).toMatchObject({ damageType: 'piercing', magical: true, extraDamage: [{ dice: '3d6', type: 'psychic' }] });
+    expect(dagger.damage).toMatch(/^1к6/);
+    expect(JSON.stringify(p)).not.toContain('private');
+    expect(p.inventory?.find(i => i.uid === 'knife')?.stats?.magical).toBe(true);
+    const modified = structuredClone(p);
+    delete modified.attacks.find(a => a.id === 'knife')!.extraDamage;
+    expect(sameBuild(p, modified)).toBe(false);
+    for (const extraDamage of [[{ dice: '100d100', type: 'fire' }], [{ dice: '2d6', type: 'unknown' }],
+      Array(6).fill({ dice: '1d4', type: 'cold' })]) {
+      expect(heroProfile.safeParse({ ...p, attacks: [{ ...dagger, extraDamage }] }).success).toBe(false);
+    }
+  });
+
   it('serializes every automatic spell with the matching economy and attack or save from a legal class', () => {
     // 2014 PHB pp. 57–59, 105–107, 112–115, 205. Use ordinary prepared spells,
     // not granted casts or facets of a particular subclass. Spell pages and

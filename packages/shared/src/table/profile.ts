@@ -1,3 +1,5 @@
+import { itemMechanics, extraDamage } from '@garizs/dnd-core/schema';
+import { speedAfterExhaustion } from '@garizs/dnd-core/character';
 import { z } from 'zod';
 import { movementConditions, movementSpeeds } from './movement-speed.ts';
 import { formulaLimit, parseFormula } from './dice.ts';
@@ -67,6 +69,7 @@ const attack = z.strictObject({
     .refine(r => r.long == null || r.long >= r.normal).optional(),
   damageType: id.optional(),
   magical: z.boolean().optional(),
+  extraDamage: extraDamage.optional(),
   damage: z.string().max(formulaLimit).regex(/^[0-9кКdD +−-]+$/)
     .refine(value => /^[-−]?\d{1,4}$/.test(value) || !!parseFormula(value)),
 });
@@ -102,6 +105,7 @@ const item = z.strictObject({
     name: z.string().min(1).max(128), desc: z.string().max(2048).optional(),
     weight: z.number().min(0).max(1_000_000).optional(),
   }).nullable(),
+  stats: itemMechanics.optional(),
   qty: z.int().positive().max(1_000_000),
   equipped: z.boolean(), attuned: z.boolean(),
   twoHanded: z.boolean().optional(), offHand: z.boolean().optional(),
@@ -146,7 +150,7 @@ const profile = z.strictObject({
   // PHB 2014 pp. 7, 291. The sheet already displays the exhausted walking speed.
   if (p.travel) {
     const level = p.travel.conditions?.exhaustion ?? 0;
-    const walk = level >= 5 ? 0 : level >= 2 ? Math.floor(p.travel.walk / 2) : p.travel.walk;
+    const walk = speedAfterExhaustion(p.travel.walk, level);
     if (walk !== p.speed) return false;
   }
   const resources = new Set(p.resources.map(r => r.id));

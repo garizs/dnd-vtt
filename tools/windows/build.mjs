@@ -65,7 +65,7 @@ function dependency(name, parent, sub = '', browser = false) {
   for (const dep of Object.keys(pkg.dependencies ?? {})) dependency(dep, path, dest, browser);
 }
 
-for (const pkg of ['fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, join(packages, 'server'));
+for (const pkg of ['@garizs/dnd-core', 'fastify', '@fastify/static', '@fastify/websocket', 'zod', 'sharp', 'fflate']) dependency(pkg, join(packages, 'server'));
 for (const pkg of ['react', 'react-dom', 'lucide-react', 'qrcode', 'jsqr']) dependency(pkg, join(packages, 'web'), '', true);
 for (const pkg of ['@tabler/icons-react', 'zustand', 'workbox-window', 'workbox-precaching', 'workbox-routing']) {
   dependency(pkg, sheet, '', true);

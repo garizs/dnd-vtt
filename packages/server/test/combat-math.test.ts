@@ -410,3 +410,22 @@ it('never invents missing stats, spends faces in manual mode or trusts a substit
   delete target.token.health;
   expect(one(weapon(), target, []).pending).toMatch(/хиты/);
 });
+
+// PHB 2014 pp. 194–197. A single weapon hit has one HP consequence even
+// when the target resists only one of several damage types.
+it('resolves a magic dagger with no +1, typed dice, resistance, critical and miss', () => {
+  const source = weapon({ magical: true, damage: '1к4 + 4', damageType: 'piercing',
+    extraDamage: [{ type: 'psychic', dice: '3d6' }] });
+  const target = hero({ resistances: ['psychic'] });
+  const result = one(source, target, [12, 3, 4, 4, 4]);
+  expect(result).toMatchObject({ amount: 13, damage: { total: 19 }, damageParts: [
+    { type: 'piercing', roll: { total: 7 } }, { type: 'psychic', roll: { total: 12 } },
+  ] });
+  expect(JSON.stringify(result)).not.toMatch(/resistan|immune|vulnerable/);
+  expect(one(source, target, [20, 3, 3, 4, 4, 4, 4, 4, 4])).toMatchObject({
+    critical: true, amount: 22, damage: { total: 34, formula: '2d4+4+6d6' },
+  });
+  expect(one(source, target, [1])).toEqual(expect.objectContaining({ hit: false, amount: 0 }));
+  expect(one(weapon({ damage: '1', damageType: 'psychic', extraDamage: [{ type: 'psychic', dice: '1' }] }),
+    target, [12]).amount).toBe(1);
+});

@@ -34,6 +34,8 @@ export async function publicSheet(work, builtAt) {
   config.define.__APP_BUILT_AT__ = JSON.stringify(builtAt);
   const outDir = join(work, 'public-sheet');
   config.resolve.alias['@sheet'] = normalizePath(src);
+  // The staged SRD sources live outside node_modules lookup paths.
+  config.resolve.alias['@garizs/dnd-core'] = normalizePath(join(sheet, 'node_modules/@garizs/dnd-core/dist'));
   for (const dep of ['zustand', '@tabler/icons-react', 'zod']) {
     config.resolve.alias[dep] = normalizePath(dirname(fromSheet.resolve(dep + '/package.json')));
   }

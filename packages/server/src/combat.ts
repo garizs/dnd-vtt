@@ -1,3 +1,5 @@
+import { savesAfterDamage } from '@garizs/dnd-core/character';
+export { deathSave } from '@garizs/dnd-core/character';
 import { randomUUID } from 'node:crypto';
 import { clearPath, coveredTargets } from '@vtt/shared/table/effect-path.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
@@ -17,16 +19,6 @@ type Attack = Extract<Command, { type: 'act' }>;
 type Cast = Extract<Command, { type: 'cast' }>;
 type Resolved = CombatEvent | 'invalid' | 'access' | 'range';
 
-// PHB 2014 p. 197 / SRD 5.1 p. 97. A natural 20 restores one HP.
-// The sheet handles situational modifiers separately. This is the plain d20.
-export function deathSave(previous: HeroProfile['deathSaves'], face: number) {
-  if (previous?.stable || (previous?.ok ?? 0) >= 3 || (previous?.fail ?? 0) >= 3) return;
-  if (face === 20) return { current: 1, saves: undefined };
-  const ok = (previous?.ok ?? 0) + Number(face >= 10);
-  const fail = Math.min(3, (previous?.fail ?? 0) + (face === 1 ? 2 : Number(face < 10)));
-  return { current: 0, saves: ok === 3 ? { ok: 0, fail: 0, stable: true } : { ok, fail } };
-}
-
 // The manual health editor and automatic resolution have exactly one transition
 // at zero HP. PHB 2014 pp. 197–198, 203 and 292, SRD 5.1 pp. 97–98.
 export function applyHealth(token: Token, binding: Binding | undefined, change: HealthChange,
@@ -40,13 +32,7 @@ export function applyHealth(token: Token, binding: Binding | undefined, change: 
       if (binding) binding.profile.concentration = null;
       if (saves) p.deathSaves = saves;
       else if (change.kind === 'damage' && token.health) {
-        const atZero = token.health.current === 0;
-        const overflow = change.amount - token.health.temp - token.health.current;
-        const instant = (atZero ? change.amount : overflow) >= health.max;
-        const old = p.deathSaves;
-        const prev = atZero && old && !old.stable && old.ok < 3 ? old : { ok: 0, fail: 0 };
-        const failures = !atZero ? 0 : change.critical ? 2 : 1;
-        p.deathSaves = { ok: prev.ok, fail: instant ? 3 : Math.min(3, prev.fail + failures) };
+        p.deathSaves = savesAfterDamage(token.health, p.deathSaves, change.amount, change.critical);
       } else p.deathSaves ??= { ok: 0, fail: 0 };
     } else delete p.deathSaves;
     if (binding && (!health.current || !token.health?.current)) binding.revision++;

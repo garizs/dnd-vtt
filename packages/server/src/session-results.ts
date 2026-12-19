@@ -1,3 +1,4 @@
+import { speedAfterExhaustion } from '@garizs/dnd-core/character';
 import { isDeepStrictEqual } from 'node:util';
 import { incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { balance, heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
@@ -126,7 +127,7 @@ export function reflectExhaustion(binding: NonNullable<Campaign['sheets']>[strin
   if (!profile.inventory || (profile.travel?.conditions?.exhaustion ?? 0) === amount) return;
   const travel = profile.travel ??= { walk: profile.speed };
   travel.conditions = { ...travel.conditions, exhaustion: amount || undefined };
-  profile.speed = amount >= 5 ? 0 : amount >= 2 ? Math.floor(travel.walk / 2) : travel.walk;
+  profile.speed = speedAfterExhaustion(travel.walk, amount);
   binding.build = buildTag(profile);
   binding.revision++;
 }

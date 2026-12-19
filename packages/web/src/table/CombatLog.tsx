@@ -1,3 +1,4 @@
+import { damageName } from './damage-type.ts';
 import { useState } from 'react';
 import { ChevronRight, EyeOff, History, LockKeyhole, Pencil, Shield, Undo2 } from 'lucide-react';
 import type { CombatEvent, CombatRoll } from '@vtt/shared/table/combat-result.ts';
@@ -114,7 +115,9 @@ export function CombatLogEntry({ view, event, disabled, send, edit, error, close
         </div>
         {row.attack && <RollLine label={msg('Атака')} roll={row.attack} />}
         {row.save && <RollLine label={msg('Спасбросок')} roll={row.save} />}
-        {row.damage && <RollLine label={msg('Урон')} roll={row.damage} />}
+        {row.damageParts?.length ? row.damageParts.map(({ type, roll }, index) =>
+          <RollLine key={index} label={damageName(type)} roll={roll} />)
+          : row.damage && <RollLine label={msg('Урон')} roll={row.damage} />}
         {row.healing && <RollLine label={msg('Лечение')} roll={row.healing} />}
         {row.pending ? <div className="gm-log-ruling">
           <strong>{msg('Вручную · хиты автоматически не менялись')}</strong><div>{row.pending}</div>

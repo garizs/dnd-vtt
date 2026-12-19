@@ -16,7 +16,7 @@ if (!existsSync(join(sheet, 'src/table/bridge.tsx'))) throw Error('Нужен с
 
 // Let the final build own React and all dependencies. In particular, the map
 // and the sheet must use the same Zustand store and the same TableContext.
-const shared = /^(?:@sheet\/[\w/-]+|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
+const shared = /^(?:@garizs\/dnd-core\/[\w-]+|@sheet\/[\w/-]+|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
 const result = await build({
   root, configFile: false, envDir: false, publicDir: false, logLevel: 'warn',
   define: { 'import.meta.env.VITE_STANDALONE_SHEET': JSON.stringify('true') },

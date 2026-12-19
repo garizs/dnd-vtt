@@ -1,3 +1,5 @@
+import { loseHealth, type Health } from '@garizs/dnd-core/character';
+export type { Health } from '@garizs/dnd-core/character';
 import { z } from 'zod';
 
 // Form limit, independent of the creature's actual maximum.
@@ -16,7 +18,6 @@ export const healthChange = z.discriminatedUnion('kind', [
     .refine(hp => hp.current <= hp.max),
 ]);
 export type HealthChange = z.infer<typeof healthChange>;
-export type Health = { current: number; max: number; temp: number };
 
 export function startingHealth(hp: number | null): Health | undefined {
   // An old zero is preserved as 0 HP with an unknown maximum until the GM sets it.
@@ -36,9 +37,6 @@ export function changeHealth(hp: Health | undefined, change: HealthChange): Heal
     case 'deathSave': return hp.current === 0 ? { ...hp } : undefined;
     case 'temp': return { ...hp, temp: change.amount };
     case 'heal': return { ...hp, current: Math.min(hp.max, hp.current + change.amount) };
-    case 'damage': {
-      const absorbed = Math.min(change.amount, hp.temp);
-      return { ...hp, temp: hp.temp - absorbed, current: Math.max(0, hp.current - (change.amount - absorbed)) };
-    }
+    case 'damage': return loseHealth(hp, change.amount);
   }
 }

@@ -1,3 +1,4 @@
+import { nextAttack } from '@garizs/dnd-core/actions';
 import { z } from 'zod';
 import { applyAction, reviseActions } from './actions.ts';
 import { incapacitated } from './movement-speed.ts';
@@ -37,12 +38,13 @@ function attack(profile: HeroProfile, token: Token, turn: string | null, id: str
   if (turn === null) return;
   if (turn !== token.id) return 'access';
   const acts = token.turnActs ?? {};
-  if (acts.attacking && (acts.attacks ?? 0) < profile.attacksPerAction) {
-    acts.attacks = (acts.attacks ?? 0) + 1;
+  const step = nextAttack(acts, profile.attacksPerAction, id === 'unarmed' ? 'unarmed' : 'weapon');
+  if (step.from === 'continue') {
+    acts.attacks = step.attacks;
     reviseActions(token);
-  } else if (acts.pool && acts.pool.left > 0 && (!acts.pool.kind || acts.pool.kind === id)) {
-    if (acts.pool.left === 1) delete acts.pool;
-    else acts.pool = { ...acts.pool, left: acts.pool.left - 1 };
+  } else if (step.from === 'pool' && acts.pool) {
+    if (!step.left) delete acts.pool;
+    else acts.pool = { ...acts.pool, left: step.left };
     reviseActions(token);
   } else {
     const denied = applyAction(token, turn, false, { kind: 'action' });

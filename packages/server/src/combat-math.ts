@@ -1,3 +1,7 @@
+import { exhaustionDisadvantage } from '@garizs/dnd-core/character';
+import { combineRollMode, effectRoll } from '@garizs/dnd-core/dice';
+import { applyDamageTypes, attackOutcome, combinedRoll, rollWeaponDamage, type Protection } from '@garizs/dnd-core/combat';
+import { cantripCount } from '@garizs/dnd-core/spells';
 import { randomInt } from 'node:crypto';
 import type { CombatResolution, CombatResult, CombatRoll } from '@vtt/shared/table/combat-result.ts';
 import { parseFormula, rollDice, type RollMode } from '@vtt/shared/table/dice.ts';
@@ -57,29 +61,17 @@ function formulaFor(source: CombatSource, profile?: HeroProfile) {
   // Cantrip thresholds in SRD 5.1 pp. 114, 124, 144, 169, 174, 176.
   // Circle of Death adds two dice per higher slot (pp. 124–125).
   const count = rule.level ? rule.dice + (level - rule.level) * (rule.dicePerSlot ?? 1)
-    : heroLevel >= 17 ? 4 : heroLevel >= 11 ? 3 : heroLevel >= 5 ? 2 : 1;
+    : cantripCount(heroLevel);
   const bonus = spell.id === 'magic-missile' ? count : rule.type === 'heal' ? spell.mod! : 0;
   return count + 'd' + rule.sides + signed(bonus);
-}
-
-function effectRoll(formula: string, face: Face, critical = false): CombatRoll | undefined {
-  if (/^[-−]?\d{1,4}$/.test(formula)) return { kind: 'fixed', total: Number(formula.replace('−', '-')) };
-  // SRD 5.1 pp. 96–97. Double every die group and keep flat modifiers once.
-  if (critical) {
-    const parsed = parseFormula(formula)!;
-    formula = parsed.formula.replace(/(\d+)d/g, (_, count) => 2 * Number(count) + 'd');
-  }
-  return rollDice({ kind: 'digital', formula, mode: 'normal' }, face);
 }
 
 // SRD 5.1 pp. 76–77. Even multiple sources of advantage are cancelled
 // by a single disadvantage. A critical uses only the kept d20.
 function check(bonus: number, face: Face, mode: RollMode = 'normal', advantage = false, disadvantage = false) {
-  advantage ||= mode === 'advantage';
-  disadvantage ||= mode === 'disadvantage';
   return rollDice({
     kind: 'digital', formula: '1d20' + signed(bonus),
-    mode: advantage === disadvantage ? 'normal' : advantage ? 'advantage' : 'disadvantage',
+    mode: combineRollMode(mode, advantage, disadvantage),
   }, face)!;
 }
 
@@ -98,14 +90,13 @@ function attackRoll(input: CombatInput, target: Target, result: CombatResult, fa
   const c = token.movement?.conditions, a = actor.movement?.conditions;
   const prone = !!(token.actions?.prone || c?.unconscious);
   const advantage = incapacitated(c) || !!c?.restrained || (prone && near);
-  const disadvantage = !!(actor.actions?.prone || a?.restrained || (a?.exhaustion ?? 0) >= 3
+  const disadvantage = !!(actor.actions?.prone || a?.restrained || exhaustionDisadvantage('attack', a?.exhaustion)
     || (prone && !near) || (ranged && (input.threatened || (range && distance > range.normal))));
   const bonus = source.kind === 'attack' ? source.attack.toHit : source.spell.attack!;
   const roll = result.attack = check(bonus, face, input.mode, advantage, disadvantage);
   // SRD 5.1 pp. 25, 94. The Champion thresholds apply only to weapons.
-  const critical = roll.natural! >= (weapon?.critFrom ?? 20);
-  result.hit = roll.natural !== 1 && (critical || roll.total >= ac);
-  result.critical = result.hit && (critical || (near && !!(c?.unconscious || c?.paralyzed)));
+  Object.assign(result, attackOutcome(roll.natural!, roll.total, ac, weapon?.critFrom,
+    near && !!(c?.unconscious || c?.paralyzed)));
 }
 
 function saveRoll(spell: Spell, target: Target, result: CombatResult, face: Face) {
@@ -126,7 +117,7 @@ function saveRoll(spell: Spell, target: Target, result: CombatResult, face: Face
   const text = monster?.text ?? '';
   if (/^Sunlight Weakness\./m.test(text) && !target.mode) return 'Проверьте, находится ли цель на солнечном свету.';
   const advantage = /^(Magic Resistance|Duergar Resilience|Limited Magic Immunity)\./m.test(text);
-  const disadvantage = material || (ability === 'dex' && !!c?.restrained) || (c?.exhaustion ?? 0) >= 3;
+  const disadvantage = material || (ability === 'dex' && !!c?.restrained) || exhaustionDisadvantage('save', c?.exhaustion);
   const roll = result.save = check(bonus, face, target.mode, advantage, disadvantage);
   // SRD 5.1 pp. 76, 83. No natural 1/20 exception on ordinary saves.
   result.saved = roll.total >= dc;
@@ -185,14 +176,20 @@ function targetResult(input: CombatInput, target: Target, formula: string, face:
     if (problem) return pending(problem);
   }
 
-  // SRD 5.1 pp. 315–317, 345. Absorption changes damage into healing.
-  if ((type === 'fire' && /^Fire Absorption\./m.test(text))
-      || (type === 'lightning' && /^Lightning Absorption\./m.test(text))
-      || (type === 'acid' && /^Acid Absorption\./m.test(text))) return pending('Проверьте лечение от поглощения урона.');
-  // SRD 5.1 pp. 264, 268. Attachment is not tracked on the token.
+  if (!type) return pending('Уточните тип урона.');
+  // SRD 5.1 pp. 264, 268, 315–317, 345. Resolve every exception before
+  // rolling anything. A manual ruling applies to the entire hit.
   if (/^Damage Transfer\./m.test(text)) return pending('Проверьте распределение урона между существами.');
-  const flags = protection(token, profile, { type, spell: !!spell, magical: weapon?.magical });
-  if (typeof flags === 'string') return pending(flags);
+  const defenses = new Map<string, Protection>();
+  for (const part of new Set([type, ...(weapon?.extraDamage ?? []).map(p => p.type)])) {
+    if ((part === 'fire' && /^Fire Absorption\./m.test(text))
+        || (part === 'lightning' && /^Lightning Absorption\./m.test(text))
+        || (part === 'acid' && /^Acid Absorption\./m.test(text))) return pending('Проверьте лечение от поглощения урона.');
+    const flags = protection(token, profile, { type: part, spell: !!spell, magical: weapon?.magical });
+    if (typeof flags === 'string') return pending(flags);
+    defenses.set(part, flags);
+  }
+  const flags = defenses.get(type)!;
   // SRD 5.1 pp. 280–303, 396. An optional legendary resistance stays
   // with the GM. Evasion applies only to Dex saves for half damage.
   if (result.saved === false && !flags.immune && /^Legendary Resistance /m.test(text)) {
@@ -200,15 +197,28 @@ function targetResult(input: CombatInput, target: Target, formula: string, face:
   }
   const evasion = rule?.half && rule.save === 'dex' && /^Evasion\./m.test(text);
   if (result.saved && (!rule?.half || evasion)) return { ...result, amount: 0 };
-  const roll = shared ?? effectRoll(formula, face, result.critical);
-  if (!roll) return pending('Рассчитайте урон вручную. Бросок превышает лимит костей.');
-  if (!shared) result.damage = roll;
-  const amount = adjustedDamage(result.saved || evasion ? Math.floor(roll.total / 2) : roll.total, flags);
+  const exceeds = 'Рассчитайте урон вручную. Бросок превышает лимит костей.';
+  let amount: number;
+  let radiant = type === 'radiant';
+  if (weapon) {
+    const parts = rollWeaponDamage({ damage: formula, damageType: type, extraDamage: weapon.extraDamage }, face, result.critical);
+    if (!parts) return pending(exceeds);
+    result.damage = combinedRoll(parts);
+    if (parts.length > 1) result.damageParts = parts;
+    const damage = applyDamageTypes(parts, defenses);
+    amount = damage.total;
+    radiant = damage.amounts.some(p => p.type === 'radiant' && p.amount > 0);
+  } else {
+    const roll = shared ?? effectRoll(formula, face, result.critical);
+    if (!roll) return pending(exceeds);
+    if (!shared) result.damage = roll;
+    amount = adjustedDamage(result.saved || evasion ? Math.floor(roll.total / 2) : roll.total, flags);
+  }
   if (amount > healthLimit) return pending('Проверьте урон, превышающий предел счётчика хитов.');
   if (hp.current && amount >= hp.current + hp.temp) {
     // SRD 5.1 pp. 327, 356–357, 368, 373. No recharge or optional state
     // is stored. The result retains the original dice for adjudication.
-    if (!result.critical && type !== 'radiant' && /^Undead Fortitude\./m.test(text)) {
+    if (!result.critical && !radiant && /^Undead Fortitude\./m.test(text)) {
       return pending('Проверьте спасбросок стойкости нежити перед падением до нуля хитов.');
     }
     if (/^Relentless /m.test(text)) return pending('Проверьте возможность остаться с одним хитом.');

@@ -1,3 +1,4 @@
+import type { DamagePart } from '@garizs/dnd-core/combat';
 import type { rollDice } from './dice.ts';
 
 export type CombatRoll = NonNullable<ReturnType<typeof rollDice>> | { kind: 'fixed' | 'physical'; total: number };
@@ -13,6 +14,8 @@ export type CombatResult = {
   save?: CombatRoll;
   saved?: boolean;
   damage?: CombatRoll;
+  /** Raw rolls only, no private target defenses. */
+  damageParts?: DamagePart[];
   healing?: CombatRoll;
   amount?: number;
   pending?: string;

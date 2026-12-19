@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, Eye, EyeOff, X } from 'lucide-react';
 import type { attackOffer } from '@sheet/ui/tabs/attackOffer';
 import type { AttackInfo } from '@sheet/rules/derive';
-import { formatDice } from '@sheet/rules/dice';
+import { damageName } from '../src/table/damage-type.ts';
+import { formatDice, parseDice } from '@sheet/rules/dice';
 import { ECONOMY_RU } from '@sheet/rules/acts';
 import type { AbilityAim, Resolution, Token, View, WeaponAim } from '@vtt/shared/table/protocol.ts';
 import { clearPath } from '@vtt/shared/table/effect-path.ts';
@@ -141,8 +142,12 @@ export function AttackDialog({ attack, offer, actor, view, images, disabled, clo
     : dist?.distant ? msg('Вне дальности оружия.')
     : long ? msg('Дальняя дистанция даёт помеху.') : null;
   const bonus = attack.toHit.value;
+  const damage = attack.extraDamage?.length && attack.damageType
+    ? msg('Урон') + ' · ' + [formatDice(attack.damage) + ' (' + damageName(attack.damageType).toLowerCase() + ')',
+      ...attack.extraDamage.map(p => formatDice(parseDice(p.dice)) + ' (' + damageName(p.type).toLowerCase() + ')')].join(' + ')
+    : formatDice(attack.damage) + msg(' урона');
   const price = (offer?.price ?? msg('Атака')) + ' · ' + (bonus >= 0 ? '+' : '') + bonus + msg(' к попаданию')
-    + (manual ? '' : ' · ' + formatDice(attack.damage) + msg(' урона'));
+    + (manual ? '' : ' · ' + damage);
   return <AimDialog title={attack.name} cost={price} back={close}>
     <SpellMap view={view} images={images} disabled={disabled} range={range} value={value} onChange={change}
       harmful immersive single />

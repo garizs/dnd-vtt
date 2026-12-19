@@ -1,3 +1,5 @@
+import { speedAfterExhaustion } from '@garizs/dnd-core/character';
+export { incapacitated } from '@garizs/dnd-core/character';
 import { z } from 'zod';
 import { creature } from './bestiary.ts';
 import { figure, sizeRank } from './footprint.ts';
@@ -18,12 +20,6 @@ export const movementConditions = z.strictObject({
   dragging: figure.shape.size.optional(),
 });
 export type MovementConditions = z.infer<typeof movementConditions>;
-
-// PHB 2014 pp. 290–292. Grappled and restrained stop movement without
-// incapacitating the character. A failed move alone cannot end concentration.
-export function incapacitated(effects?: MovementConditions) {
-  return !!(effects?.paralyzed || effects?.petrified || effects?.stunned || effects?.unconscious);
-}
 
 const count = z.int().nonnegative();
 const cost = count.optional();
@@ -62,11 +58,9 @@ export function movementRate(token: Token, mode = modeOf(token)) {
 export function effectiveSpeed(token: Token, mode = modeOf(token)) {
   const { speed = 0, conditions: c } = token.movement ?? {};
   const exhaustion = c?.exhaustion ?? 0;
-  if (c?.grappled || c?.restrained || c?.paralyzed || c?.stunned || c?.unconscious || c?.petrified
-      || exhaustion >= 5) return 0;
+  if (c?.grappled || c?.restrained || c?.paralyzed || c?.stunned || c?.unconscious || c?.petrified) return 0;
   const fallback = mode === 'fly' || mode === 'burrow' ? 0 : speed;
-  let result = mode === 'walk' ? speed : speedsOf(token)[mode] || fallback;
-  if (exhaustion >= 2) result = Math.floor(result / 2);
+  let result = speedAfterExhaustion(mode === 'walk' ? speed : speedsOf(token)[mode] || fallback, exhaustion);
   if (c?.dragging && sizeRank(token) - figure.shape.size.options.indexOf(c.dragging) < 2) {
     result = Math.floor(result / 2);
   }

@@ -1,3 +1,7 @@
+import { abilityModifier } from '@garizs/dnd-core/character';
+import { damageTypes as types } from '@garizs/dnd-core/items';
+import type { Protection } from '@garizs/dnd-core/combat';
+export { adjustedDamage } from '@garizs/dnd-core/combat';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import type { Token } from '@vtt/shared/table/protocol.ts';
 import { srdDossier } from './srd/dossier.ts';
@@ -5,14 +9,12 @@ import { monsters, type SrdMonster } from './srd/monsters.ts';
 import { monsterTypes } from './srd/russian.ts';
 
 type Stat = keyof HeroProfile['saves'];
-type Defense = 'immune' | 'resistant' | 'vulnerable';
-type Protection = Partial<Record<Defense, boolean>>;
+type Defense = keyof Protection;
 type Damage = { type?: string; spell: boolean; magical?: boolean };
 const stats: Stat[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const physical = ['bludgeoning', 'piercing', 'slashing'];
 // SRD 5.1 pp. 96–97. The English keys are stable in both catalogues.
-const damageTypes = new Set([...physical, 'acid', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'poison',
-  'psychic', 'radiant', 'thunder']);
+const damageTypes = new Set<string>(types);
 const rows = new Map(monsters.map(m => [m.id, m]));
 
 export function monsterFor(token: Token) {
@@ -31,7 +33,7 @@ export function monsterSave(m: SrdMonster | undefined, stat: Stat) {
     if (entry) return Number(entry.slice(4));
   }
   const score = m.stats[stats.indexOf(stat)];
-  if (score !== undefined) return Math.floor((score - 10) / 2);
+  if (score !== undefined) return abilityModifier(score);
 }
 
 // A GM's edited dossier is authoritative. Never interpret user prose or
@@ -128,12 +130,4 @@ export function protection(token: Token, profile: HeroProfile | undefined, damag
     }
   }
   return flags;
-}
-
-// SRD 5.1 pp. 96–97. Apply resistance once, then vulnerability once,
-// after save modifiers. PHB 2014 p. 7 rounds each division down.
-export function adjustedDamage(amount: number, flags: Protection) {
-  if (flags.immune) return 0;
-  const reduced = flags.resistant ? Math.floor(amount / 2) : amount;
-  return Math.max(0, flags.vulnerable ? 2 * reduced : reduced);
 }
