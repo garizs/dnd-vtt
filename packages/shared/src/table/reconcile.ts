@@ -1,3 +1,4 @@
+import { carrySpent } from '@garizs/dnd-core/resources';
 import { heroProfile, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { configureSlots } from './slots.ts';
@@ -75,13 +76,8 @@ export function updateBuild(
   if (token.kind !== 'hero' || !health || !slots) return;
   if (previous.pact?.used && !incoming.pact) return;
 
-  const spent = new Map(previous.resources.filter(r => r.used).map(r => [r.id, r.used]));
-  const resources = incoming.resources.map(r => {
-    const used = spent.get(r.id) ?? 0;
-    spent.delete(r.id);
-    return { ...r, used };
-  });
-  if (spent.size) return;
+  const resources = carrySpent(previous.resources, incoming.resources);
+  if (!resources) return;
 
   // PHB 2014 pp. 197–198, 203, 292. Keep temporary HP apart and preserve
   // death save counters. The table treats zero HP as loss of concentration.

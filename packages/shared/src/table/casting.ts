@@ -1,3 +1,4 @@
+import { spendResource } from '@garizs/dnd-core/resources';
 import { bonusSpellConflict, slotRemaining } from '@garizs/dnd-core/spells';
 import { z } from 'zod';
 import { applyAction } from './actions.ts';
@@ -47,8 +48,10 @@ function spendSource(profile: HeroProfile, token: Token, spell: Spell, { ritual,
     if (source !== null) return 'invalid';
     if (ritual || !spell.resourceId) return spell.level;
     const counter = profile.resources.find(row => row.id === spell.resourceId);
-    if (!counter || (!counter.unlimited && counter.used >= counter.max)) return 'access';
-    if (!counter.unlimited) counter.used++;
+    if (!counter) return 'access';
+    const used = spendResource(counter);
+    if (used === undefined) return 'access';
+    counter.used = used;
     return spell.fixedSlot ?? spell.level;
   }
   if (!source) return 'invalid';

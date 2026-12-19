@@ -1,3 +1,4 @@
+import { adjustUsed } from '@garizs/dnd-core/resources';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { isSheetOrigin, registerPlayerOrigin } from './player-origin.ts';
@@ -988,8 +989,10 @@ export function registerTable(app: FastifyInstance, file: string,
             } else {
               const row = change.kind === 'pact' ? binding.profile.pact
                 : binding.profile.resources.find(r => r.id === change.resource && !r.unlimited);
-              if (!row || row.used + change.delta < 0 || row.used + change.delta > row.max) return reject('range');
-              row.used += change.delta;
+              if (!row) return reject('range');
+              const used = adjustUsed(row, change.delta);
+              if (used === undefined) return reject('range');
+              row.used = used;
             }
             binding.revision++;
             break;

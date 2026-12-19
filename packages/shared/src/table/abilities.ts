@@ -1,3 +1,4 @@
+import { spendResource } from '@garizs/dnd-core/resources';
 import { nextAttack } from '@garizs/dnd-core/actions';
 import { z } from 'zod';
 import { applyAction, reviseActions } from './actions.ts';
@@ -70,9 +71,9 @@ function spendCost(
   if (!cost) return;
   const resource = profile.resources.find(r => r.id === cost.res);
   if (!resource) return 'access';
-  if (resource.unlimited) return;
-  if (!resource.max || resource.used + cost.n > resource.max) return 'access';
-  resource.used += cost.n;
+  const used = spendResource(resource, cost.n);
+  if (used === undefined) return 'access';
+  resource.used = used;
 }
 
 function useCard(
