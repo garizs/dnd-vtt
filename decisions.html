@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стол ждёт решения · Стол ГМа</title>
+<meta name="description" content="Реакции, спасброски, удары вслед и всё, о чём стол спрашивает прежде, чем посчитать."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html" aria-current="page">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Бой</p><h1>Стол ждёт решения</h1><p class="lead">Реакции, спасброски, удары вслед и всё, о чём стол спрашивает прежде, чем посчитать.</p>
+<p>Когда на действие можно ответить, слева появляется окно <b>«Ждут решения»</b>. Пока ответа нет, бой стоит на этом месте.</p>
+<h2 id="реакция-на-удар">Реакция на удар</h2>
+<figure><button class="shot" type="button" data-big="ask"><img src="img/ask.webp" alt="Огр попал на 21. «Щит» поднимет КД с 15 до 20, но удар всё равно попадёт." loading="lazy"></button><figcaption>Огр попал на 21. «Щит» поднимет КД с 15 до 20, но удар всё равно попадёт.</figcaption></figure>
+<p>Вверху видно бросок против КД и что будет после ответа. Игроку тот же вопрос пришёл на телефон, обычно отвечает он сам. Задумался надолго, ответьте за него: выберите ячейку и <span class="ui">Защититься</span> или <span class="ui">Не отвечать</span>.</p>
+<p><span class="ui">Отменить</span> в заголовке возвращает всё действие целиком: удар, ячейки, движение.</p>
+<h2 id="спасброски">Спасброски</h2>
+<figure><button class="shot" type="button" data-big="many"><img src="img/many.webp" alt="Огненный шар: восемь спасбросков одним списком." loading="lazy"></button><figcaption>Огненный шар: восемь спасбросков одним списком.</figcaption></figure>
+<p>За мобов бросает стол. Если вы решили кидать сами, у каждого появятся <span class="ui">Ввести</span> и <span class="ui">Кинет стол</span>. За игрока, который не отвечает, есть <span class="ui">Бросить за игрока</span>.</p>
+<h2 id="кто-бросает-за-мобов">Кто бросает за мобов</h2>
+<p>Инструмент «Кубики» <kbd>G</kbd>, раздел «Кто бросает за мобов»:</p>
+<div class="scroll"><table><thead><tr><th>Выбор</th><th>Кости</th><th>Счёт</th></tr></thead><tbody><tr><th>Кидает стол</th><td>Стол</td><td>Стол</td></tr><tr><th>Кидаю сам</th><td>Ваши настоящие</td><td>Стол прибавит бонусы</td></tr><tr><th>Считаю сам</th><td>Ваши</td><td>Вы вводите готовый итог, стол сравнит и применит</td></tr></tbody></table></div>
+<p>У игроков такой же выбор на телефоне, каждый решает за себя.</p>
+<h2 id="удар-вслед">Удар вслед</h2>
+<p>Кто уходит из-под удара, может получить удар реакцией. Как поступать мобам, задаётся в <a href="rules.html#удары-вслед">правилах стола</a>: бьют сами, решаете вы или без них. Если решаете вы, появится окно с тем, кто может ударить, и кнопкой <span class="ui">Пропустить</span>.</p>
+<p>За героя решает игрок. Он может заранее выбрать «Бью сам», тогда удар пройдёт без вопроса.</p>
+<h2 id="концентрация">Концентрация</h2>
+<p>После урона стол сам просит спасбросок концентрации. Проверить её без урона, например от качки или волны, можно в <a href="edits.html#ещё-в-быстрых-правках">быстрых правках</a>.</p>
+<h2 id="что-решает-мастер">Что решает мастер</h2>
+<p>Приём, который стол не умеет довести до конца, помечен «Решает мастер». Действие и ячейку он спишет, а итог поставите вы: урон и состояния через <a href="edits.html">быстрые правки</a>.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="turn.html"><span>Раньше</span>Ход за врага и за игрока</a><a href="edits.html"><span>Дальше</span>Хиты и состояния руками</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#реакция-на-удар">Реакция на удар</a></li><li><a href="#спасброски">Спасброски</a></li><li><a href="#кто-бросает-за-мобов">Кто бросает за мобов</a></li><li><a href="#удар-вслед">Удар вслед</a></li><li><a href="#концентрация">Концентрация</a></li><li><a href="#что-решает-мастер">Что решает мастер</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

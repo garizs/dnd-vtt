@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ход за врага и за игрока · Стол ГМа</title>
+<meta name="description" content="Как ходить мобом, целиться, бросать тайно и взять на себя героя."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html" aria-current="page">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Бой</p><h1>Ход за врага и за игрока</h1><p class="lead">Как ходить мобом, целиться, бросать тайно и взять на себя героя.</p>
+<h2 id="ход-моба">Ход моба</h2>
+<figure><button class="shot" type="button" data-big="aim"><img src="img/aim.webp" alt="Огр целится палицей: шанс попасть, бонус, урон и дальность." loading="lazy"></button><figcaption>Огр целится палицей: шанс попасть, бонус, урон и дальность.</figcaption></figure>
+<ol><li><b>Подвиньте фигуру.</b> Подсвечены клетки, до которых хватает движения. Клетка с косой чертой опасна: по дороге могут ударить вслед.</li><li><b>Выберите приём внизу.</b> Слева оружие и свои приёмы, справа общие действия: рывок, отход, уклонение, помощь и другие.</li><li><b>Выберите цель на карте.</b> Стол покажет шанс, бонус, урон и дальность. Область ставят щелчком, конус и линию поворачивают.</li><li><b>Помеха, обычный или преимущество.</b> Стол ставит сам, если знает причину, вы можете поменять.</li><li><span class="ui">Применить</span> или <kbd>Enter</kbd>. Назад вернёт к выбору без траты.</li><li><b>Следующий ход:</b> двойная стрелка или <kbd>Пробел</kbd>. Если у моба остались дела, кнопка переспросит.</li></ol>
+<p>Потухший приём сейчас применить нельзя. Наведите на него, и увидите причину: нет действия, далеко, перезаряжается.</p>
+<h2 id="мультиатака">Мультиатака</h2>
+<p>Удары идут по одному: выбрали, применили, следующий. Стол помнит, сколько осталось, и не даст лишний.</p>
+<h2 id="перезарядка-и-запасы">Перезарядка и запасы</h2>
+<p>Приёмы с перезарядкой 5–6 стол бросает в начале хода моба сам. «Раз в день», ячейки и легендарные действия он тоже считает.</p>
+<h2 id="открыто-и-тайно">Открыто и тайно</h2>
+<p>Кнопка <span class="ui">Открыто</span> в панели хода решает, видны ли броски на телевизоре. «Тайно»: кубики видите только вы, игроки узнают лишь то, что случилось.</p>
+<h2 id="исправить-движение-и-действие">Исправить движение и действие</h2>
+<ul><li>Нажмите на полосу движения, чтобы вписать, сколько пройдено и как движется.</li><li>Нажмите на знак действия, бонусного или реакции, чтобы потратить его или вернуть.</li><li><span class="ui">Ход заново</span> в быстрых правках возвращает движение и действия, очередь не сдвинется.</li></ul>
+<h2 id="ход-героя">Ход героя</h2>
+<p>Игрок ходит с телефона, вы видите то же самое у себя. В панели хода три кнопки:</p>
+<ul><li><span class="ui">Ходить за игрока</span> открывает действия героя до конца хода. <span class="ui">Вернуть игроку</span> отдаёт обратно.</li><li><span class="ui">Пропустить</span> заканчивает его ход, переспрашивает.</li><li>Глазок переключает открытые и тайные броски.</li></ul>
+<h2 id="спутники-и-призванные">Спутники и призванные</h2>
+<p>Фамильяр, зверь, скакун и призванные существа стоят на карте отдельной фигурой. Они ходят по своему правилу: в свою очередь или сразу за хозяином. На другую карту идут вместе с ним.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="fight-start.html"><span>Раньше</span>Начало боя</a><a href="decisions.html"><span>Дальше</span>Стол ждёт решения</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#ход-моба">Ход моба</a></li><li><a href="#мультиатака">Мультиатака</a></li><li><a href="#перезарядка-и-запасы">Перезарядка и запасы</a></li><li><a href="#открыто-и-тайно">Открыто и тайно</a></li><li><a href="#исправить-движение-и-действие">Исправить движение и действие</a></li><li><a href="#ход-героя">Ход героя</a></li><li><a href="#спутники-и-призванные">Спутники и призванные</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Телевизор и показ · Стол ГМа</title>
+<meta name="description" content="Что игроки видят на общем экране и как этим управлять."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html" aria-current="page">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Начало</p><h1>Телевизор и показ</h1><p class="lead">Что игроки видят на общем экране и как этим управлять.</p>
+<h2 id="открыть-окно-для-тв">Открыть окно для ТВ</h2>
+<ol><li>В Windows нажмите <kbd>Win</kbd> + <kbd>P</kbd> и выберите «Расширить».</li><li>На столе нажмите <span class="ui">Показ</span>, затем <span class="ui">Открыть ТВ</span>.</li><li>Перетащите новое окно на телевизор и раскройте на весь экран.</li></ol>
+<p>Браузер не дал открыть окно? Там же есть <span class="ui">Открыть ТВ во вкладке</span>. Экранов может быть несколько: <span class="ui">Открыть ещё один ТВ</span>.</p>
+<aside class="warn"><b>Важно.</b> На телевизор переносите только это окно. В окне мастера скрытые враги, ваши заметки и ключ доступа в адресе.</aside>
+<figure><button class="shot" type="button" data-big="tv-fight"><img src="img/tv-fight.webp" alt="Телевизор в бою: удар, кубик, итог и урон видят все." loading="lazy"></button><figcaption>Телевизор в бою: удар, кубик, итог и урон видят все.</figcaption></figure>
+<h2 id="проверять-кадр-у-себя">Проверять кадр у себя</h2>
+<p>Кадр справа вверху показывает настоящую картинку с ТВ. <kbd>V</kbd> раскрывает его крупно, в окне две вкладки: «Сейчас на ТВ» и «Подготовка».</p>
+<figure><button class="shot" type="button" data-big="show"><img src="img/show.webp" alt="Меню «Показ»: заставка, показ картинки и камера." loading="lazy"></button><figcaption>Меню «Показ»: заставка, показ картинки и камера.</figcaption></figure>
+<h2 id="камера">Камера</h2>
+<div class="scroll"><table><thead><tr><th>Кнопка</th><th>Что на ТВ</th></tr></thead><tbody><tr><th>Мой вид</th><td>То же место и масштаб, что сейчас у вас.</td></tr><tr><th>Следить</th><td>Держит в кадре того, чей ход. Если он скрыт, показывает всю карту.</td></tr><tr><th>Вся карта</th><td>Общий план.</td></tr></tbody></table></div>
+<h2 id="заставка">Заставка</h2>
+<p>«Заставка» закрывает карту на ТВ и на телефонах: перерыв, подготовка сюрприза. Лист на телефоне работает и под ней. <span class="ui">Вернуть карту</span> убирает заставку.</p>
+<h2 id="показать-письмо-портрет-или-улику">Показать письмо, портрет или улику</h2>
+<ol><li><span class="ui">Показ</span>, затем показ картинки. Загрузите файл или возьмите из библиотеки.</li><li>Проверьте её в предпросмотре, подпишите, если нужно. Игроки увидят только картинку и подпись.</li><li>Подтвердите показ.</li></ol>
+<p>Пока картинка на экране, ходы и движение стоят. <span class="ui">Вернуть карту</span> продолжит игру. Картинки, которые пригодятся ещё, сложите <span class="ui">В библиотеку</span>.</p>
+<figure><button class="shot" type="button" data-big="picture"><img src="img/picture.webp" alt="Показ картинки: слева предпросмотр, справа файл и подпись." loading="lazy"></button><figcaption>Показ картинки: слева предпросмотр, справа файл и подпись.</figcaption></figure>
+<h2 id="что-на-тв-никогда-не-попадает">Что на ТВ никогда не попадает</h2>
+<p>Хиты врагов числом, их КД, бонусы и сложности, тайные броски, скрытые фигуры, метки и заметки. Насколько ранен враг, решаете вы: см. <a href="enemies.html#что-видят-игроки">Что видят игроки</a>.</p>
+<p>В бою телефон показывает то, что видит этот герой, а телевизор то, что видит хотя бы один из группы. Поэтому на ТВ бывает видно больше, чем на телефоне.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="players.html"><span>Раньше</span>Подключить игроков</a><a href="scenes.html"><span>Дальше</span>Сцены и карта</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#открыть-окно-для-тв">Открыть окно для ТВ</a></li><li><a href="#проверять-кадр-у-себя">Проверять кадр у себя</a></li><li><a href="#камера">Камера</a></li><li><a href="#заставка">Заставка</a></li><li><a href="#показать-письмо-портрет-или-улику">Показать письмо, портрет или улику</a></li><li><a href="#что-на-тв-никогда-не-попадает">Что на ТВ никогда не попадает</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

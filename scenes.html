@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сцены и карта · Стол ГМа</title>
+<meta name="description" content="Сцена это место: карта, стены, враги, музыка. Готовить её можно дома или прямо во время игры."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html" aria-current="page">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Подготовка</p><h1>Сцены и карта</h1><p class="lead">Сцена это место: карта, стены, враги, музыка. Готовить её можно дома или прямо во время игры.</p>
+<h2 id="список-сцен">Список сцен</h2>
+<p><span class="ui">Подготовка</span>, вкладка <span class="ui">Сцены</span>. Игроки не видят сцену, пока вы не нажмёте <span class="ui">Показать</span> или <span class="ui">Начать</span>.</p>
+<figure><button class="shot" type="button" data-big="scenes"><img src="img/scenes.webp" alt="Список сцен: у каждой свои кнопки." loading="lazy"></button><figcaption>Список сцен: у каждой свои кнопки.</figcaption></figure>
+<div class="scroll"><table><thead><tr><th>Кнопка</th><th>Что делает</th></tr></thead><tbody><tr><th>Начать</th><td>Запускает бой в копии сцены. Раны, открытые двери и ходы останутся в бою, сама сцена не изменится, её можно <span class="ui">Провести ещё раз</span>.</td></tr><tr><th>Показать</th><td>Выводит игрокам саму сцену без боя. Открытые двери, ходы и раны в ней останутся.</td></tr><tr><th>Продолжить</th><td>Возвращает к начатому бою.</td></tr><tr><th>Стрелки</th><td>Порядок в списке.</td></tr><tr><th>Карандаш, копия, корзина</th><td>Переименовать, дублировать, удалить.</td></tr></tbody></table></div>
+<p>Подписи на карточке: «Черновик», «Идёт бой», «Проведён», «На экранах».</p>
+<h2 id="новая-сцена">Новая сцена</h2>
+<p><span class="ui">Новая сцена</span>, затем перетащите картинку или выберите «Без карты»: получится чистое поле в клетку. Подойдут PNG, JPEG и WebP. Большую карту стол сначала спросит, загружать ли. Файлы Universal VTT приносят с собой сетку, стены, двери и свет.</p>
+<h2 id="сетка">Сетка</h2>
+<p>Стол сам ищет клетки на рисунке. Откройте «Карта и сетка» <kbd>M</kbd> и сравните линии с рисунком в начале карты и у дальнего края.</p>
+<figure><button class="shot" type="button" data-big="grid"><img src="img/grid.webp" alt="«Карта и сетка»: своя карта, размер клетки, сдвиг, вид линий." loading="lazy"></button><figcaption>«Карта и сетка»: своя карта, размер клетки, сдвиг, вид линий.</figcaption></figure>
+<ul><li><b>Линии разошлись.</b> Нажмите <span class="ui">Подогнать под рисунок</span> и накройте рамкой 3 × 3 клетки рисунка: тяните за середину, размер меняйте за угол. Затем <span class="ui">Готово</span>.</li><li><b>Точная настройка.</b> «Размер клетки», «Сдвиг вправо», «Сдвиг вниз».</li><li><b>Масштаб.</b> «Футов на клетку» возьмите из легенды карты. Печатная клетка в 10 футов это четыре игровые по 5.</li><li><b>Вид линий.</b> Показывать или нет, цвет, толщина, непрозрачность.</li></ul>
+<h2 id="лишние-поля-и-легенда">Лишние поля и легенда</h2>
+<p>Рамку вокруг карты отрезает «Игровое поле» в инструменте «Высота» <kbd>V</kbd>: за границей фигуры не встают и не ходят, картинка остаётся целой. <span class="ui">Найти границы</span> попробует сделать это сам, <span class="ui">Убрать контуром</span> уберёт кусок сложной формы.</p>
+<h2 id="сменить-карту-у-готовой-сцены">Сменить карту у готовой сцены</h2>
+<p>В «Карта и сетка» выберите другую картинку. Стол скажет, что пропадёт вместе с прежней картой и что останется. Мобы останутся. Вернуть прежнюю карту можно через «Отменить».</p>
+<h2 id="редактор-сверху">Редактор сверху</h2>
+<ul><li><b>Название</b> слева. Его увидят на ТВ.</li><li><b>Стрелки</b> отменяют и повторяют правки: <kbd>Ctrl</kbd> + <kbd>Z</kbd>, <kbd>Ctrl</kbd> + <kbd>Y</kbd>.</li><li><b>Сложность</b> боя. См. <a href="enemies.html#сложность-боя">Сложность</a>.</li><li><b>Глазами игроков</b> <kbd>G</kbd> показывает сцену так, как её увидят за столом. Проверьте засаду.</li><li><b>Показать</b> и <b>Начать</b>.</li></ul>
+<figure><button class="shot" type="button" data-big="eyes"><img src="img/eyes.webp" alt="«Глазами игроков»: скрытых врагов нет, один под знаком вопроса." loading="lazy"></button><figcaption>«Глазами игроков»: скрытых врагов нет, один под знаком вопроса.</figcaption></figure>
+<aside class="warn"><b>Важно.</b> Если сцена сейчас на экранах, правки видны игрокам сразу. Если по ней идёт бой, правки пойдут только в следующий запуск: бой идёт в копии. Менять карту посреди боя надо инструментами стола, а не в подготовке.</aside>
+<h2 id="перейти-на-другую-карту">Перейти на другую карту</h2>
+<p>Откройте «Подготовку» и нажмите <span class="ui">Показать</span> у нужной сцены, а для боя <span class="ui">Начать</span>. Группа перейдёт вместе со спутниками. Короткие наложения, которые держатся не дольше минуты, с героев спадут.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="tv.html"><span>Раньше</span>Телевизор и показ</a><a href="tools.html"><span>Дальше</span>Инструменты карты</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#список-сцен">Список сцен</a></li><li><a href="#новая-сцена">Новая сцена</a></li><li><a href="#сетка">Сетка</a></li><li><a href="#лишние-поля-и-легенда">Лишние поля и легенда</a></li><li><a href="#сменить-карту-у-готовой-сцены">Сменить карту у готовой сцены</a></li><li><a href="#редактор-сверху">Редактор сверху</a></li><li><a href="#перейти-на-другую-карту">Перейти на другую карту</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

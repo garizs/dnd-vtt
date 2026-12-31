@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Враги на карте · Стол ГМа</title>
+<meta name="description" content="Поставить, спрятать, назвать, разбить на волны и понять, насколько тяжёлым выйдет бой."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html" aria-current="page">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Подготовка</p><h1>Враги на карте</h1><p class="lead">Поставить, спрятать, назвать, разбить на волны и понять, насколько тяжёлым выйдет бой.</p>
+<h2 id="поставить-моба">Поставить моба</h2>
+<p>В редакторе сцены список справа, <kbd>B</kbd> ставит курсор в поиск. Наберите имя, нажмите на моба и щёлкните по клетке. «Ставить за раз» ставит сразу несколько одинаковых. Сначала ваши мобы, ниже бестиарий. Кружок с буквой i открывает карточку, не ставя фигуру.</p>
+<ul><li><b>Ставить скрытыми:</b> игроки не увидят, пока не откроете глаз.</li><li><b>Неопознанными «???»:</b> фигуру видно, а кто это, неизвестно. Портрета тоже нет.</li></ul>
+<figure><button class="shot" type="button" data-big="mobs"><img src="img/mobs.webp" alt="Мобы в сцене. Над выбранной фигурой глаз, копия, карандаш, карточка и корзина." loading="lazy"></button><figcaption>Мобы в сцене. Над выбранной фигурой глаз, копия, карандаш, карточка и корзина.</figcaption></figure>
+<h2 id="меню-фигуры">Меню фигуры</h2>
+<p>Правой кнопкой по фигуре: <span class="ui">Осмотреть</span>, <span class="ui">Изменить моба</span>, <span class="ui">Настроить фигуру…</span>, <span class="ui">Скрыть</span>, <span class="ui">Поставить ещё такого же</span>, <span class="ui">Убрать</span>.</p>
+<p>«Настроить фигуру» меняет одну фигуру, не трогая остальных таких же: имя на столе, хиты сейчас и всего, КД, скорость, досягаемость, размер, сторону, поворот, портрет, эмблему, заметку мастера.</p>
+<p>Стороны: свои, враги, нейтральные. По стороне стол решает, кто кому враг в ударах вслед и подсветке.</p>
+<h2 id="что-видят-игроки">Что видят игроки</h2>
+<figure><button class="shot" type="button" data-big="figure"><img src="img/figure.webp" alt="«Настроить фигуру»: имя, опознан ли, как показывать хиты." loading="lazy"></button><figcaption>«Настроить фигуру»: имя, опознан ли, как показывать хиты.</figcaption></figure>
+<div class="scroll"><table><thead><tr><th>Что</th><th>Варианты</th></tr></thead><tbody><tr><th>Хиты</th><td>Скрыты, словом (насколько ранен), полоса, числа.</td></tr><tr><th>Имя и портрет</th><td>Известны или «???».</td></tr><tr><th>Защита, особенности, приёмы</th><td>Закрыты, пока не откроете глаз у раздела в карточке.</td></tr><tr><th>Обычные состояния</th><td>Видны всегда: отравлен, сбит с ног.</td></tr></tbody></table></div>
+<p>Глаз в карточке открывает раздел сразу у всех таких мобов, настройка фигуры касается только её.</p>
+<h2 id="группы">Группы</h2>
+<p>В «Настроить фигуру» задайте группу, например «засада у моста». Группу скрывают и показывают одной кнопкой. <span class="ui">Распустить</span> группу можно, фигуры останутся.</p>
+<h2 id="волны">Волны</h2>
+<p>Тех, кто придёт позже, поставьте в волну: плюс рядом с «Сразу». «На раунде» выведет их сам, «По кнопке» ждёт вас: в бою появится <span class="ui">Вызвать подкрепление</span>.</p>
+<figure><button class="shot" type="button" data-big="waves"><img src="img/waves.webp" alt="Волна гоблинов выйдет на третьем раунде." loading="lazy"></button><figcaption>Волна гоблинов выйдет на третьем раунде.</figcaption></figure>
+<h2 id="сложность-боя">Сложность боя</h2>
+<p>Вверху редактора: пустяк, лёгкий, средний, тяжёлый, смертельный. Нажмите, чтобы увидеть расчёт.</p>
+<ul><li><b>Для кого считать:</b> герои кампании или своя группа, если героев ещё нет.</li><li><b>Враги:</b> слабых, которые на исход не влияют, отметьте «Не считать».</li><li>Волны считаются отдельно и вместе: передохнуть между ними некогда.</li></ul>
+<h2 id="добавить-моба-посреди-игры">Добавить моба посреди игры</h2>
+<p><kbd>B</kbd> или плюс слева вверху на столе. Выключатель «Скрыт от игроков» там же. В идущем бою моб сразу получит место в очереди.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="tools.html"><span>Раньше</span>Инструменты карты</a><a href="bestiary.html"><span>Дальше</span>Бестиарий</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#поставить-моба">Поставить моба</a></li><li><a href="#меню-фигуры">Меню фигуры</a></li><li><a href="#что-видят-игроки">Что видят игроки</a></li><li><a href="#группы">Группы</a></li><li><a href="#волны">Волны</a></li><li><a href="#сложность-боя">Сложность боя</a></li><li><a href="#добавить-моба-посреди-игры">Добавить моба посреди игры</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>
