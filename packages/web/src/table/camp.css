@@ -1,0 +1,61 @@
+/* The camp behind a rest. One step of --u is one point of the picture, whatever part of the screen it covers. */
+.camp {
+  position: absolute; z-index: -1; inset: 0; container-type: size; overflow: hidden; pointer-events: none;
+  background: radial-gradient(90% 70% at 50% 104%, #6b401f, #3a2a20 38%, transparent 78%), #0c1520;
+}
+.camp-stage {
+  --u: max(100cqw / var(--w), 100cqh / var(--h));
+  position: absolute; bottom: 0; left: 50%; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); translate: -50% 0;
+}
+.camp:not([data-ready]) > .camp-stage, .camp:not([data-ready], [data-quiet]) > .camp-shade { opacity: 0; }
+.camp-stage > * { position: absolute; }
+.camp-stage > img { inset: 0; width: 100%; height: 100%; }
+.camp-star, .camp-spark { width: calc(var(--size) * var(--u)); height: calc(var(--size) * var(--u)); border-radius: 50%; }
+.camp-star { background: #f3f6ff; box-shadow: 0 0 calc(5 * var(--u)) #bcd4ff90; opacity: .7; }
+.camp-spark { background: #ffd58a; box-shadow: 0 0 calc(7 * var(--u)) calc(1.5 * var(--u)) #ff8a2ea0; opacity: 0; }
+.camp-glow, .camp-smoke { border-radius: 50%; translate: -50% -50%; }
+.camp-glow { width: calc(1500 * var(--u)); height: calc(900 * var(--u)); background: radial-gradient(closest-side, #ffb45e66, #ff8a2e33 22%, #ff7a2014 52%, transparent); opacity: .92; }
+.camp-smoke { width: calc(150 * var(--u)); height: calc(150 * var(--u)); background: radial-gradient(closest-side, #9fb0bd26, #9fb0bd12 50%, transparent); opacity: 0; }
+.camp[data-rest=short] .camp-glow { width: calc(360 * var(--u)); height: calc(280 * var(--u)); opacity: .7; }
+.camp[data-rest=short] .camp-smoke { width: calc(100 * var(--u)); height: calc(100 * var(--u)); background: radial-gradient(closest-side, #fff8e238, #fff8e216 50%, transparent); }
+
+/* Rest for the eyes under the words: a part of the same dusk, not a panel. */
+.camp-shade {
+  --c: 8 18 30; position: absolute; inset: 0; background-color: rgb(var(--c) / var(--camp-dim, 0));
+  background-image: radial-gradient(58% 50% at 50% 48%, rgb(var(--c) / .5), rgb(var(--c) / .47) 18%, rgb(var(--c) / .37) 38%, rgb(var(--c) / .22) 58%, rgb(var(--c) / .09) 78%, rgb(var(--c) / .02) 92%, transparent);
+}
+.camp[data-rest=short] > .camp-shade {
+  --c: 12 30 24;
+  background-image: radial-gradient(56% 60% at 50% 43%, rgb(var(--c) / .62), rgb(var(--c) / .6) 28%, rgb(var(--c) / .52) 50%, rgb(var(--c) / .32) 70%, rgb(var(--c) / .12) 87%, transparent);
+}
+/* Upright the camp burns below the words, and the shade stays with the words. */
+.camp[data-frame=tall] > .camp-shade {
+  background-image: radial-gradient(88% 33% at 50% 43%, rgb(var(--c) / .5), rgb(var(--c) / .46) 22%, rgb(var(--c) / .34) 45%, rgb(var(--c) / .18) 66%, rgb(var(--c) / .06) 85%, transparent);
+}
+.camp[data-quiet] > .camp-shade.camp-shade { background: color-mix(in srgb, var(--mobile-surface) 86%, transparent); }
+
+/* Without motion a part of the smoke and of the sparks simply hangs over the fire. */
+.camp[data-still] .camp-smoke:nth-of-type(3n) { opacity: .7; transform: translate(calc(30 * var(--u)), calc(-160 * var(--u))) scale(1.6); }
+.camp[data-still] .camp-spark:nth-of-type(3n) { opacity: .9; transform: translate(calc(var(--x) * .5 * var(--u)), calc(var(--y) * .5 * var(--u))); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .camp-stage, .camp-shade { transition: opacity .8s ease-out; }
+  .camp:not([data-still]) .camp-glow { animation: camp-glow 3.7s ease-in-out infinite; }
+  .camp:not([data-still]) .camp-star { animation: camp-star var(--lasts) ease-in-out var(--shift) infinite; }
+  .camp:not([data-still]) .camp-smoke { animation: camp-smoke 13.8s linear var(--shift) infinite; }
+  .camp:not([data-still]) .camp-spark { animation: camp-spark var(--lasts) ease-out var(--shift) infinite; }
+}
+@keyframes camp-glow { 0%, 100% { opacity: .9; } 13% { opacity: 1; } 27% { opacity: .84; } 41% { opacity: .97; } 58% { opacity: .86; } 74% { opacity: 1; } 88% { opacity: .88; } }
+@keyframes camp-star { 0%, 100% { opacity: .85; } 50% { opacity: .15; } }
+@keyframes camp-smoke {
+  0% { opacity: 0; transform: scale(.35); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * var(--u)), calc(-520 * var(--u))) rotate(var(--turn)) scale(3.4); }
+}
+@keyframes camp-spark {
+  0% { opacity: 0; transform: none; }
+  8% { opacity: 1; }
+  45% { transform: translate(calc((var(--x) * .4 + var(--bend)) * var(--u)), calc(var(--y) * .55 * var(--u))); }
+  70% { opacity: .9; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * var(--u)), calc(var(--y) * var(--u))) scale(.4); }
+}

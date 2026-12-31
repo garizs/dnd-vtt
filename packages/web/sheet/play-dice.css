@@ -1,0 +1,17 @@
+/* The habits of the dice, and the plate of a roll that has been put away. */
+.play-habits { flex-basis: 100%; display: grid; gap: 8px; }
+.play-habits h3 { margin: 4px 0 0; font-size: 15px; }
+.play-habits-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.play-habits-row > button { min-height: 44px; }
+.play-habits-hand { min-height: 44px; margin-top: 12px; }
+.play-habits-hand[aria-pressed=true], .play-habits-row > button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); }
+.play-habits-screen > .play-screen-body {
+  box-sizing: border-box; display: grid; align-content: start; gap: 6px; overflow: auto;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.play-habits-screen header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.play-habits-screen h2 { font-size: 20px; }
+
+.play-dice-waiting { display: grid; justify-items: center; gap: 2px; min-height: 44px; padding: 9px 20px; border-color: var(--mobile-gold); text-align: center; }
+.play-dice-waiting b { font-size: 17px; color: var(--mobile-gold); }
+.play-dice-waiting small { font-size: 13px; }

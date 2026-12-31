@@ -1,0 +1,29 @@
+.session-card > .game-nickname input {
+  font-size: 18px;
+  letter-spacing: normal;
+  text-align: start;
+  padding-inline: 12px;
+}
+.game-nickname small { display: block; margin-top: 4px; color: var(--text-2); }
+.sheet-session-dialog .session-card .game-name-note { margin-block: 6px 10px; }
+.return-heroes { display: grid; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.return-heroes button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; text-align: start; }
+.return-heroes i { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+.return-heroes strong { min-width: 0; overflow-wrap: anywhere; }
+.return-heroes small { flex: none; margin-inline-start: auto; color: var(--text-2); }
+/* A phone lying on its side is low: the name and the code share a line, and the button stays in sight. */
+@media (max-height: 430px) and (min-width: 480px) {
+  /* The hero on the left, what the player writes on the right. */
+  .sheet-session-dialog:has(> .session-join) { width: min(96vw, 760px); }
+  .sheet-session-dialog:has(> .session-join) > .session-heading { padding-block: 0; }
+  .sheet-session-dialog:has(> .session-join) { padding-bottom: 10px; }
+  .session-join { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; align-items: start; grid-auto-flow: row dense; }
+  .session-join > * { grid-column: 2; }
+  .session-join > :is(.session-profile, .session-colors) { grid-column: 1; }
+  .session-join > p { grid-column: 1 / -1; }
+  .session-join > .session-colors { grid-template-columns: repeat(4, minmax(48px, 1fr)); grid-row: span 2; }
+  .sheet-session-dialog:has(> .return-form) { width: min(96vw, 640px); }
+  .return-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0 12px; }
+  .return-form > :not(label) { grid-column: 1 / -1; }
+  .return-form > label:only-of-type { grid-column: 1 / -1; }
+}

@@ -1,0 +1,6 @@
+/* What the shared plates do not have: the die beside the total. */
+.play-muster-total { pointer-events: none; }
+.play-muster-total > h2 { display: flex; align-items: center; gap: 10px; font-size: 40px; line-height: 1; }
+.play-muster-total .die { width: 44px; }
+.play-muster-total .die svg { width: 44px; height: 44px; }
+.play-muster-total .die-label { display: none; }

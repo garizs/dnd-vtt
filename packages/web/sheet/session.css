@@ -1,0 +1,171 @@
+.game-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: linear-gradient(145deg, var(--surface) 38%, var(--accent-bg));
+}
+.game-offer p { margin: 0; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
+.game-header { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.game-header h2 { font-size: 20px; }
+/* The space of Lora is twice as wide among figures of one width, and the sheet sets those for the whole page. */
+:is(.game-header, .session-heading) h2 { font-variant-numeric: normal; }
+.game-header strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .14em;
+  color: var(--accent-text);
+  padding: 3px 8px 3px 11px;
+  background: var(--accent-bg);
+  border-radius: 8px;
+}
+.game-offer h3 { margin: 6px 0 -2px; font-size: 15px; }
+.game-offer[data-compact=true] { padding: 10px 12px; gap: 8px; }
+.game-offer[data-compact=true] h2 { font-size: 16px; }
+@media (min-width: 620px) {
+  .game-offer { grid-template-columns: 1fr 1fr; }
+  .game-offer :is(.game-header, p, h3), .game-offer > h3 + .way-row:has(+ h3) { grid-column: 1 / -1; }
+}
+.session-card, .session-banner {
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin: 10px 0;
+  padding: 12px;
+  min-width: 0;
+}
+/* Shown while the page is scrolled down, it stops below the header of the sheet. */
+.session-banner { scroll-margin-top: calc(78px + env(safe-area-inset-top)); }
+.session-card :is(button, input:not([type=checkbox]), select, summary),
+.session-banner button {
+  min-width: 48px;
+  min-height: 48px;
+  scroll-margin-block: calc(70px + env(safe-area-inset-top)) calc(116px + env(safe-area-inset-bottom));
+}
+:is(.session-card, .session-banner, .session-roll) :focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+/* Keep the full hit area while pressed, including on touchscreens. */
+:is(.session-card, .session-banner, .session-roll) button:active {
+  transform: none;
+  filter: brightness(.9);
+}
+.sheet-session-dialog {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(96vw, 456px);
+  max-height: calc(100dvh - 18px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  padding: 0 16px 16px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 72px 12px;
+  color: var(--text);
+  background: var(--surface);
+}
+.sheet-session-dialog::backdrop { background: #17111dbc; }
+body:has(.sheet-session-dialog[open]) { overflow: hidden; }
+.sheet-session-dialog > .session-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.sheet-session-dialog > .session-heading button { min-width: 48px; min-height: 48px; font-size: 18px; }
+.sheet-session-dialog > .session-heading h2 { margin: 0; font-size: 19px; }
+.sheet-session-dialog > .session-card { margin: 0; border: none; padding: 0; }
+.sheet-session-dialog > .session-card + .session-card { margin-top: 6px; }
+.sheet-session-dialog .session-name { margin-top: 10px; }
+.sheet-session-dialog .session-card :is(button, input) { scroll-margin-block: 6px; }
+.sheet-session-dialog .session-card p { margin-block: 10px; }
+.session-card p { color: var(--text-2); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.session-card p[role=alert] { color: var(--text); border-left: 3px solid var(--accent); padding-left: 10px; }
+.session-profile { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 14px; }
+.session-name { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.session-name strong { font-size: 18px; overflow-wrap: anywhere; }
+.session-name span { margin-left: auto; font-size: 13px; color: var(--text-2); }
+.session-colors { display: grid; grid-template-columns: repeat(4, minmax(48px, 1fr)); gap: 2px 4px; margin-block: 4px; }
+@media (max-width: 350px) {
+  .session-profile { font-size: 13px; column-gap: 6px; }
+}
+@media (min-width: 480px) {
+  .session-colors { grid-template-columns: repeat(8, minmax(48px, 1fr)); }
+}
+.session-colors button { display: grid; place-items: center; padding: 0; border: 0; background: transparent; }
+.session-colors button:focus-visible { outline-offset: -2px; }
+.session-colors button span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #101e20;
+  font-size: 20px;
+  font-weight: 700;
+}
+.session-colors button[aria-pressed=true] span { outline: 2px solid var(--text); outline-offset: 2px; }
+.session-card > label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-2); }
+.session-card > label input { width: 100%; text-align: center; font-size: 22px; letter-spacing: .35em; margin-top: 3px; padding-block: 5px; }
+.session-card > button, .session-leave button { width: 100%; overflow-wrap: anywhere; }
+.session-card > button + button, .session-leave button + button { margin-top: 6px; }
+/* The hero as a file, in the window of the table. */
+.session-file { margin-block: 12px; padding-block: 12px; border-block: 1px solid var(--border); }
+/* A lying phone is low: the pairs of buttons stand side by side, and the way out is in sight at once. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .sheet-session-dialog:has(.session-file, .session-leave) { width: min(96vw, 600px); }
+  .sheet-session-dialog .session-card:has(> .session-file, > .session-leave) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    > :not(button) { grid-column: 1 / -1; }
+    > button { margin: 0; }
+    > :nth-last-child(1 of button):nth-child(1 of button) { grid-column: 1 / -1; }
+  }
+  .session-file, .session-leave { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+  .session-file { margin-block: 0; padding-block: 4px; }
+  .session-file > :not(button), .session-leave > p { grid-column: 1 / -1; }
+  .session-leave button + button { margin: 0; }
+}
+/* Without a map an upright phone has nothing to turn for. It says why, and keeps the way to the sheet. */
+@media (orientation: portrait) {
+  .combat-battle:has(> .play-table-closed) {
+    display: flex; flex-direction: column; justify-content: safe center; gap: 20px; padding: 24px 16px; overflow: auto;
+    > .rotate-map { position: static; padding: 0; }
+    > .rotate-map > :not(button), > .play-table-closed button { display: none; }
+    > .play-table-closed { display: block !important; position: static; padding: 0; }
+    > .play-table-closed p { margin: 0; color: #f4f7f4; text-align: center; font-size: 16px; }
+  }
+}
+.session-waiting { max-width: 640px; min-height: 60dvh; margin: auto; padding: 16px; display: grid; align-content: center; gap: 12px; }
+/* The sheet already carries the connection indicator in its own header. */
+body:has(.open-table) .player-link[data-status=ready] { display: none; }
+/* Off the line the words are longer than the free corner of the header: they stand above the tabs and cover no button.
+   The editor has no tabs, its words stand at the same height. */
+body:has(.topbar):not(:has(.combat-battle, .play-battle)) .player-link:not([data-status=ready]) {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + 68px);
+  right: 50%;
+  transform: translateX(50%);
+  white-space: nowrap;
+}
+/* A question of the table takes that place and is dim without a connection. The words why stand under the header then. */
+body:has(.topbar):has(.player-prompt):not(:has(.combat-battle, .play-battle)) .player-link:not([data-status=ready]) { top: calc(env(safe-area-inset-top) + 70px); bottom: auto; }
+.session-heading, .session-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.session-heading button { flex: none; padding: 6px 8px; font-size: 14px; }
+.session-banner { background: var(--accent-bg); border-color: var(--accent); }
+.session-banner small { display: block; color: var(--text-2); margin-top: 4px; white-space: normal; overflow: visible; }
+.session-banner > span { flex: 1; }
+.session-banner > button { flex: none; white-space: nowrap; }
+.session-heading b, .session-banner span { min-width: 0; overflow-wrap: anywhere; }
+.session-roll { width: min(90vw, 340px); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 20px; padding: 20px; text-align: center; }
+.session-roll::backdrop { background: #15111b88; }
+.session-roll h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.session-roll strong { display: block; overflow-wrap: anywhere; font-size: 28px; margin: 12px auto; }
+.session-roll button { width: 100%; margin-top: 6px; min-height: 48px; }
+.session-roll .roll-target { margin-top: 6px; }
+.session-roll .roll-target button { width: auto; margin: 0; }

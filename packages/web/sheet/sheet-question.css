@@ -1,0 +1,35 @@
+/* The browser lays it over any window. All it brings of its own look goes away. */
+.sheet-question {
+  position: fixed; z-index: 900; inset: auto 0 calc(max(12px, env(safe-area-inset-bottom)) + var(--question-foot, 0px) + var(--question-link, 0px)); margin-inline: auto;
+  box-sizing: border-box; width: fit-content; max-width: calc(100vw - 24px); height: auto; max-height: calc(100dvh - 24px); padding: 0; border: 0; overflow: visible; background: none; color: inherit;
+}
+body:has(.hero-page:not([hidden]) > .bottomnav) > .sheet-question { --question-foot: 64px; }
+/* «Нет связи со столом» lies at the same edge. For the whole question it goes up under the header. */
+body:has(.player-link:not([data-status=ready])) > .sheet-question[data-look=sign] { --question-link: 48px; }
+.sheet-question .play-later { max-width: min(260px, calc(100vw - 24px)); background: var(--mobile-dialog); box-shadow: 0 4px 18px #000a; font-family: inherit; }
+/* The last line of a page is not left under the sign. */
+body:has(> .sheet-question[data-look=sign]) .hero-page > .content::after { content: ''; display: block; height: 56px; }
+/* The table waits for this one. */
+.sheet-question .play-later[data-holds] { background: var(--mobile-cta); color: var(--mobile-on-cta); }
+.sheet-question .play-later[data-holds] > svg { color: inherit; }
+.sheet-question .player-prompt { position: static; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px - var(--question-foot, 0px)); transform: none; }
+/* Between the windows of the sheet it is one of them, and nothing shows through. */
+.sheet-question .player-prompt { border-color: var(--mobile-gold); border-radius: var(--mobile-dialog-radius); background: var(--mobile-dialog); color: var(--mobile-ink); font-family: var(--mobile-font-body); }
+.sheet-question .player-prompt h2 { font: 700 17px/1.25 var(--mobile-font-title); color: var(--mobile-title-ink); }
+.sheet-question .player-prompt p { color: var(--mobile-secondary); }
+.sheet-question .player-prompt p strong { color: var(--mobile-ink); }
+.sheet-question .player-prompt button { border-color: var(--border); background: var(--surface-2); color: var(--mobile-ink); font-family: inherit; }
+.sheet-question .player-prompt button.primary { border-color: transparent; background: var(--mobile-cta); color: var(--mobile-on-cta); }
+.sheet-question .player-prompt > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet-question .player-prompt > header > button { flex: none; width: 44px; height: 44px; margin: -6px -10px -6px 0; padding: 0; justify-content: center; border-color: transparent; background: none; }
+/* A window has its buttons at the foot, so the sign stands at the head, and a high window makes room for it. */
+dialog > .sheet-question[data-look=sign] { inset: calc(env(safe-area-inset-top, 0px) + 6px) 0 auto; }
+dialog.sheet-dialog:has(> .sheet-question[data-look=sign]) {
+  --sheet-limit: calc(var(--sheet-visible) - 72px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  top: calc(var(--sheet-offset) + env(safe-area-inset-top, 0px) + 40px);
+}
+/* What has come of the answer: the outcome is the first thing to be read, and the dice are not drawn as signs of a button. */
+.sheet-question [data-part=told-answer] { cursor: pointer; }
+.sheet-question [data-part=told-answer] .box { display: grid; gap: 8px; }
+.sheet-question [data-part=told-answer] .roll-verdict { margin: 0; font-size: 20px; color: var(--mobile-ink); }
+.sheet-question [data-part=told-answer] :is(.roll-critical, .result-details, .roll-components:empty) { display: none; }
