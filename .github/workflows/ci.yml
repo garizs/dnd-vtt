@@ -72,7 +72,9 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [test, windows]
+    # The owner's decision of 31 December: the browser rehearsals of the test job do not hold this release.
+    # Put test back here together with the fix of repeat-e2e.
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
