@@ -12,7 +12,7 @@
 import type { Locator, Page } from 'playwright';
 import { monsterDetails } from '@vtt/server/srd/catalog.ts';
 import type { Cell, Token, View } from '@vtt/shared/table/protocol.ts';
-import { find } from './find.ts';
+import { find, gridOf } from './find.ts';
 import { until, type Screen, type Stand } from './hero-live.ts';
 
 export type Area = readonly [from: Cell, to: Cell];
@@ -46,7 +46,7 @@ export async function press(button: Locator, on = true) {
 }
 /** Поле карты: настоящее и то, что в редакторе. Точка считается в клетках, доли — внутри клетки. */
 async function spot(at: Page | Locator, view: View, { x, y }: Cell) {
-  const box = (await find(at, 'next-field').first().locator('> div').first().boundingBox())!, { cols, rows } = view.grid!;
+  const box = (await find(at, 'next-field').first().locator('> div').first().boundingBox())!, { cols, rows } = gridOf(view);
   return { x: box.x + x * box.width / cols, y: box.y + y * box.height / rows };
 }
 const middle = ({ x, y }: Cell): Cell => ({ x: x + .5, y: y + .5 });

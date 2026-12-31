@@ -11,7 +11,7 @@ export const admitSheet = (_gm: Page, phone: Page) => connected(phone);
 export const admitProbe = (_table: { app: FastifyInstance; gm: string }, phone: Page) => connected(phone);
 
 /** The file of a hero by the QR of the TV: the sheet opens at once, whatever is on the map. */
-export async function bringFile(phone: Page, invitation: string, hero: StandHero, nickname: string) {
+export async function bringFile(phone: Page, invitation: string, hero: Pick<StandHero, 'game'> & { file: { name: string } }, nickname: string) {
   await phone.goto(invitation);
   await phone.getByTestId(testId('game-file')).setInputFiles({ name: hero.file.name, mimeType: 'application/json', buffer: Buffer.from(hero.game) });
   await phone.getByTestId(testId('game-preview')).waitFor();

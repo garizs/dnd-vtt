@@ -1,6 +1,6 @@
 /** The packed sheet at a table without internet: every drawing on every tab and battle panel is really there. */
 import { strict as assert } from 'node:assert';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, devices } from 'playwright';
 import { createApp } from '@vtt/server/app.ts';
@@ -10,7 +10,6 @@ import { atTable, battle, battleTile, hud, myTurn } from './hud.ts';
 import { handTurn, hands } from './master.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
 import { bringFile } from './sheet-admission.ts';
-import { sheetHeroes } from './sheet-heroes.ts';
 import { openMenu, sheetDrawings, sheetTab } from './sheet-page.ts';
 
 const files = readdirSync(resolve(WEB_DIST, 'sheet/assets')).filter(name => /\.(?:webp|png)$/.test(name));
@@ -32,8 +31,8 @@ try {
   const stand = hands(gm, { origin, key });
   await gm.goto(origin + '/gm#' + key);
   await gm.getByTestId(testId('next-gm')).waitFor();
-  const [mage] = await sheetHeroes(undefined, { mira: { classId: 'wizard', ids: ['burning-hands'] } });
-  assert(mage);
+  // Mira of the mockups in a file: beside the public checkout there are no sources of the sheet to make her from.
+  const game = readFileSync(resolve(import.meta.dirname, 'mira.dnd.json'), 'utf8'), { name } = JSON.parse(game).character as { name: string }, mage = { name, file: { name: name + '.dnd.json' }, game };
   await battlePhone(sheet);
   await bringFile(sheet, origin + '/sheet/?code=' + stand.gm.ear.view!.invite!.slice(-4), mage, 'Лена');
   await atTable(sheet);

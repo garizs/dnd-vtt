@@ -181,6 +181,12 @@ export async function lineGrid(stand: Stand, cell: number) {
   await number(editor(stand), 'cell', cell);
   return applied(stand);
 }
+/** Сколько футов в клетке рисунка: 5, 10, 15 или 20. */
+export async function gridFeet(stand: Stand, feet: number) {
+  await grid(stand);
+  await part(editor(stand), 'feet-options').getByRole('button', { name: String(feet), exact: true }).click();
+  return applied(stand);
+}
 /** Метка мастера: ловушка, тайник, дверь, выход, заметка. */
 export async function mark(stand: Stand, at: Cell, kind: 'trap' | 'cache' | 'door' | 'exit' | 'note', label: string) {
   const { gm } = stand, was = JSON.stringify(gm.ear.view!.marks);

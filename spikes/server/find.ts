@@ -1,6 +1,7 @@
 // Поиск элементов стола в браузерных сценариях. Имена меток общие с интерфейсом:
 // packages/shared/src/table/test-ids.ts. Для личного листа — sheet-page.ts.
 import type { Frame, FrameLocator, Locator, Page } from 'playwright';
+import { defaultGrid, type Grid, type View } from '@vtt/shared/table/protocol.ts';
 import { testId, type TestId } from '@vtt/shared/table/test-ids.ts';
 
 export type Scope = Page | Frame | Locator | FrameLocator;
@@ -41,6 +42,9 @@ export function shows(scope: Scope, id: TestId, text: string | RegExp): Locator 
     ? new RegExp('^\\s*' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') : text;
   return find(scope, id).filter({ hasText: exact });
 }
+
+/** Сетка поля, как её рисует экран. У карты без рисунка стол своей сетки не присылает, экран берёт обычную. */
+export const gridOf = (view: Pick<View, 'grid'>): Grid => view.grid ?? defaultGrid;
 
 /** Состояния фигуры, как их называет поле. */
 const field = { id: 'data-token', selected: 'data-selected', turn: 'data-active' } as const;

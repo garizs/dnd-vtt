@@ -8,11 +8,12 @@
  *   await handTurn(stand, 'Мира'); await hurt(stand, 'Мира', 5);
  */
 import type { Locator, Page } from 'playwright';
-import type { Token } from '@vtt/shared/table/protocol.ts';
+import { monsterDetails } from '@vtt/server/srd/catalog.ts';
+import type { Cell, Token } from '@vtt/shared/table/protocol.ts';
 import { find } from './find.ts';
 import { callToFight, Ear, until, type Screen, type Stand } from './hero-live.ts';
 import { WEB_DIST } from './paths.ts';
-import { clickAt, closePrep, leadTo, newScene, type MapFile } from './prep-hand-live.ts';
+import { clickAt, closePrep, leadTo, newScene, toggle, type MapFile } from './prep-hand-live.ts';
 
 const part = (page: Page | Locator, name: string) => page.locator(`[data-part=${name}]`);
 const screen = (name: string, page: Page, origin: string): Screen => ({ name, page, ear: new Ear(page, origin, WEB_DIST, []) });
@@ -56,6 +57,20 @@ export async function chooseFigure(stand: Stand, name: string): Promise<Locator>
   if (!await table.locator(`[data-token="${id}"][data-selected]`).count()) await clickAt(stand.gm, table, { x, y });
   await quick.waitFor();
   return quick;
+}
+/** «Добавить моба» на карту, которая сейчас у игроков, посреди боя тоже. Возвращает его номер. */
+export async function addMob(stand: Stand, mob: string, at: Cell, { hidden = false } = {}): Promise<string> {
+  const { page, ear } = stand.gm, add = part(page, 'add-mob'), list = part(page, 'add-list'), known = new Set(ear.view!.tokens.map(t => t.id));
+  await add.click();
+  await toggle(list, 'add-hidden', hidden);
+  await list.locator('input').first().fill(monsterDetails(mob)?.mob.name ?? mob);
+  await list.locator(`[data-id=${JSON.stringify(mob)}]`).waitFor();
+  await list.locator('input').first().press('Enter');
+  await add.and(page.locator('[aria-pressed=true]')).waitFor();
+  await clickAt(stand.gm, find(page, 'next-gm'), at);
+  const { id } = await until('моб на столе', () => ear.view!.tokens.find(t => !known.has(t.id)));
+  await add.and(page.locator('[aria-pressed=false]')).waitFor();
+  return id;
 }
 /** «Дать ход» выбранной фигуре. Нет боя — мастер сперва начинает его, не дожидаясь бросков. */
 export async function handTurn(stand: Stand, name: string) {

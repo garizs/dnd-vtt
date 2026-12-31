@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gridOf } from './find.ts';
 import { asGm, curtain, endTurn, enterMap, joinByFile, live, makeCampaign, makeHero, makeLocation, openHome, openPhone, restart, shot, startFight, takeToGame, tapCell, turnOf, until, type Phone } from './hero-live.ts';
 import type { LiveHero } from './hero-live-heroes.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
@@ -64,7 +65,7 @@ await live(async stand => {
   const press = async (id: string, x: number, y: number) => {
     const screen = gm.page.getByTestId(testId('next-gm')), box = async () => (await screen.getByTestId(testId('next-field')).locator('> div').first().boundingBox())!;
     await screen.locator('[data-id="' + id + '"]').first().click();
-    const { x: left, y: top, width, height } = await box(), { cols, rows } = view().grid!;
+    const { x: left, y: top, width, height } = await box(), { cols, rows } = gridOf(view());
     await gm.page.mouse.click(left + (x + .5) * width / cols, top + (y + .5) * height / rows);
   };
   const turn = async (hero: LiveHero) => { await turnOf(stand, hero); await pass(); };

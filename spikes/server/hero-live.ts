@@ -52,7 +52,7 @@ import { createApp } from '@vtt/server/app.ts';
 import { monsterDetails } from '@vtt/server/srd/catalog.ts';
 import type { Cell, View } from '@vtt/shared/table/protocol.ts';
 import { trialPath } from '@vtt/shared/table/trial.ts';
-import { anyOf, find } from './find.ts';
+import { anyOf, find, gridOf } from './find.ts';
 import { emptyOnPurpose, liveHeroes, mark, marksOf, saidAloud, type LiveHero } from './hero-live-heroes.ts';
 import { Seat } from './seat.ts';
 import { TableWatch, type Recipient } from './hero-live-audit.ts';
@@ -833,7 +833,7 @@ export async function enterMap({ page }: Phone) {
 }
 /** A finger in the middle of the cell. The world of the field is its only child without a mark of its own. */
 export async function tapCell({ page, ear }: Screen, { x, y }: Cell) {
-  const box = (await find(page, 'next-field').locator('> div').first().boundingBox())!, view = page.viewportSize()!, { cols, rows } = ear.view!.grid!;
+  const box = (await find(page, 'next-field').locator('> div').first().boundingBox())!, view = page.viewportSize()!, { cols, rows } = gridOf(ear.view!);
   const at = { x: box.x + (x + .5) * box.width / cols, y: box.y + (y + .5) * box.height / rows };
   assert(at.x > 0 && at.y > 0 && at.x < view.width && at.y < view.height, `Клетка ${x}:${y} не на экране`);
   await page.touchscreen.tap(at.x, at.y);

@@ -7,15 +7,16 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { cols, coord, rows } from '../../packages/shared/src/table/protocol.ts';
 import { testId } from '../../packages/shared/src/table/test-ids.ts';
 import { figure, find, shows } from '../../spikes/server/find.ts';
 import { until } from '../../spikes/server/hero-live.ts';
-import { beginFight, callFight, handTurn, hands, openCampaigns, openTv, showCode, slotsLeft, turnAt } from '../../spikes/server/master.ts';
-import { closePrep, newScene, openPrep, openScene, pickMob, putMob, wall } from '../../spikes/server/prep-hand.ts';
+import { addMob, beginFight, callFight, chooseFigure, handTurn, hands, openCampaigns, openTv, showCode, slotsLeft, turnAt } from '../../spikes/server/master.ts';
+import { closePrep, newScene, openPrep, part, pull, toggle } from '../../spikes/server/prep-hand.ts';
+import { gridFeet } from '../../spikes/server/prep-shelf.ts';
 import { openTable, sheetTab } from '../../spikes/server/sheet-page.ts';
-import { aimedAt, atTable, battle, doIt, holdField, hud, myTurn, rollInitiative, tapField, takeSpell } from '../../spikes/server/hud.ts';
+import { aimedAt, atTable, battle, doIt, holdField, hud, myTurn, rollInitiative, said, tapField, takeSpell } from '../../spikes/server/hud.ts';
 
 // Synthetic legacy save. PHB 2014 pp. 29, 112–114.
 const hero = {
@@ -45,40 +46,66 @@ async function checkGridDetection(stand) {
     return canvas.toDataURL('image/png').split(',')[1];
   });
   await openPrep(stand);
-  await Promise.all([
+  // The table gives out only the picture of the scene that is open. Leaving before the last piece has come is a 404 in the console.
+  const tile = request => request.url().includes('/api/table/tiles/'), loading = new Set();
+  gm.on('request', request => { if (tile(request)) loading.add(request); });
+  for (const end of ['requestfinished', 'requestfailed']) gm.on(end, request => loading.delete(request));
+  async function drawn(act) {
+    const [, done] = await Promise.all([gm.waitForResponse(answer => tile(answer) && answer.ok()), act()]);
+    const pieces = find(find(gm, 'prep-editor'), 'map-tile');
+    await until('карта нарисована', async () => !loading.size && await pieces.count() > 0
+      && await pieces.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)));
+    return done;
+  }
+  await drawn(() => Promise.all([
     gm.waitForEvent('worker', worker => worker.url().startsWith(new URL('/assets/grid-worker-', gm.url()).href)),
     newScene(stand, 'Зал', { name: 'Зал.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }),
-  ]);
-  const { grid } = ear.view;
-  for (const [field, value] of [['cellPx', 64], ['originX', 17], ['originY', 23]]) {
-    assert(Math.abs(grid[field] - value) < 0.5, 'Ошибка измерения сетки ' + field + ' = ' + grid[field]);
-  }
-  assert.deepEqual([grid.cols, grid.rows], [18, 12]);
+  ]));
+  const measured = (cell, ...size) => {
+    const { grid } = ear.view;
+    for (const [field, value] of [['cellPx', cell], ['offsetX', 17], ['offsetY', 23]]) {
+      assert(Math.abs(grid[field] - value) < 0.5, 'Ошибка измерения сетки ' + field + ' = ' + grid[field]);
+    }
+    assert.deepEqual([grid.cols, grid.rows], size);
+  };
+  // No stated scale. Check both the 10 ft default and a one-to-one map.
+  measured(32, 36, 24);
+  assert.equal(await drawn(() => gridFeet(stand, 5)), '18×12');
+  measured(64, 18, 12);
   await closePrep(stand);
 }
 
-/** «Карта» → «Дверь»: щелчок открывает дверь или закрывает. */
-async function pressDoor(stand, x, y) {
-  const { page, ear } = stand.gm, before = JSON.stringify(ear.view.terrain);
+/** «Карта» посреди боя. Подготовка правит заготовку сцены: идущий бой её стен не увидит, они ждут следующего запуска. */
+async function onMap({ gm: { page, ear } }, mode, act) {
+  const before = JSON.stringify(ear.view.terrain);
   await page.keyboard.press('m');
-  await page.locator('[data-part=map] [data-id=door]').click();
-  const box = await find(find(page, 'next-gm'), 'next-field').locator('> div').first().boundingBox();
-  await page.mouse.click(box.x + x * box.width / cols, box.y + y * box.height / rows);
-  await until('дверь', () => JSON.stringify(ear.view.terrain) !== before);
+  await page.locator(`[data-part=map] [data-id=${mode}]`).click();
+  await act();
+  await until('правка карты: ' + mode, () => JSON.stringify(ear.view.terrain) !== before);
   await page.keyboard.press('Escape');
 }
+async function clickMap({ gm: { page } }, x, y) {
+  const box = await find(find(page, 'next-gm'), 'next-field').locator('> div').first().boundingBox();
+  await page.mouse.click(box.x + x * box.width / cols, box.y + y * box.height / rows);
+}
+/** Щелчок открывает дверь или закрывает. */
+const pressDoor = (stand, x, y) => onMap(stand, 'door', () => clickMap(stand, x, y));
 async function checkPassage(stand, tv, player) {
-  await openScene(stand, stand.gm.ear.view.locationName);
-  await wall(stand, [{ x: 5, y: 0 }, { x: 5, y: rows }]);
-  await wall(stand, [{ x: 5, y: 4 }, { x: 5, y: 5 }], 'door');
-  await closePrep(stand);
+  const { gm } = stand;
+  // The ends snap to the corners of the cells. The very edge of the map is the edge of the window.
+  await onMap(stand, 'wall', () => pull(gm, find(gm.page, 'next-gm'), { x: 5, y: .2 }, { x: 5, y: rows - .2 }));
+  assert.deepEqual(gm.ear.view.terrain.walls.map(w => [w.from, w.to]), [[{ x: 5, y: 0 }, { x: 5, y: rows }]]);
+  await onMap(stand, 'door', async () => {
+    await clickMap(stand, 5, 4.5);
+    await part(gm.page, 'door-cut').click();
+  });
   await find(player, 'terrain-layer', { walls: 3 }).getByTestId(testId('terrain-door-closed')).waitFor({ state: 'attached' });
 
   // PHB 2014 p. 192. No diagonal may cut through the jamb, so the only shortest
   // route from D4 passes through E5. The hero walks piece by piece.
   const walk = (x, y) => tapField(player, { x, y }, { cols, rows });
   await walk(5, 4);
-  await battle(player).getByRole('status').filter({ hasText: 'Нет прохода к этой клетке.' }).waitFor();
+  await said(player, /^\s*Нет прохода\s*$/).waitFor();
   await figure(tv, 'Мира · D5').waitFor();
   await pressDoor(stand, 5, 4.5);
   await tv.getByTestId(testId('terrain-door-open')).waitFor({ state: 'attached' });
@@ -98,35 +125,46 @@ async function checkBestiary(stand) {
   await find(gm, 'prep-screen').locator('[data-id=goblin]').first().getByRole('button').first().click();
   await card.getByRole('heading', { name: 'Действия', exact: true }).waitFor();
   const text = await card.innerText();
-  assert.match(text, /Маленький гуманоид/);
-  for (const value of [/Класс Доспеха\s*15\b/i, /Хиты\s*7\b/i]) assert.match(text, value);
-  assert.doesNotMatch(text, /[a-z]{3}/i);
-  await openScene(stand, ear.view.locationName);
-  const [id] = await putMob(stand, 'goblin', { x: 10, y: 7 }, { hidden: true, unknown: true });
-  await pickMob(stand, id);
-  await gm.locator('[data-part=tune]').first().click();
+  assert.match(text, /Маленький · Гуманоид/);
+  for (const [name, value] of [['ac', /^\s*15\s*$/], ['health', /^\s*7\/7\s*$/]]) assert.match(await part(card, name).first().innerText(), value);
+  // The only Latin letters are the names of the book and of its licence.
+  const source = 'SRD 5.1, с. 315 · CC BY 4.0';
+  assert(text.includes(source));
+  assert.doesNotMatch(text.replace(source, ''), /[a-z]{3}/i);
+  await closePrep(stand);
+  // Onto the map of the fight, and from the figure into its settings.
+  const id = await addMob(stand, 'goblin', { x: 10, y: 7 }, { hidden: true });
+  await part(await chooseFigure(stand, ear.view.tokens.find(t => t.id === id).name), 'open').click();
+  await part(gm, 'tune-open').click();
   const panel = gm.locator('[data-part=figure]'), goblin = () => ear.view.tokens.find(t => t.id === id);
   await panel.waitFor();
+  await toggle(panel, 'unknown', true);
+  await until('«???»', () => goblin().reveal?.name === false);
   assert.deepEqual([goblin().health.max, goblin().stats.ac, goblin().figure.size], [7, 15, 'small']);
   await panel.locator('[data-part=side] button').nth(2).click();
   await until('сторона', () => goblin().figure.side === 'neutral');
   await panel.locator('[data-part=wounds] button').nth(2).click();
   await until('полоска хитов', () => goblin().reveal.health === 'bar');
-  await closePrep(stand);
+  // Opened from the table, the editor leads straight back to it.
+  await part(find(gm, 'prep-screen'), 'back').first().click();
+  await find(gm, 'prep-screen').waitFor({ state: 'detached' });
+  await gm.keyboard.press('Escape');
   await figure(gm, { id }).and(gm.locator('[data-hidden]')).waitFor();
 }
 
-const dir = resolve(import.meta.dirname, '../../../work/windows');
+// Another program in the first argument, as in soak.mjs. windows-e2e.ts brings the one built for Linux.
+const exe = resolve(process.argv[2] ?? join(import.meta.dirname, '../../../work/windows/DndVtt-win-x64.exe'));
+const dir = dirname(exe);
 const cwd = scratch(dir, 'browser-');
 process.env.TMP = process.env.TEMP = cwd;
 const { chromium, devices } = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'))('playwright');
 // A hosted Windows runner renders GM, TV and phone together in software.
 // Keep the local time budget, but allow a cold render on shared CI machines.
 const hosted = process.env.GITHUB_ACTIONS === 'true';
-const child = spawn(join(dir, 'DndVtt-win-x64.exe'), ['--test-browser'], {
+const child = spawn(exe, ['--test-browser'], {
   env: {
     LOCALAPPDATA: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd,
-    SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32'),
+    ...process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, PATH: join(process.env.SystemRoot, 'System32') },
   },
   cwd, stdio: ['pipe', 'ignore', 'inherit', 'ipc'], timeout: hosted ? 240_000 : 80_000, windowsHide: true,
 });
@@ -259,7 +297,9 @@ try {
   const downloading = gm.waitForEvent('download');
   await panel('export').click();
   const bytes = readFileSync(await (await downloading).path());
-  assert(!bytes.includes(key) && !bytes.includes(hero.notes));
+  assert(!bytes.includes(key), 'Ключ мастера в архиве');
+  // Decided on 24 December, docs/rework/open.md: the notes of a player go into every copy. No screen but his own is told them, see frames below.
+  assert(bytes.includes(hero.notes), 'Архив потерял заметки игрока');
   await panel('import').setInputFiles({ name: 'test.zip', mimeType: 'application/zip', buffer: bytes });
   await panel('select').filter({ hasText: 'копия' }).click();
   const resume = frames.length;

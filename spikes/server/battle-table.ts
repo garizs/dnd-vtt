@@ -15,6 +15,7 @@ import type { LogEntry } from '@vtt/shared/table/game-log.ts';
 import type { Cell, Token, View } from '@vtt/shared/table/protocol.ts';
 import { asGm, callToFight, curtain, endFight, enterMap, joinByFile, makeCampaign, makeHero, makeLocation, openGuest, openHome, openPhone, shot, takeToGame,
   tapCell, turnPhone, until, ShortDone, type Phone, type Place, type Stand } from './hero-live.ts';
+import { gridOf } from './find.ts';
 import { dice as faces, throwDie } from './hero-live-dice.ts';
 import type { LiveHero } from './hero-live-heroes.ts';
 import { battle } from './hud.ts';
@@ -304,7 +305,7 @@ export async function settle(f: Fight) {
 }
 /** Куда можно поставить призванного, ближние первыми: клетка, где свободны и она, и соседние под крупного. Клетка самого призывателя занята. */
 function freeNear(f: Fight, { x, y }: Cell, range = 60): Cell[] {
-  const { tokens, grid } = viewOf(f), { cols, rows } = grid!, taken = (at: Cell) => tokens.some(t => !t.away && at.x >= t.x && at.x < t.x + span(t) && at.y >= t.y && at.y < t.y + span(t));
+  const view = viewOf(f), { tokens } = view, { cols, rows } = gridOf(view), taken = (at: Cell) => tokens.some(t => !t.away && at.x >= t.x && at.x < t.x + span(t) && at.y >= t.y && at.y < t.y + span(t));
   const far = Math.max(1, Math.floor(range / 5)), list: Cell[] = [];
   for (let dx = -far; dx <= far; dx++) for (let dy = -far; dy <= far; dy++) list.push({ x: x + dx, y: y + dy });
   list.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
@@ -312,7 +313,7 @@ function freeNear(f: Fight, { x, y }: Cell, range = 60): Cell[] {
 }
 /** Первая из клеток, до которой дотянется палец: ближнюю часто накрывает табличка самого вопроса. */
 async function openCell({ page, ear }: Pick<Phone, 'page' | 'ear'>, list: readonly Cell[]): Promise<Cell | undefined> {
-  const field = page.getByTestId(testId('next-field')), box = (await field.locator('> div').first().boundingBox())!, { cols, rows } = ear.view!.grid!, { width, height } = page.viewportSize()!;
+  const field = page.getByTestId(testId('next-field')), box = (await field.locator('> div').first().boundingBox())!, { cols, rows } = gridOf(ear.view!), { width, height } = page.viewportSize()!;
   const spots = list.map(({ x, y }) => ({ x: box.x + (x + .5) * box.width / cols, y: box.y + (y + .5) * box.height / rows }));
   return list[await field.evaluate((el, { spots, width, height }) => spots.findIndex(({ x, y }) => x > 4 && y > 4 && x < width - 4 && y < height - 4 && el.contains(el.ownerDocument.elementFromPoint(x, y))), { spots, width, height })];
 }
@@ -365,7 +366,7 @@ async function atDesk(f: Fight, q: Prompt, choice?: string) {
 }
 /** Клетка на поле мастера. */
 export async function clickCell(f: Fight, { x, y }: Cell) {
-  const { page, ear } = f.stand.gm, field = page.getByTestId(testId('next-field')), { cols, rows } = ear.view!.grid!;
+  const { page, ear } = f.stand.gm, field = page.getByTestId(testId('next-field')), { cols, rows } = gridOf(ear.view!);
   const spot = async () => { const box = (await field.locator('> div').first().boundingBox())!; return [box.x + (x + .5) * box.width / cols, box.y + (y + .5) * box.height / rows] as const; };
   let at = await spot();
   // Клетку закрыла панель или край экрана: мастер отъезжает колесом, как за столом.
@@ -384,7 +385,7 @@ const fits = (c: BattleCard, d: Deed) => d.id ? c.id === d.id : (typeof d.use ==
 const middle = (t: Token): Cell => ({ x: t.x, y: t.y });
 /** Куда бросить область, чтобы задеть врагов и не задеть своих. */
 export const amid = (reach: number) => (view: View, me: Token): Cell | undefined => {
-  const cells = Array.from({ length: (view.grid?.cols ?? 0) * (view.grid?.rows ?? 0) }, (_, i) => ({ x: i % view.grid!.cols, y: Math.floor(i / view.grid!.cols) }));
+  const { cols, rows } = gridOf(view), cells = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) }));
   const worth = (at: Cell) => view.tokens.filter(t => !t.defeated && near(t, at) < reach).reduce((n, t) => n + (sideOf(t) === sideOf(me) ? -5 : 1), 0);
   return cells.map(at => ({ at, n: worth(at) })).sort((a, b) => b.n - a.n)[0]?.at;
 };
@@ -405,7 +406,7 @@ function touches(f: Fight, me: Token, card: BattleCard, to: Whom = 'foe', count 
   }
   const at = pool.find(t => aim.range === undefined || near(me, t) * 5 <= aim.range) ?? (aim.fromSelf || aim.direction ? pool[0] : undefined);
   if (!at) return;
-  const point = middle(at), side = { x: point.x, y: Math.min((view.grid?.rows ?? 9) - 1, point.y + 1) };
+  const point = middle(at), side = { x: point.x, y: Math.min(gridOf(view).rows - 1, point.y + 1) };
   return aim.direction && !aim.fromSelf ? [point, side] : aim.kind === 'cells' || aim.kind === 'path' ? [point, side].slice(0, Math.max(1, aim.min ?? 1)) : [point];
 }
 /** Телефон, с которого ходит фигура: свой у героя, хозяина у спутника. Героя, которым владеет другой, и чужих водит мастер. */
@@ -481,7 +482,7 @@ async function press(page: Page, button: Locator, what: string) {
 
 /** Клетка под пальцем. Если её закрыла табличка или край, карту сперва сдвигают двумя пальцами. */
 export async function touchCell(phone: Phone, cell: Cell) {
-  const { page, ear } = phone, world = page.getByTestId(testId('next-field')).locator('> div').first(), { cols, rows } = ear.view!.grid!, { width, height } = page.viewportSize()!;
+  const { page, ear } = phone, world = page.getByTestId(testId('next-field')).locator('> div').first(), { cols, rows } = gridOf(ear.view!), { width, height } = page.viewportSize()!;
   for (let n = 0; n < 4; n++) {
     const box = (await world.boundingBox())!, x = box.x + (cell.x + .5) * box.width / cols, y = box.y + (cell.y + .5) * box.height / rows;
     const free = x > 4 && y > 4 && x < width - 4 && y < height - 4 && await page.getByTestId(testId('next-field')).evaluate((el, at) => el.contains(el.ownerDocument.elementFromPoint(at.x, at.y)), { x, y });

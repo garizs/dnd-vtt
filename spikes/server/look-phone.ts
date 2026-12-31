@@ -3,6 +3,7 @@
  * Для «стало» в конце добавить слово стало. */
 import { clickCell, gather, heroOf, settle, tokenOf, viewOf } from './battle-table.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
+import { gridOf } from './find.ts';
 import { live, network, until } from './hero-live.ts';
 import { dice as faces } from './hero-live-dice.ts';
 import { battle } from './hud.ts';
@@ -49,7 +50,7 @@ await live(async stand => {
       } else {
         // Мастер тащит огра мышью по своему экрану, как за столом.
         const gmPage = stand.gm.page; await gmPage.keyboard.press('Escape');
-        const box = (await gmPage.getByTestId(testId('next-field')).locator('> div').first().boundingBox())!, { cols, rows } = viewOf(f).grid!, o = viewOf(f).tokens.find(one => one.id === ogre)!;
+        const box = (await gmPage.getByTestId(testId('next-field')).locator('> div').first().boundingBox())!, { cols, rows } = gridOf(viewOf(f)), o = viewOf(f).tokens.find(one => one.id === ogre)!;
         const px = (x: number, y: number) => [box.x + x * box.width / cols, box.y + y * box.height / rows] as const;
         await gmPage.mouse.move(...px(o.x + 1, o.y + 1)); await gmPage.mouse.down(); await gmPage.mouse.move(...px(9, 5), { steps: 8 }); await gmPage.mouse.up();
       }

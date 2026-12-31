@@ -9,20 +9,26 @@ import { archiveFiles, checkPaths } from '../../packages/desktop/src/build-check
 import unpack from '../../packages/desktop/src/runtime.cjs';
 import { sheetFiles } from './sheet.mjs';
 
-if (process.platform !== 'win32' || process.arch !== 'x64' || !process.versions.node.startsWith('26.')) {
+// --trial <folder>: the same program for Linux, for spikes/server/windows-e2e.ts alone. Never published.
+const trial = process.platform === 'linux' && process.argv[2] === '--trial' && process.argv[3];
+if (!trial && (process.platform !== 'win32' || process.arch !== 'x64') || process.arch !== 'x64' || !process.versions.node.startsWith('26.')) {
   throw Error('Для сборки требуется Node.js 26 x64 на Windows.');
 }
 const tools = import.meta.dirname;
 const packages = resolve(tools, '../../packages');
 const desktop = join(packages, 'desktop/src');
 const sheet = sheetFiles().files;
-const output = resolve(tools, '../../../work/windows');
+const output = trial ? resolve(trial) : resolve(tools, '../../../work/windows');
 mkdirSync(output, { recursive: true });
 const work = scratch(output, 'build-');
-const exe = join(output, 'DndVtt-win-x64.exe');
+const program = trial ? 'DndVtt-linux-x64' : 'DndVtt-win-x64.exe';
+const exe = join(output, program);
+const native = trial ? ['@img/sharp-linux-x64', '@img/sharp-libvips-linux-x64'] : ['@img/sharp-win32-x64'];
 const files = new Map();
 const notices = new Map();
 const read = path => readFileSync(path, 'utf8');
+// README.md or readme.md is all the same to Windows.
+const named = (dir, file) => join(dir, readdirSync(dir).find(f => f.toLowerCase() === file.toLowerCase()) ?? file);
 const add = (name, path) => files.set(name.replaceAll('\\', '/'), readFileSync(path));
 
 function walk(dir, take) {
@@ -54,14 +60,14 @@ function dependency(name, parent, sub = '', browser = false) {
   if (browser ? notices.has(id) : installed.get(dest) === id) return;
   if (!browser) installed.set(dest, id);
   const license = readdirSync(path).filter(f => /^(licen[cs]e|copying|notice)([.-].+)?$/i.test(f));
-  if (!license.length || name === '@img/sharp-win32-x64') license.push('README.md');
-  notices.set(id, [id + ' — ' + pkg.license, ...license.map(file => read(join(path, file)))].join('\n'));
+  if (!license.length || native.includes(name)) license.push('README.md');
+  notices.set(id, [id + ' — ' + pkg.license, ...license.map(file => read(named(path, file)))].join('\n'));
   if (!browser) walk(path, (file, base) => {
-    if (/\.(js|cjs|mjs|json|dll|node|wasm)$/i.test(base) || license.includes(base)) {
+    if (/\.(js|cjs|mjs|json|dll|node|wasm|so[.\d]*)$/i.test(base) || license.includes(base)) {
       add(join(dest, relative(path, file)), file);
     }
   });
-  if (name === 'sharp') dependency('@img/sharp-win32-x64', path, dest);
+  if (name === 'sharp') for (const pkg of native) dependency(pkg, path, dest);
   for (const dep of Object.keys(pkg.dependencies ?? {})) dependency(dep, path, dest, browser);
 }
 
@@ -73,7 +79,7 @@ files.set('www/NOTICE.txt', Buffer.from([
   'Русский перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM) https://rules.omnisgm.com — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. Для бестиария адаптированы формулировки и терминология, исправлены расхождения с исходником. Источник https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1',
   'В описаниях доспехов, вместимости контейнеров, отдельных предметов и заклинаний использован перевод SRD 5.1 © 2026 Petr Radilov (OmnisGM), CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/. Текст сверен с оригиналом и адаптирован к терминологии листа. Источник — https://github.com/OmnisGM-App/OmnisGM-Rules/tree/269e35d671f9aff0f45aeaab74fbd9fd904bc62d/src/dnd/srd-5.1/ru',
   sheet.get('NOTICE.md').toString(), 'Node.js ' + process.version,
-  read(join(dirname(process.execPath), 'LICENSE')), ...notices.values(),
+  read([join(dirname(process.execPath), 'LICENSE'), join(dirname(process.execPath), '../LICENSE')].find(existsSync)), ...notices.values(),
 ].join('\n\n').replaceAll('\r\n', '\n')));
 
 // Ship the import graph, never the workspace, diagnostics or a developer's data.
@@ -129,7 +135,7 @@ if (!worker || !files.has('www' + worker)) throw Error('Нужна свежая 
 for (const [path, data] of sheet) files.set('www/sheet/' + path, data);
 
 const bundle = join(work, 'runtime.gz');
-const check = checkPaths([homedir(), work, packages]);
+const check = checkPaths([...trial ? [] : [homedir()], work, packages]);
 for (const bytes of files.values()) check(bytes);
 writeFileSync(bundle, archiveFiles(files));
 const config = join(work, 'sea.json');
@@ -147,9 +153,9 @@ const hash = createHash('sha256').update(bytes).digest('hex');
 // A scratch volume can differ from the release volume. Publish the verified
 // bytes beside the destination so the final switch remains atomic.
 const next = exe + '.' + crypto.randomUUID() + '.tmp';
-writeFileSync(next, bytes, { flag: 'wx' });
+writeFileSync(next, bytes, { flag: 'wx', mode: 0o755 });
 try { renameSync(next, exe); }
 catch (error) { unlinkSync(next); throw error; }
-writeFileSync(exe + '.sha256', hash + '  DndVtt-win-x64.exe\n');
+writeFileSync(exe + '.sha256', hash + '  ' + program + '\n');
 writeFileSync(join(output, 'Запуск.txt'), '\uFEFF' + read(join(tools, 'Запуск.txt')).replace(/\r?\n/g, '\r\n'));
 console.log(exe, hash);

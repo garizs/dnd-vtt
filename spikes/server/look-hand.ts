@@ -8,6 +8,7 @@ import type { Page } from 'playwright';
 import type { Cell, Command, Token, View } from '@vtt/shared/table/protocol.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
 import { monsterDetails } from '../../packages/server/src/srd/catalog.ts';
+import { gridOf } from './find.ts';
 import { say, settle, viewOf, type Fight } from './battle-table.ts';
 import { asGm, tapCell, until, type Phone } from './hero-live.ts';
 import { battle } from './hud.ts';
@@ -41,7 +42,7 @@ export const pageOf = (t: Take, key: string) => battle(t.page).getByRole('naviga
 export const home = async (t: Take) => { await battle(t.page).locator('[data-part=home]').tap(); await t.page.waitForTimeout(650); };
 /** Палец в клетку. Лежит под панелью — так и сказать: это и есть то, что ищут. */
 export async function touch(t: Take, cell: Cell) {
-  const { page, phone } = t, world = page.getByTestId(testId('next-field')).locator('> div').first(), { cols, rows } = phone.ear.view!.grid!, box = (await world.boundingBox())!;
+  const { page, phone } = t, world = page.getByTestId(testId('next-field')).locator('> div').first(), { cols, rows } = gridOf(phone.ear.view!), box = (await world.boundingBox())!;
   const x = box.x + (cell.x + .5) * box.width / cols, y = box.y + (cell.y + .5) * box.height / rows;
   if (!await page.getByTestId(testId('next-field')).evaluate((el, p) => el.contains(el.ownerDocument.elementFromPoint(p.x, p.y)), { x, y })) {
     // Так сделает и человек: чью фигуру закрыло, того берут за портрет в очереди.

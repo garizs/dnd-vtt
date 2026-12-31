@@ -1,0 +1,605 @@
+{
+ "kind": "dnd-game",
+ "version": 1,
+ "transferId": "stand-mira",
+ "exportedAt": 1798684081867,
+ "character": {
+  "v": 1,
+  "id": "mira",
+  "name": "Мира",
+  "createdAt": 1798684079971,
+  "updatedAt": 1798684079971,
+  "created": true,
+  "raceId": "human",
+  "subraceId": null,
+  "backgroundId": null,
+  "classes": [
+   {
+    "classId": "wizard",
+    "subclassId": "evocation",
+    "level": 5,
+    "hpRolls": []
+   }
+  ],
+  "base": {
+   "str": 7,
+   "dex": 15,
+   "con": 11,
+   "int": 17,
+   "wis": 11,
+   "cha": 9
+  },
+  "raceBonusChoice": [],
+  "hpMethod": "average",
+  "asi": {},
+  "skills": [],
+  "expertise": [],
+  "extraProfs": [],
+  "languages": [],
+  "choices": {},
+  "spells": [
+   {
+    "id": "mage-hand",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "ray-of-frost",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "fire-bolt",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "light",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "magic-missile",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "mage-armor",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "shield",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "detect-magic",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "sleep",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "web",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "misty-step",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "invisibility",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "fireball",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "fly",
+    "classId": "wizard",
+    "prepared": true
+   },
+   {
+    "id": "burning-hands",
+    "classId": "wizard",
+    "prepared": true
+   }
+  ],
+  "inventory": [
+   {
+    "uid": "dagger",
+    "baseId": "dagger",
+    "magicId": null,
+    "custom": null,
+    "qty": 1,
+    "equipped": true,
+    "attuned": false
+   },
+   {
+    "uid": "potion",
+    "baseId": null,
+    "magicId": "potion-of-healing",
+    "custom": null,
+    "qty": 2,
+    "equipped": false,
+    "attuned": false
+   }
+  ],
+  "money": {
+   "cp": 0,
+   "sp": 0,
+   "ep": 0,
+   "gp": 0,
+   "pp": 0
+  },
+  "xp": 0,
+  "hp": {
+   "current": 21,
+   "temp": 0,
+   "maxOverride": null
+  },
+  "hitDiceUsed": {},
+  "deathSaves": {
+   "ok": 0,
+   "fail": 0
+  },
+  "slotsUsed": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "pactUsed": 0,
+  "used": {
+   "arcane-recovery": 0
+  },
+  "conditions": [],
+  "exhaustion": 0,
+  "concentration": null,
+  "inspiration": false,
+  "toggles": {},
+  "log": [],
+  "notes": "",
+  "player": "",
+  "alignment": null
+ },
+ "profile": {
+  "version": 1,
+  "characterId": "mira",
+  "inventory": [
+   {
+    "uid": "dagger",
+    "baseId": "dagger",
+    "magicId": null,
+    "custom": null,
+    "qty": 1,
+    "equipped": true,
+    "attuned": false
+   },
+   {
+    "uid": "potion",
+    "baseId": null,
+    "magicId": "potion-of-healing",
+    "custom": null,
+    "qty": 2,
+    "equipped": false,
+    "attuned": false
+   }
+  ],
+  "money": {
+   "cp": 0,
+   "sp": 0,
+   "ep": 0,
+   "gp": 0,
+   "pp": 0
+  },
+  "xp": 0,
+  "name": "Мира",
+  "level": 5,
+  "speed": 30,
+  "ac": 13,
+  "size": "medium",
+  "passivePerception": 11,
+  "initiative": 3,
+  "hp": {
+   "current": 21,
+   "max": 27,
+   "temp": 0
+  },
+  "slots": {
+   "max": [
+    4,
+    3,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "used": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "pact": null,
+  "resources": [
+   {
+    "id": "arcane-recovery",
+    "max": 1,
+    "used": 0,
+    "reset": "long",
+    "unlimited": false
+   }
+  ],
+  "checks": {
+   "str": -1,
+   "dex": 3,
+   "con": 1,
+   "int": 4,
+   "wis": 1,
+   "cha": 0
+  },
+  "saves": {
+   "str": -1,
+   "dex": 3,
+   "con": 1,
+   "int": 7,
+   "wis": 4,
+   "cha": 0
+  },
+  "skills": {
+   "acrobatics": 3,
+   "animal-handling": 1,
+   "arcana": 4,
+   "athletics": -1,
+   "deception": 0,
+   "history": 4,
+   "insight": 1,
+   "intimidation": 0,
+   "investigation": 4,
+   "medicine": 1,
+   "nature": 4,
+   "perception": 1,
+   "performance": 0,
+   "persuasion": 0,
+   "religion": 4,
+   "sleight-of-hand": 3,
+   "stealth": 3,
+   "survival": 1
+  },
+  "attacksPerAction": 1,
+  "attacks": [
+   {
+    "id": "dagger",
+    "toHit": 6,
+    "damage": "1к4 + 3",
+    "critFrom": 20,
+    "offHand": false,
+    "reach": 5,
+    "range": {
+     "normal": 20,
+     "long": 60
+    },
+    "damageType": "piercing",
+    "base": "dagger",
+    "ability": "dex",
+    "magical": false
+   }
+  ],
+  "abilities": [
+   {
+    "id": "arcane-recovery#0",
+    "key": "arcane-recovery",
+    "economy": "free",
+    "perTurn": null,
+    "addsAction": false,
+    "cost": null
+   },
+   {
+    "id": "evocation-savant#0",
+    "key": "evocation-savant",
+    "economy": "none",
+    "perTurn": null,
+    "addsAction": false,
+    "cost": null
+   },
+   {
+    "id": "sculpt-spells#0",
+    "key": "sculpt-spells",
+    "economy": "none",
+    "perTurn": null,
+    "addsAction": false,
+    "cost": null
+   }
+  ],
+  "spells": [
+   {
+    "id": "mage-hand",
+    "classId": "wizard",
+    "level": 0,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "ray-of-frost",
+    "classId": "wizard",
+    "level": 0,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "fire-bolt",
+    "classId": "wizard",
+    "level": 0,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "light",
+    "classId": "wizard",
+    "level": 0,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "magic-missile",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "mage-armor",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "detect-magic",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "action",
+    "concentration": true,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": true,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "burning-hands",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": {
+     "ability": "dex",
+     "dc": 15
+    },
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "sleep",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "shield",
+    "classId": "wizard",
+    "level": 1,
+    "economy": "reaction",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "invisibility",
+    "classId": "wizard",
+    "level": 2,
+    "economy": "action",
+    "concentration": true,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "web",
+    "classId": "wizard",
+    "level": 2,
+    "economy": "action",
+    "concentration": true,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "misty-step",
+    "classId": "wizard",
+    "level": 2,
+    "economy": "bonus",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "fireball",
+    "classId": "wizard",
+    "level": 3,
+    "economy": "action",
+    "concentration": false,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": {
+     "ability": "dex",
+     "dc": 15
+    },
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   },
+   {
+    "id": "fly",
+    "classId": "wizard",
+    "level": 3,
+    "economy": "action",
+    "concentration": true,
+    "attack": 7,
+    "ability": "int",
+    "mod": 4,
+    "dc": 15,
+    "save": null,
+    "resourceId": null,
+    "fixedSlot": null,
+    "ritual": false,
+    "ritualOnly": false,
+    "feature": null
+   }
+  ],
+  "concentration": null,
+  "intelligence": 18
+ },
+ "profileVersion": 2
+}

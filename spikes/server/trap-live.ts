@@ -7,7 +7,7 @@
  */
 import { strict as assert } from 'node:assert';
 import type { Cell } from '@vtt/shared/table/protocol.ts';
-import { find } from './find.ts';
+import { find, gridOf } from './find.ts';
 import { answer, asGm, curtain, enterMap, joinByFile, live, makeCampaign, makeHero, makeLocation, openHome, openPhone, shot, tapCell, takeToGame, turnPhone, until, type Phone, type Screen } from './hero-live.ts';
 
 const at = (x: number, y: number): Cell => ({ x, y }), before = process.argv.includes('--before'), trap = at(5, 4);
@@ -67,7 +67,7 @@ await live(async stand => {
   await find(page, 'next-gm').waitFor();
   await page.waitForTimeout(1000);
   await tool();
-  const field = find(page, 'next-field').locator('> div').first(), box = (await field.boundingBox())!, { cols, rows } = gm.ear.view!.grid!;
+  const field = find(page, 'next-field').locator('> div').first(), box = (await field.boundingBox())!, { cols, rows } = gridOf(gm.ear.view!);
   await page.mouse.click(box.x + (trap.x + .5) * box.width / cols, box.y + (trap.y + .5) * box.height / rows);
   await until('ловушка стоит', () => gm.ear.view!.field?.length);
   await shot(stand, gm, 'поставил ловушку');
