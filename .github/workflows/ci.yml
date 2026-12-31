@@ -97,7 +97,7 @@ jobs:
             exit 0
           fi
           gh release create "windows-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" \
-            --repo "$GITHUB_REPOSITORY" --target 5f7f0b18894d4f0bbc72d3d4a694a7939185ed60 --latest \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "DndVtt для Windows x64 · сборка $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
-            --notes "Распакуйте архив и откройте Запуск.txt. EXE без цифровой подписи. Встроенный лист содержит каталог SRD. [Исходники листа](https://github.com/garizs/dnd-sheet/tree/$SHEET_SHA)." \
+            --notes "[Руководство мастера](https://garizs.github.io/dnd-vtt/). Распакуйте архив и откройте Запуск.txt. EXE без цифровой подписи. Встроенный лист содержит каталог SRD. [Исходники листа](https://github.com/garizs/dnd-sheet/tree/$SHEET_SHA)." \
             DndVtt-win-x64.zip DndVtt-win-x64.zip.sha256
