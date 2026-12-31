@@ -1,3 +1,4 @@
+export { insertByScore, sortInitiative, type Tie } from '@garizs/dnd-core/order';
 export type Initiative = {
   order: string[];
   round: number;
@@ -48,18 +49,18 @@ export function advanceInitiative(state: Initiative, active: string, skipped?: R
   };
 }
 
-/** Remove hidden/deleted ids and append new ones; only an absent or skipped active turn advances. */
+/** Remove ids that have left and append new ones; only an absent or skipped active turn advances. */
 export function reconcileInitiative(
   state: Initiative,
   active: string,
-  visibleIds: string[],
+  roster: string[],
   skipped?: ReadonlySet<string>,
 ): Transition {
-  const visible = new Set(visibleIds);
+  const present = new Set(roster);
   const previous = new Set(state.order);
-  const additions = [...visible].filter(id => !previous.has(id));
-  const order = [...state.order.filter(id => visible.has(id)), ...additions];
-  const eligible = (id: string) => visible.has(id) && !skipped?.has(id);
+  const additions = [...present].filter(id => !previous.has(id));
+  const order = [...state.order.filter(id => present.has(id)), ...additions];
+  const eligible = (id: string) => present.has(id) && !skipped?.has(id);
   if (!order.some(eligible)) return { initiative: null, turn: null };
 
   let turn = active;
@@ -92,14 +93,4 @@ export function editInitiative(
   if (!Object.entries(scores).every(([id, score]) => participants.has(id)
     && Number.isInteger(score) && score >= -999 && score <= 999)) return null;
   return { order: [...order], round: state.round, scores: scoresFor(order, scores) };
-}
-
-/** PHB 2014 p. 189. Scores descend. Preserve the table's order for ties and put missing scores last. */
-export function sortInitiative(order: string[], scores: Record<string, number>): string[] {
-  return [...order].sort((a, b) => {
-    const aScored = Object.hasOwn(scores, a);
-    const bScored = Object.hasOwn(scores, b);
-    if (aScored !== bScored) return aScored ? -1 : 1;
-    return aScored ? scores[b]! - scores[a]! : 0;
-  });
 }

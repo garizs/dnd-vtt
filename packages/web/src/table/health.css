@@ -1,29 +1,15 @@
-.health-button {
-  position: relative; overflow: hidden;
-  flex: 0 0 auto; gap: 5px; min-height: 42px; padding: 5px 7px;
-  border-color: #4c5350; background: #26312e; color: #b4e5ca; font-size: 12px;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.health-button > svg { width: 15px; height: 15px; }
-.health-mini-bar { position: absolute; inset: auto 0 0; height: 3px; background: #101a1b; }
-.health-mini-bar > span { display: block; height: 100%; background: #81c7a2; }
-.health-button-values { display: grid; gap: 1px; line-height: 1.25; text-align: right; }
-.health-button-values strong { font-size: 14px; }
-.health-button-max { color: #b4c4bc; font-size: 11px; font-weight: 400; }
-.health-button-temp { display: flex; justify-content: flex-end; align-items: center; gap: 2px; color: #9ecbff; font-size: 11px; }
-.health-button-temp svg { width: 10px; height: 10px; }
-.health-button.health-empty { color: #ffb4a5; background: #3b2c29; border-color: #725047; }
-.phone header > .health-button { margin-left: auto; }
 dialog:has(> .health-editor) > header { justify-content: space-between; }
 .health-editor { display: grid; gap: 14px; min-width: 0; }
-.health-death { display: grid; gap: 7px; padding: 12px; border: 1px solid #865446; border-radius: 10px; background: #332623; }
+.health-death { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 12px; border: 1px solid #865446; border-radius: 10px; background: #332623; }
 .health-death strong { color: #ffbdac; }
+.health-death > button { min-height: 44px; margin-left: auto; }
 .health-death small { line-height: 1.35; }
+.health-death .roll-sum { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.health-death .roll-sum b { padding: 0; background: none; border-radius: 0; color: inherit; font-size: inherit; }
 .health-editor p { margin: 0; font-size: 14px; }
 .health-editor .health-critical { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.health-critical > small { margin-left: auto; font-size: 13px; }
 .health-editor .health-critical input { width: 20px; height: 20px; min-height: 0; accent-color: var(--gold); }
-.health-broadcast small { display: block; margin-top: 3px; color: var(--muted); }
-.health-broadcast:has(:checked) { color: var(--gold); }
 .health-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .health-person > svg { color: #f3a497; }
 .health-person strong { overflow-wrap: anywhere; min-width: 0; }
@@ -57,7 +43,6 @@ dialog:has(> .health-editor) > header { justify-content: space-between; }
 .health-preview-damage .health-value > strong { color: #ffc4ad; }
 .health-preview-temp { background: #202e3d; border-color: #445d7a; }
 .health-save { min-height: 48px; }
-.health-shortcut { text-align: center; font-size: 12px; }
 .health-management { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; border-top: 1px solid var(--edge); padding-top: 8px; }
 .health-management button:only-child { grid-column: 1 / -1; }
 .health-management button { min-height: 42px; font-size: 13px; }

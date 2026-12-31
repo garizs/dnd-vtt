@@ -7,6 +7,7 @@ import type { MapTiles } from '../src/map-tiles.ts';
 import { deployment } from '../src/figures.ts';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { footprint, overlaps, type Figure } from '@vtt/shared/table/footprint.ts';
+import { groupCollision } from '@vtt/shared/table/groups.ts';
 import { colors, command, defaultGrid, type Token, type Command } from '@vtt/shared/table/protocol.ts';
 
 const large: Figure = { size: 'large', facing: 135, side: 'party' };
@@ -88,7 +89,7 @@ it('redacts a figure, its target and the active turn as soon as a distant square
   expect(await gm.send({ type: 'signal', context: gm.view.locationId, points: [mob.at] })).toMatchObject({ reason: 'access' });
 });
 
-it('refuses invalid dimensions in commands or a restored campaign, including overlaps in the interior', () => {
+it('refuses invalid dimensions in commands or a restored campaign, and finds overlaps in the interior', () => {
   const campaign = loadCampaign();
   const scene = currentScene(campaign);
   const token = scene.tokens[0]!;
@@ -100,7 +101,9 @@ it('refuses invalid dimensions in commands or a restored campaign, including ove
   expect(footprint(token)).toHaveLength(4);
   expect(saved).not.toThrow();
   token.figure = { ...large, size: 'huge' };
-  expect(saved).toThrow(/клетку/);
+  // Groups still see the overlap inside of the square. A save takes it: the table itself may stop a figure in the space of another.
+  expect(groupCollision(scene.tokens, new Set(), false)).toBeDefined();
+  expect(saved).not.toThrow();
   token.x = 15;
   expect(saved).toThrow(/вне карты/);
 });

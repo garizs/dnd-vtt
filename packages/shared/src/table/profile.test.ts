@@ -49,7 +49,8 @@ it('rejects saved sheets, private fields and client-supplied seat or turn state 
   reject(
     { version: 2 }, { player: 'private' }, { notes: '' }, { portrait: 'private' }, { key: 'seat' },
     { chars: {} }, { turn: {} }, { actions: {} }, { revision: 1 }, { hp: { ...hero.hp, note: 'private' } },
-    { attacks: [{ ...attack, name: 'private' }] }, { spells: [{ ...spell, description: 'private' }] },
+    { attacks: [{ ...attack, description: 'private' }] }, { attacks: [{ ...attack, name: 'Две\nстроки' }] }, { attacks: [{ ...attack, name: 'я'.repeat(121) }] }, { spells: [{ ...spell, description: 'private' }] },
+    { attacks: [{ ...attack, art: 'data:image/jpeg;base64,AA==' }] }, { abilities: [{ ...ability, name: 'a\nb' }] },
     { resources: [{ ...resource, notes: [] }] }, { skills: { ...hero.skills, extra: 1 } },
     { checks: { str: 1 } }, { saves: { ...stats, wis: null } }, { skills: { ...hero.skills, arcana: '8' } },
     { checks: { ...stats, ['__proto__']: 5 } }, { ['__proto__']: {} },
@@ -72,6 +73,18 @@ it('enforces table bounds and integer inputs without coercion (PHB 2014 pp. 7, 1
     { attacks: [{ ...attack, critFrom: 21 }] }, { abilities: [{ ...ability, perTurn: 0 }] },
     { spells: [{ ...spell, save: { ability: 'strength', dc: 14 } }] }, { abilities: [{ ...ability, economy: 'turn' }] },
   );
+});
+
+it('takes the owner\'s words of an item apart from its mechanics, and does without them', () => {
+  const sword = { uid: 'sword', baseId: 'longsword', magicId: null, custom: null, stats: { magical: true }, qty: 1, equipped: true, attuned: false };
+  const pack = { money: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, xp: 0 };
+  for (const own of [{ name: 'Вдова', weight: 2.5, effect: 'Тлеет\nв темноте', effectDice: '2d6' }, { name: 'Вдова' }, {}, undefined]) {
+    const row = own ? { ...sword, own } : sword;
+    expect(heroProfile.parse({ ...hero, ...pack, inventory: [row] }).inventory).toEqual([row]);
+  }
+  for (const own of [{ name: '' }, { name: 'я'.repeat(129) }, { weight: -1 }, { effect: 'я'.repeat(2049) }, { effectDice: '999d9' }, { notes: 'Дневник' }]) {
+    reject({ ...pack, inventory: [{ ...sword, own }] });
+  }
 });
 
 it('validates damage with the table dice parser and accepts the flat damage produced by the sheet', () => {

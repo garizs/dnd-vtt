@@ -1,0 +1,33 @@
+/* The lobby: the heroes at the left, how to come in at the right. The rows and the questions are those of gm-players.css. */
+.prep-lobby-top > h1 { margin: 0; font: 700 24px/1.2 var(--mobile-font-title); }
+.prep-lobby { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; min-height: 0; }
+.prep-lobby-people, .prep-lobby-invite { box-sizing: border-box; min-width: 0; min-height: 0; padding: 14px 18px; border: 1px solid var(--ui-edge); border-radius: 18px; background: var(--ui-panel); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.prep-lobby-people .gm-players-list { max-width: 1180px; margin: 0; padding: 0; border: 0; overflow: visible; }
+.prep-lobby-people .gm-players-note > button { min-height: max(30px, var(--mobile-target)); margin-left: 6px; padding: 2px 12px; font-size: 13px; }
+.prep-lobby-invite { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.prep-lobby-invite .invitation { display: grid; justify-items: center; text-align: center; }
+/* The QR gives way on a low window: everything about coming in stays in sight. */
+.prep-lobby-invite .invitation img { width: clamp(120px, 100dvh - 560px, 290px); height: auto; border-radius: 10px; }
+.prep-lobby-invite .invitation small { font-size: 14px; overflow-wrap: anywhere; }
+.prep-lobby-invite .gm-players-net { display: block; margin: 0; }
+.prep-lobby-invite .gm-players-net > [data-field-label] { display: grid; }
+.prep-lobby-invite small { color: var(--mobile-secondary); font-size: 13px; line-height: 1.35; }
+.prep-lobby-made { max-width: 1140px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ui-edge); border-radius: 12px; background: var(--ui-panel-low); color: var(--mobile-positive); overflow-wrap: anywhere; }
+
+.prep-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 20px; box-sizing: border-box; max-width: 1180px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--mobile-gold); border-radius: 14px; background: var(--ui-panel-low); }
+.prep-hero > :is(.tb-body-photos, .gm-players-error, .prep-hero-acts) { grid-column: 1 / -1; margin: 0; }
+.prep-hero > .tb-body-photos { max-height: 100px; overflow: auto; }
+.prep-hero-face { display: flex; align-items: center; gap: 12px; }
+.prep-hero-face .tb-file { padding: 0 14px; }
+.prep-hero-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 20px; }
+.prep-hero-fields > [data-field-label] { flex: 1 1 240px; margin: 0; }
+.prep-hero-number { display: grid; gap: 5px; font-size: 14px; }
+.prep-hero-number > span:first-child { color: var(--mobile-secondary); }
+.prep-hero-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.prep-hero-acts > small { flex: 1 1 240px; color: var(--mobile-secondary); font-size: 13px; }
+
+@media (max-width: 900px) {
+  .prep-lobby { display: flex; flex-direction: column; overflow: auto; }
+  .prep-lobby-people, .prep-lobby-invite { flex: none; overflow: visible; padding: 12px; }
+}
+@media (max-width: 620px) { .prep-hero { grid-template-columns: minmax(0, 1fr); } }

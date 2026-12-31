@@ -40,7 +40,7 @@ it('publishes only the shape, strips extra fields and keeps preparation behind t
   const withTargets = { ...sphere, targets: [hidden.id], note: hidden.name, origin: { ...sphere.origin, token: hidden.id } };
   ack(await gm.send(show(id, withTargets)));
   for (const client of [tv, player]) {
-    expect(client.view.area).toEqual(sphere);
+    expect(client.view.area).toEqual({ ...sphere, rows: expect.any(Array) });
     expect(client.view).not.toHaveProperty('areaRevision');
     expect(JSON.stringify(client.traffic)).not.toContain(hidden.id);
     expect(JSON.stringify(client.traffic)).not.toContain(hidden.name);
@@ -48,19 +48,19 @@ it('publishes only the shape, strips extra fields and keeps preparation behind t
   ack(await gm.send({ type: 'curtain', closed: true }));
   const before = [tv.traffic.length, player.traffic.length];
   ack(await gm.send(show(id, line, 1)));
-  expect(gm.view.preview?.area).toEqual(line);
+  expect(gm.view.preview?.area).toEqual({ ...line, rows: expect.any(Array) });
   expect(gm.view.preview).not.toHaveProperty('areaRevision');
   expect([tv.traffic.length, player.traffic.length]).toEqual(before);
   const again = await connect(app);
   ack(await again.send({ type: 'login', key }));
   for (const client of [tv, player, again]) expect(client.view).not.toHaveProperty('area');
   ack(await gm.send({ type: 'curtain', closed: false }));
-  expect(again.view.area).toEqual(line);
+  expect(again.view.area).toEqual({ ...line, rows: expect.any(Array) });
   ack(await gm.send({ type: 'present', caption: 'Портрет', image: 'data:image/jpeg;base64,/9j/AA==' }));
   for (const client of [tv, player, again]) expect(client.view).not.toHaveProperty('area');
   expect(await gm.send(show(id, null, 2))).toEqual(rejected('paused'));
   ack(await gm.send({ type: 'present', image: null, caption: '' }));
-  expect(tv.view.area).toEqual(line);
+  expect(tv.view.area).toEqual({ ...line, rows: expect.any(Array) });
 });
 
 it('restores an independent template and revision per scene without mutating the encounter', async () => {
@@ -76,15 +76,15 @@ it('restores an independent template and revision per scene without mutating the
   expect(gm.view.area).toBeUndefined();
   expect(await gm.send(show(first, null, 1))).toEqual(rejected('sceneChanged'));
   ack(await gm.send(show(second, line)));
-  expect(gm.view.preview?.area).toEqual(line);
+  expect(gm.view.preview?.area).toEqual({ ...line, rows: expect.any(Array) });
   expect(tv.traffic).toHaveLength(before);
-  expect(player.view.area).toEqual(sphere);
+  expect(player.view.area).toEqual({ ...sphere, rows: expect.any(Array) });
   await app.close();
   const restarted = await setup(path);
-  expect(restarted.tv.view.area).toEqual(sphere);
+  expect(restarted.tv.view.area).toEqual({ ...sphere, rows: expect.any(Array) });
   expect(restarted.gm.view.area).toEqual(line);
   ack(await restarted.gm.send({ type: 'showScene', id: second }));
-  expect(restarted.tv.view.area).toEqual(line);
+  expect(restarted.tv.view.area).toEqual({ ...line, rows: expect.any(Array) });
   ack(await restarted.gm.send({ type: 'showScene', id: first }));
   expect(restarted.gm.view).toMatchObject({ area: sphere, areaRevision: 1, turn: hero, initiative, tokens });
   ack(await restarted.gm.send(show(first, null, 1)));

@@ -16,6 +16,10 @@ import { colors, defaultGrid, exampleSpeed, type Command, type Response, type Vi
 import { lanAddresses } from '@vtt/server/lan.ts';
 import { testCertificate } from './pwa-fixture.ts';
 import { registerTable } from '@vtt/server/table.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { figure } from './find.ts';
+import { openTable, sheetTab } from './sheet-page.ts';
+import { atTable, battle, battleHitPoints } from './hud.ts';
 
 const origin = 'https://garizs.github.io';
 const pageUrl = origin + '/dnd-sheet/';
@@ -98,11 +102,10 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
       hp: { current: 17 }, notes: 'Local only',
     };
     const picker = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: /Загрузить героя/ }).tap();
+    await page.getByRole('button', { name: /Открыть файл/ }).tap();
     await (await picker).setFiles({ name: 'hero.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(mage)) });
-    await page.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
     await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
-    const fight = () => page.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
+    const fight = () => sheetTab(page, 'Бой').tap();
     const localHero = `(() => {
       const state = JSON.parse(localStorage.getItem('dnd-sheet-v1')).state;
       return state.chars[state.currentId];
@@ -110,15 +113,15 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
     const original = await page.evaluate<{ id: string; hp: { current: number } }>(localHero);
     assert(original.id && original.hp.current === 17);
     async function verifySave() {
-      await page.waitForFunction(localHero + '.hp.current === 14');
-      const updated = await page.evaluate<{ id: string; notes: string }>(localHero);
-      assert(updated.id === original.id && updated.notes === mage.notes);
+      await battleHitPoints(page, 14).waitFor();
+      // The sheet of the home stays as it was.
+      assert.deepEqual(await page.evaluate(localHero), original);
     }
     async function checkMap() {
-      await page.getByTestId('sheet-connected').waitFor();
-      const map = page.getByTestId('table-map');
-      await map.getByTitle('Мира · C6').waitFor();
-      const tile = map.locator('.tile-layer img[src^="blob:"]').first();
+      await atTable(page);
+      const map = battle(page);
+      await figure(map, 'Мира · C6').waitFor();
+      const tile = map.getByTestId(testId('map-tile')).first();
       await tile.waitFor();
       assert(await tile.evaluate(async node => {
         const img = node as { decode(): Promise<void>; naturalWidth: number };
@@ -127,14 +130,14 @@ async function verifyUi(browser: Browser, dist: string, table: string, code: str
       }));
       assert.equal(page.url(), pageUrl);
     }
-    await page.getByTestId('sheet-open-session').tap();
-    await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
-    await page.getByTestId('sheet-address').fill(table);
-    await page.getByTestId('sheet-code').fill(code);
+    await openTable(page);
+    await page.getByTestId(testId('sheet-session')).waitFor();
+    await page.getByTestId(testId('sheet-address')).fill(table);
+    await page.getByTestId(testId('sheet-code')).fill(code);
     await battlePhone(page);
-    await page.getByTestId('sheet-join').tap();
+    await page.getByTestId(testId('sheet-join')).tap();
     await checkMap();
-    await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+    await page.getByTestId(testId('sheet-session')).waitFor({ state: 'hidden' });
     await assertBattleMap(page);
     await damage();
     await verifySave();

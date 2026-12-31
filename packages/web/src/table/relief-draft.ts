@@ -1,18 +1,14 @@
 import { blockedStep } from '@vtt/shared/table/barriers.ts';
 import { paintFog, visibleCell, type FogShape } from '@vtt/shared/table/fog.ts';
 import { inBounds, type Cell, type Grid } from '@vtt/shared/table/protocol.ts';
-import { edgeKey, heightKey, reliefStep, type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
+import { edgeCells, edgeKey, heightKey, reliefStep, type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
 
 type Bounds = Pick<Grid, 'cols' | 'rows'>;
 export type Edit = { value: Relief; removed?: string[]; flood?: number; exposed?: boolean };
 export type EdgeBrush = ReliefKind | 'clear';
 export const atHeight = (value: Relief, p: Cell) => value.heights[heightKey(p)] ?? 0;
 
-export function edgeCells(key: string): [Cell, Cell] {
-  const [x, y, axis] = key.split(',');
-  const a = { x: Number(x), y: Number(y) };
-  return [a, axis === 'E' ? { ...a, x: a.x + 1 } : { ...a, y: a.y + 1 }];
-}
+export { edgeCells };
 
 export function neighbours({ x, y }: Cell) {
   return [{ x, y: y - 1 }, { x: x + 1, y }, { x, y: y + 1 }, { x: x - 1, y }];
@@ -109,11 +105,6 @@ export function paintHeight(value: Relief, cells: Cell[], height: number): Edit 
     for (const key of removed) delete next.edges[key];
   }
   return { value: next, removed };
-}
-
-export function fillHeight(value: Relief, start: Cell, height: number, grid: Bounds, blocked?: string): Edit {
-  const { cells, exposed } = zoneAt(value, start, grid, { blocked });
-  return { ...paintHeight(value, cells, height), flood: cells.length, exposed };
 }
 
 // Trace the direct line only to explain an obstacle. The actual path, cost

@@ -1,5 +1,8 @@
+import type { Condition } from '@garizs/dnd-core/mechanic';
 import { z } from 'zod';
 import type { Creature } from './bestiary.ts';
+import { conditionsOf, marked, statesOf } from './effects.ts';
+import type { Side } from './footprint.ts';
 import type { Health } from './health.ts';
 import type { Token } from './protocol.ts';
 
@@ -12,6 +15,10 @@ export const reveal = z.strictObject({
 const line = (limit: number) => z.string().trim().max(limit).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u).optional();
 export const dossier = z.strictObject({ defenses: line(400), features: line(800), conditions: line(160) });
 export type Reveal = z.infer<typeof reveal>;
+// Числа спутника открыты группе только у своих. Враг тоже может призвать духа.
+export const summonReveal = (side: Side): Reveal => side === 'party'
+  ? { name: true, health: 'exact', ac: true } : { name: true, health: 'hidden', ac: false };
+
 export type Dossier = z.infer<typeof dossier>;
 export type Enemy = Dossier & {
   hp?: { mode: 'status'; value: 'whole' | 'wounded' | 'defeated' }
@@ -26,21 +33,24 @@ export const immobilizingConditions = [
   ['grappled', 'Схвачен'], ['restrained', 'Опутан'], ['paralyzed', 'Парализован'],
   ['stunned', 'Ошеломлён'], ['unconscious', 'Без сознания'], ['petrified', 'Окаменел'],
 ] as const;
+/** All 14 states in the order they are shown. Fear is the last one, after exhaustion and the load. */
+export const stateNames: readonly (readonly [Condition, string])[] = [
+  ['prone', 'Лёжа'], ...immobilizingConditions,
+  ['blinded', 'Ослеплён'], ['charmed', 'Очарован'], ['deafened', 'Оглох'], ['incapacitated', 'Недееспособен'],
+  ['invisible', 'Невидим'], ['poisoned', 'Отравлен'], ['frightened', 'Испуг'],
+];
 
 // The only public description of a condition is its name. Neither a level,
 // a source reference nor the size of a dragged creature belongs on the card.
 export function conditionText(token: Token) {
-  const effects = token.movement?.conditions;
-  const names: string[] = [];
-  if (token.actions?.prone) names.push('Лёжа');
-  if (effects) {
-    for (const [key, name] of immobilizingConditions) if (effects[key]) names.push(name);
-    if (effects.exhaustion) names.push('Истощение');
-    if (effects.dragging) names.push('Тащит существо');
-  }
-  if (token.fearSource) names.push('Испуг');
-  if (token.kind === 'mob' && token.dossier?.conditions) names.push(token.dossier.conditions);
-  return names.join(' · ');
+  // Zero hit points are shown by the hit points themselves.
+  const states = statesOf(marked(token)), { exhaustion, dragging } = conditionsOf(token) ?? {};
+  // Прочие сами означают недееспособность (PHB, с. 290–292).
+  const helpless = (['paralyzed', 'petrified', 'stunned', 'unconscious'] as const).some(key => states.includes(key));
+  const names = stateNames.flatMap(([key, name]) => states.includes(key) && !(helpless && key === 'incapacitated') ? [name] : []);
+  const fear = states.includes('frightened') && names.pop();
+  return [...names, exhaustion && 'Истощение', dragging && 'Тащит существо', fear,
+    token.kind === 'mob' && token.dossier?.conditions].filter(Boolean).join(' · ');
 }
 
 // Legacy zero HP can mean an unknown maximum. Avoid a misleading empty

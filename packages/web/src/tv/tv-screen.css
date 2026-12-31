@@ -1,0 +1,41 @@
+/* The shared screen. Nobody presses anything here, sizes come from tv.css of the library. */
+.tv-screen { position: fixed; inset: 0; overflow: hidden; cursor: none; }
+.tv-map { position: absolute; inset: 0; --bf-label: calc(var(--ui-tv-small) * var(--tb-tv, 1)); }
+
+/* The invitation takes a column of its own. */
+.tv-screen { --tv-column: min(30vw, 54dvh); }
+.tv-screen[data-invite] :is(.tv-map, .tb-tv-top, .tb-tv-bottom, .tb-tv-banner, .tb-tv-title-strip) { right: var(--tv-column); }
+.display.tv-invite {
+  position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; justify-content: center;
+  width: var(--tv-column); height: auto; padding: 2.2dvh 1vw; background: none;
+}
+.tv-invite > .display-lobby { width: 100%; max-height: 100%; margin: 0; }
+
+/* The edge and the drawing of a place are seen from the sofa on any map. */
+.tv-map .bf-field { --ui-patch-line: max(1, calc(2.4 * var(--tb-tv, 1) / var(--bf-scale, 1))); }
+.tv-map .bf-field .ui-patch-under { stroke: color-mix(in srgb, var(--ui-shade) 70%, transparent); }
+.tv-map .ui-patch-art { opacity: .8; }
+
+/* The number of a mob is read from the sofa, but leaves the token in sight on a map of many cells. */
+.tv-map .ui-token { --ui-tag-scale: clamp(1, calc(2.67 * var(--tb-tv, 1) / var(--bf-scale, 1) / var(--ui-tok, 1)), 1.7); }
+/* What appears over a figure is read from the sofa too: on a small map it is larger than the figure. */
+.tv-map .ui-token-fx { --ui-fx-scale: max(1, calc(1.25 * var(--tb-tv, 1) / var(--bf-scale, 1))); --ui-fx-die: 52px; }
+.tv-map .ui-fx[data-fx="stamp"] { font-size: 26px; }
+.tv-map .ui-fx[data-outcome="crit"] { font-size: 30px; }
+/* The die is no higher than a cell, otherwise it covers the neighbour below. Its face fills it. */
+.tv-map .ui-fx[data-fx="save"] .die-num { font-size: 50px !important; }
+.tv-map .ui-fx[data-fx="save"] small { font-size: 28px; }
+/* The number has taken the place of the die, so it stays until the end of the step. */
+@media (prefers-reduced-motion: no-preference) { .tv-map .ui-fx[data-fresh][data-fx="number"] { animation-duration: 3.2s; } }
+
+/* Whose dice everybody waits for. */
+.tv-map .bf-sign { top: calc(100% + 1.1em); font-size: calc(var(--bf-label) / var(--bf-scale, 1)); }
+.tv-map .bf-sign svg { width: 1.15em; height: 1.15em; }
+
+.tv-map .bf-field > .map-mark span { max-width: none; font-size: calc(var(--bf-label) / var(--bf-scale, 1)); }
+
+.tv-map .move-trail {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  fill: none; stroke-linecap: round; stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: no-preference) { .tv-map .move-trail { animation: move-trail-out ease-in forwards; } }

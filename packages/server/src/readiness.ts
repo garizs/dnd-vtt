@@ -3,6 +3,8 @@ import { statfsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { assetsOf } from './fields.ts';
 import type { Campaign } from './locations.ts';
 
 type Room = { db: DatabaseSync; campaign: Campaign };
@@ -13,17 +15,11 @@ export function assetsReady({ db, campaign }: Room) {
   const problems = new Set<string>();
   let count = 0;
   const seen = new Set<string>();
-  function image(id: string | null, label: string, map = false) {
-    if (!id || seen.has(id)) return;
+  for (const { id, kind, label } of assetsOf(campaign)) {
+    if (seen.has(id)) continue;
     count++;
-    if (!(map ? maps : images).get(id)?.size) problems.add(label);
+    if (!(kind === 'map' ? maps : images).get(id)?.size) problems.add(label);
     else seen.add(id);
-  }
-  if (campaign.presentation) image(campaign.presentation.image, 'Текущая раздатка');
-  for (const scene of campaign.scenes) {
-    image(scene.map, 'Фон · ' + scene.name);
-    if (scene.asset) image(scene.asset, 'Карта · ' + scene.name, true);
-    for (const token of scene.tokens) image(token.portrait, 'Портрет · ' + token.name);
   }
   let freeMiB: number | null = null;
   const path = db.location();
@@ -186,14 +182,14 @@ const phonePage = `<!doctype html><html lang="ru"><meta charset="utf-8">
 </style>
 <body>
 <h1>Стол доступен</h1>
-<p id="status" role="status">Страница открылась. Проверяем связь для игры…</p>
+<p id="status" role="status" data-testid="${testId('link-status')}">Страница открылась. Проверяем связь для игры…</p>
 <section id="test" hidden>
   <h2>Задержка WebSocket</h2>
   <p>По желанию измерьте время от запроса ПК до ответа телефона. Оставьте страницу открытой до конца замера.</p>
-  <button id="start" data-testid="rtt-start">Измерить задержку</button>
-  <div id="result" data-testid="rtt-result" hidden>
-    <span id="progress"></span><span id="count" data-testid="rtt-count"></span>
-    <div id="metrics" hidden>Медиана <span id="median" data-testid="rtt-median"></span> · 95-й процентиль <span id="p95" data-testid="rtt-p95"></span></div>
+  <button id="start" data-testid="${testId('rtt-start')}">Измерить задержку</button>
+  <div id="result" data-testid="${testId('rtt-result')}" hidden>
+    <span id="progress"></span><span id="count" data-testid="${testId('rtt-count')}"></span>
+    <div id="metrics" hidden>Медиана <span id="median" data-testid="${testId('rtt-median')}"></span> · 95-й процентиль <span id="p95" data-testid="${testId('rtt-p95')}"></span></div>
   </div>
   <p id="notice" role="status"></p>
   <small>Только обмен сообщениями. Время хода и отрисовки сюда не входит.</small>

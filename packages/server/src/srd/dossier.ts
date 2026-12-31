@@ -1,4 +1,6 @@
-import { monsters } from './monsters.ts';
+import { damageName } from '@garizs/dnd-core/damageTypes';
+import { stateOf } from '@garizs/dnd-core/data/states';
+import { bookCreatures } from '@garizs/dnd-core/book';
 
 type Dossier = { defenses?: string; features?: string };
 
@@ -42,6 +44,11 @@ const clauses = new Map<string, string>([
   ['nonmagical bludgeoning, piercing, and slashing (from stoneskin)',
     'немагический дробящий, колющий и рубящий при действии защитного заклинания'],
 ]);
+
+/** The same words for a creature that has no text of the book: see mob-record.ts. */
+export const damageWords = (type: string): string => terms.get(type) ?? damageName(type);
+export const conditionWords = (id: string): string => terms.get(id) ?? stateOf(id)?.name.toLowerCase() ?? id;
+export const mundaneWords = 'от немагических атак';
 
 function defenses(lines: string[]) {
   const parts: string[] = [];
@@ -239,7 +246,7 @@ function extract(text: string): Dossier {
   return result;
 }
 
-const cards = new Map(monsters.map(m => [m.id, extract(m.text)]));
+const cards = new Map(bookCreatures.map(m => [m.id, extract(m.text)]));
 
 export function srdDossier(id: string): Dossier {
   // The GM edits an independent copy. Never return the catalogue's object.

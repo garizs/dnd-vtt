@@ -1,7 +1,9 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { GamePoints, localBackupPath } from '@vtt/server/points.ts';
+import { backgroundPoint } from '@vtt/server/point-store.ts';
+import { emptyCampaign, localBackupPath } from '@vtt/server/points.ts';
+import { inspect, SaveError, sqliteCode, troubleOf, troubleWith, verifyLatest } from '@vtt/server/rebuild.ts';
 
 // A freshly repaired copy of the same payload is still the same release.
 const tag = basename(import.meta.dirname).replace(/^([a-f0-9]{24})-[A-Za-z0-9]{6}$/, '$1');
@@ -13,18 +15,15 @@ function campaignFile(name) {
   return base === primary || (base.startsWith(primary + '.') && /^[a-f\d-]{36}\.sqlite$/.test(base.slice(primary.length + 1)));
 }
 
-function companions(db) {
+/** The other campaigns of the list. active: the one the table is about to open. */
+function companions(db, file) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='games'").get()) return [];
-  return db.prepare("SELECT id FROM games WHERE id!='home'").all().map(({ id }) => {
-    if (!/^[a-f\d-]{36}$/.test(id)) throw Error('Повреждён список кампаний.');
-    return primary + '.' + id + '.sqlite';
+  return db.prepare("SELECT * FROM games WHERE id!='home'").all().map(({ id, name, active }) => {
+    if (!/^[a-f\d-]{36}$/.test(id)) throw refused('damaged', file);
+    return { id, name, active: active === 1, file: primary + '.' + id + '.sqlite' };
   });
 }
-
-function missingGame(name) {
-  return Error('Не найден файл кампании ' + name + '. Восстановите все базы из одной копии. '
-    + 'См. «Восстановление» в памятке «Запуск.txt».');
-}
+const refused = (kind, file) => new SaveError(troubleWith(kind, 'home', file));
 
 /** No working database or running browser is needed. Read only manifests in
  * a local campaign folder. A failed extraction never replaces an existing
@@ -37,53 +36,55 @@ export async function recover(home, path) {
   if (game !== 'home' && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(game)) {
     throw Error('Выберите папку home или папку с номером кампании, содержащую файлы .point и .asset.');
   }
-  const points = new GamePoints(join(home, primary), game);
-  if (path) points.folder = resolve(path);
+  const folder = path ? resolve(path) : join(home, 'autosaves', game);
   try {
-    if (!lstatSync(points.folder).isDirectory()) throw Error();
+    if (!lstatSync(folder).isDirectory()) throw Error();
   } catch {
     throw Error('Папка автоматических копий недоступна. Укажите другую папку через --from.');
   }
-  const list = points.status();
-  let skipped = !!list.warning;
-  for (const { id, version, time } of list.points) {
-    const { restored } = await points.perform({ kind: 'restore', id });
-    if (restored) return { restored, game, version, time, skipped };
+  const { stored = [], warning, note } = await backgroundPoint({ kind: 'list', folder, game });
+  let skipped = !!(warning || note);
+  // By time: after an earlier recovery the numbers of the lost evening may be higher than those of the last one.
+  const empty = emptyCampaign();
+  for (const { id, row, at } of stored.toSorted((a, b) => b.at - a.at || b.row - a.row)) {
+    const { restored } = await backgroundPoint({ kind: 'restore', id, empty, folder, game });
+    if (restored) return { restored, game, version: row, time: new Date(at).toISOString(), skipped };
     skipped = true;
   }
-  throw Error('Не удалось восстановить ни одну точку. Проверьте папку, права и место на диске. '
+  throw Error('Не удалось восстановить ни одной копии. Проверьте папку, права и место на диске. '
     + 'Исходные данные сохранены. См. «Восстановление» в памятке «Запуск.txt».');
 }
 
-// SQLite integrity alone cannot detect a missing row in the game's asset
-// store. Do the inexpensive reference checks even on a same-version transfer.
-function verifyLatest(db) {
-  const row = db.prepare('SELECT snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
-  const saved = row && JSON.parse(row.snapshot);
-  if (!saved || typeof saved !== 'object') throw Error('Не удалось прочитать сохранение.');
-  const missing = () => Error('Не найдены карты или изображения кампании. Восстановите полный набор баз из одной копии.');
-  const images = new Set();
-  if (saved.presentation) images.add(saved.presentation.image);
-  for (const scene of saved.scenes ?? [saved]) {
-    if (scene.map) images.add(scene.map);
-    if (scene.asset && !db.prepare('SELECT 1 FROM map_sources WHERE id=? AND length(source)>0 AND length(preview)>0')
-      .get(scene.asset)) throw missing();
-    for (const token of scene.tokens ?? []) if (token.portrait) images.add(token.portrait);
-  }
-  for (const hash of images) if (!db.prepare('SELECT 1 FROM images WHERE hash=? AND length(data)>0').get(hash)) throw missing();
-}
-
-export function verifyFile(file) {
+/** The whole file, its last save and everything the save refers to. */
+function verifyWhole(file, game) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') throw Error('Повреждён файл партии.');
-    verifyLatest(db);
-    return companions(db);
+    if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') throw new SaveError(troubleWith('damaged', game, file));
+    verifyLatest(db, game, file);
+    return game === 'home' ? companions(db, file) : [];
   } finally { db.close(); }
+}
+export function verifyFile(file) {
+  return verifyWhole(file, basename(file).match(/\.([a-f\d-]{36})\.sqlite$/)?.[1] ?? 'home').map(other => other.file);
+}
+
+/** A campaign the table is not about to open stops nobody. A full disk does. */
+function spare({ active, name }, error) {
+  if (active || sqliteCode(error) === 13 || error.code === 'ENOSPC') return false;
+  if (!(error instanceof SaveError) && error.code !== 'ERR_SQLITE_ERROR') return false;
+  const whose = 'Кампания ' + (name ? `«${name}» ` : '');
+  console.warn(error.trouble?.kind === 'newer' ? whose + 'создана в более новой версии программы и в этой не откроется.'
+    : whose + 'повреждена, её можно починить в списке кампаний.');
+  return true;
+}
+/** The trouble names the file in the folder of the game, and not the copy that has been checked. */
+function told(error, game, file) {
+  const trouble = troubleOf(error, game, file, true);
+  return trouble ? new SaveError({ ...trouble, file }, { cause: error, lost: error.lost }) : error;
 }
 
 /** Runs under the per-user launcher lock, before any migrations. A completed
- * directory has all databases, even if a previous run ended with an open WAL. */
+ * directory has all databases that can be read, even if a previous run ended with an open WAL. */
 export async function beforeUpdate(home) {
   const file = join(home, primary);
   const stamp = join(home, marker);
@@ -91,9 +92,7 @@ export async function beforeUpdate(home) {
     // SQLite would create a new catalogue, hiding the other games and
     // potentially consuming journal files left by the missing database.
     if (existsSync(stamp) || (existsSync(home) && readdirSync(home).some(campaignFile))) {
-      throw Error('Не найден основной файл rehearsal.sqlite. В %LOCALAPPDATA%\\DndVtt остались файлы предыдущего запуска. '
-        + 'Сохраните эту папку целиком и восстановите полный набор баз из одной копии в пустую папку DndVtt. '
-        + 'См. «Восстановление» в памятке «Запуск.txt».');
+      throw refused('missing', file);
     }
     return;
   }
@@ -101,36 +100,65 @@ export async function beforeUpdate(home) {
     // A copied build marker is not evidence that the catalogue and every
     // game were copied. Probe the latest save in every file without
     // walking all historical pages of the databases on every launch.
-    const db = new DatabaseSync(file, { readOnly: true });
+    let others;
     try {
-      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='games'").get()) {
-        throw Error('В rehearsal.sqlite нет списка кампаний. См. «Восстановление» в памятке «Запуск.txt».');
-      }
-      for (const name of companions(db)) {
-        if (!existsSync(join(home, name))) throw missingGame(name);
-        const other = new DatabaseSync(join(home, name), { readOnly: true });
-        try { verifyLatest(other); } finally { other.close(); }
-      }
-      verifyLatest(db);
-    } finally { db.close(); }
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='games'").get()) {
+          throw refused('damaged', file);
+        }
+        others = companions(db, file);
+        verifyLatest(db, 'home', file);
+      } finally { db.close(); }
+    } catch (error) { throw told(error, 'home', file); }
+    for (const other of others) {
+      try { inspect(join(home, other.file), other.id); }
+      catch (error) { if (!spare(other, error)) throw error; }
+    }
     return;
   }
   const out = join(home, 'backups');
   mkdirSync(out, { recursive: true });
   const stage = mkdtempSync(join(out, 'partial-'));
-  const names = [primary];
-  for (const name of names) {
-    if (name !== primary && !existsSync(join(home, name))) throw missingGame(name);
-    const db = new DatabaseSync(join(home, name), { readOnly: true });
-    try { await backup(db, join(stage, name)); }
-    finally { db.close(); }
-    const others = verifyFile(join(stage, name));
-    if (name === primary) names.push(...others);
+  /** A copy of one file, checked. The original is only read. */
+  async function keep(name, game) {
+    const source = join(home, name), copy = join(stage, name);
+    if (!existsSync(source)) throw new SaveError(troubleWith('missing', game, source));
+    try {
+      const db = new DatabaseSync(source, { readOnly: true });
+      try { await backup(db, copy); }
+      finally { db.close(); }
+      return verifyWhole(copy, game);
+    } catch (error) { throw told(error, game, source); }
+  }
+  for (const other of await keep(primary, 'home')) {
+    try { await keep(other.file, other.id); }
+    catch (error) {
+      if (!spare(other, error)) throw error;
+      // Without its pictures the game can still be read, so its copy stays. A broken file is no copy.
+      if (!error.lost) rmSync(join(stage, other.file), { force: true });
+    }
   }
   const date = new Date().toISOString().replaceAll(':', '-');
   const dest = join(out, date + '-' + stage.slice(-6));
   renameSync(stage, dest);
   return dest;
+}
+
+const fullCopy = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-[A-Za-z0-9]{6}$/, keptCopies = 3;
+const unfinished = /^partial-[A-Za-z0-9]{6}$/, day = 24 * 60 * 60_000;
+/** After a good start: of the full copies made before updates the last three stay. An unfinished one of today may still be
+ * written by another program. Everything else in the folder is not ours to delete. */
+export function tidyBackups(home) {
+  const out = join(home, 'backups');
+  if (!existsSync(out)) return;
+  try {
+    const folders = readdirSync(out, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    const spent = folders.filter(name => unfinished.test(name) && Date.now() - lstatSync(join(out, name)).mtimeMs > day);
+    for (const name of [...folders.filter(name => fullCopy.test(name)).sort().slice(0, -keptCopies), ...spent]) {
+      rmSync(join(out, name), { recursive: true, force: true });
+    }
+  } catch (error) { console.warn('Не удалось убрать старые полные копии.', error.message); }
 }
 
 export function markStarted(home) {

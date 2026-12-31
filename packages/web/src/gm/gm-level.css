@@ -1,0 +1,24 @@
+/* «Новый уровень» among the older controls: a section of the column between the turn and the list of figures. */
+.gm-level-panel { display: grid; gap: 8px; width: 100%; color: var(--mobile-ink); color-scheme: dark; }
+/* Eight heroes with their lines fit at 1366 x 768: the list scrolls only when there is a note at each. */
+.gm-level-panel > ul { max-height: min(400px, 52dvh); margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+.gm-level-panel li { display: flex; align-items: center; gap: 10px; min-height: 42px; padding-block: 3px; }
+.gm-level-panel li + li { border-top: 1px solid var(--ui-edge-soft); }
+.gm-level-panel li[data-state="top"] { opacity: .6; }
+.gm-level-who { flex: 1; min-width: 0; }
+.gm-level-who > b { display: block; overflow: hidden; font: 600 14px/1.25 var(--mobile-font-body); text-overflow: ellipsis; white-space: nowrap; }
+.gm-level-who > small { display: block; color: var(--mobile-secondary); font: 12.5px/1.3 var(--mobile-font-body); }
+.gm-level-who em { color: var(--mobile-gold); font-style: normal; }
+.gm-level-panel button { min-height: max(30px, var(--mobile-target)); padding: 3px 11px; border-color: var(--ui-edge); background: var(--ui-panel-low); font-size: 13px; white-space: nowrap; }
+.gm-level-panel > button { min-height: 36px; border-color: var(--mobile-gold); background: var(--ui-picked); color: var(--mobile-ink); font-weight: 600; }
+.gm-level-panel [data-part="short"], .gm-level-one [data-part="short"] { color: var(--mobile-gold); }
+
+.gm-level-mark { color: var(--gold, var(--mobile-gold)); font-size: 13px; font-style: normal; font-weight: 600; }
+.gm-level-mark[data-state="done"] { color: #88dfbe; }
+
+.gm-level-one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.gm-level-one > button { min-height: max(34px, var(--mobile-target)); padding: 4px 14px; border-color: var(--ui-edge); background: var(--ui-panel-low); }
+.gm-level-one > small { color: var(--mobile-secondary); font-size: 13px; }
+.gm-level-one > [data-part="short"] { flex-basis: 100%; }
+
+.token-menu button > span > small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.3; }

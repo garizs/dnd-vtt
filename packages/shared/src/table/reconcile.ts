@@ -1,23 +1,19 @@
-import { abilityRules } from '@garizs/dnd-core/actions';
+import { shiftedHealth } from '@garizs/dnd-core/engine/heroLegacy';
+import { validOmens } from '@garizs/dnd-core/data/portent';
 import { carrySpent } from '@garizs/dnd-core/resources';
-import { heroProfile, type HeroProfile } from './profile.ts';
+import { heroProfile, uncaptioned, type HeroProfile } from './profile.ts';
 import type { Token } from './protocol.ts';
 import { configureSlots } from './slots.ts';
-import type { MovementState } from './movement-speed.ts';
+import { canUseMode, type MovementState } from './movement-speed.ts';
 
 // PHB 2014 pp. 190–191, 291. Keep the unpenalized speed so exhaustion
-// is applied once. Retain live effects, mode and movement expenditure,
-// including the diagonal counter, on a build revision.
-export function profileMovement(profile: HeroProfile, previous?: MovementState, old?: HeroProfile): MovementState {
+// is applied once. Retain the load, mode and movement expenditure,
+// including the diagonal counter, on a build revision. The states that
+// come with the sheet are effects and not a part of the movement.
+export function profileMovement(profile: HeroProfile, previous?: MovementState): MovementState {
   const result: MovementState = { spent: 0, ...previous, speed: profile.travel?.walk ?? profile.speed };
   if (profile.travel?.speeds) result.speeds = { ...profile.travel.speeds };
   else delete result.speeds;
-  if ((result.mode === 'fly' || result.mode === 'burrow') && !result.speeds?.[result.mode]) delete result.mode;
-  const initial = profile.travel?.conditions;
-  if (!previous && initial) result.conditions = { ...initial };
-  if (previous && old?.travel?.conditions?.exhaustion !== initial?.exhaustion) {
-    result.conditions = { ...previous.conditions, exhaustion: initial?.exhaustion };
-  }
   return result;
 }
 
@@ -30,11 +26,24 @@ function canonical(value: unknown): string {
 // Only these lists are unordered. Ordinary slot limits are indexed by level.
 const rows = (items: unknown[]) => items.map(canonical).sort();
 
+// PHB RU, с. 257. Лист передаёт действующий максимум. Привязка и
+// подпись живут дольше наложений. Хиты в бою берутся только у фигуры.
+export function baseHealth({ hp, effects, characterId }: HeroProfile) {
+  if (!effects?.length) return hp;
+  const { max } = shiftedHealth(effects, [], characterId, hp);
+  return { ...hp, max, current: Math.min(max, hp.current) };
+}
+
+/** Наложения на фигуре уже учтены в её пределе. Меняем только своё основание героя. */
+export function liveMaximum(max: number, before: HeroProfile, after: HeroProfile) {
+  return Math.max(1, max - baseHealth(before).max + baseHealth(after).max);
+}
+
 function build(profile: HeroProfile): string {
   // Reference-only additions must not invalidate existing v1 receipts. Size
   // initializes the figure once. The table owns it for the rest of the binding.
-  const { characterId, transferId, inventory, money, xp, deathSaves, concentration, inspiration, hp, slots, pact, resources, attacks, abilities,
-    spells, travel, size, passivePerception, darkvision, ...stats } = profile;
+  const { characterId, transferId, inventory, money, xp, deathSaves, concentration, inspiration, hp, companionHp, slots, pact, resources, attacks, abilities,
+    spells, travel, size, passivePerception, darkvision, effectLabels, effects, ownMods, trained, bare, mods, rage, deathless, deathSave, prepared, ...stats } = uncaptioned(profile);
   // Live immobilizing effects are owned by the table. A sheet with no special
   // speed omits travel entirely once the last such effect ends. Retain the
   // original representation for old, unaffected saves and their receipts.
@@ -44,10 +53,11 @@ function build(profile: HeroProfile): string {
     travel: travel && (speeds || exhaustion) ? {
       walk: travel.walk, speeds, conditions: exhaustion ? { exhaustion } : undefined,
     } : undefined,
-    ...stats, hp: hp.max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
-    resources: rows(resources.map(({ used, ...definition }) => definition)),
+    ...stats, hp: baseHealth(profile).max, slots: slots.max, pact: pact && { level: pact.level, max: pact.max },
+    // Старый профиль знал только общий уровень. Меньший предел уточняется один раз при входе.
+    resources: rows(resources.map(({ used, recovery, omen, portents, foretold, ...definition }) => definition)),
     attacks: rows(attacks), spells: rows(spells),
-    abilities: rows(abilities.map(card => ({ ...card, ...abilityRules(card) }))),
+    abilities: rows(abilities),
   });
 }
 
@@ -73,6 +83,24 @@ export function updateBuild(
 
   const resources = carrySpent(previous.resources, incoming.resources);
   if (!resources) return;
+  // TCE RU, с. 39. Обновление листа не меняет уже известный знак дня.
+  for (const row of resources) {
+    const old = previous.resources.find(r => r.id === row.id);
+    if (old?.omen !== undefined) row.omen = old.omen;
+    // PHB RU, с. 119. Грани до долгого отдыха и применение в этот ход
+    // принадлежат столу. Ни смена снаряжения, ни вход их не перебрасывают.
+    if (old?.portents) {
+      row.portents = old.portents.map(one => ({ ...one }));
+      if (!validOmens(row)) return;
+    } else delete row.portents;
+    if (old?.foretold) row.foretold = true;
+    else delete row.foretold;
+    // TCE RU, с. 21, 23. У старого профиля запас ещё только на вещи.
+    if (row.copy) {
+      if (old && old.copy !== row.copy) return;
+      if (!old) row.used = incoming.resources.find(r => r.id === row.id)!.used;
+    }
+  }
 
   // PHB 2014 pp. 197–198, 203, 292. Keep temporary HP apart and preserve
   // death save counters. The table treats zero HP as loss of concentration.
@@ -80,10 +108,15 @@ export function updateBuild(
   // Validate the actual spend before configureSlots could clamp it away.
   const used = incoming.slots.max.map(() => 0);
   for (const row of slots.levels) used[row.level - 1] = row.max - row.current;
-  const { deathSaves, inspiration, ...definition } = incoming;
+  const { deathSaves, inspiration, effects, companionHp, ...definition } = incoming;
+  const { max } = baseHealth(incoming);
+  const live = { ...health, max: liveMaximum(health.max, previous, incoming) };
+  if (live.current > live.max) return;
   const merged = heroProfile.safeParse({
     ...definition, resources,
-    hp: { ...health, max: incoming.hp.max },
+    // Смена уровня и повторная передача листа не лечат спутников.
+    ...(previous.companionHp && { companionHp: previous.companionHp }),
+    hp: { ...health, current: Math.min(health.current, max), max },
     slots: { max: incoming.slots.max, used },
     pact: incoming.pact && { ...incoming.pact, used: previous.pact?.used ?? 0 },
     concentration: health.current ? previous.concentration : null,
@@ -91,12 +124,13 @@ export function updateBuild(
   });
   if (!merged.success) return;
   const profile = merged.data;
+  const movement = profileMovement(profile, token.movement);
+  if (movement.mode && !canUseMode({ ...token, movement }, movement.mode)) delete movement.mode;
   return {
     profile,
     token: {
-      ...structuredClone(token), name: profile.name,
-      movement: profileMovement(profile, token.movement, previous),
-      health: { ...profile.hp }, healthRevision: (token.healthRevision ?? 0) + 1,
+      ...structuredClone(token), name: profile.name, movement,
+      health: live, healthRevision: (token.healthRevision ?? 0) + 1,
       slots: { revision: slots.revision + 1, levels: configureSlots(slots.levels, profile.slots.max) },
     },
   };

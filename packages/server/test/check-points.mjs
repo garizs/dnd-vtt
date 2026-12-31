@@ -13,14 +13,15 @@ import { setTimeout as pause } from 'node:timers/promises';
 import sharp from 'sharp';
 import { scratch } from '../../../tools/windows/scratch.mjs';
 import { createApp } from '../src/app.ts';
-import { copyInterval, GamePoints } from '../src/points.ts';
+import { copyInterval, emptyCampaign, GamePoints } from '../src/points.ts';
+import { pointList, runPointJob } from '../src/point-store.ts';
 import { colors, defaultGrid } from '@vtt/shared/table/protocol.ts';
 
 const real = process.argv.includes('--real');
 const testInterval = real ? copyInterval : 1000;
 const events = [];
 const timeout = () => ({ signal: AbortSignal.timeout(10_000) });
-const copy = { kind: 'copy' };
+const copy = { kind: 'save' };
 
 async function child(folder, accelerated) {
   if (accelerated) {
@@ -32,11 +33,11 @@ async function child(folder, accelerated) {
       process.send({ event: 'dirty', time: Date.now() });
       return timer(fn, testInterval, ...args);
     };
-    const perform = GamePoints.prototype.perform;
-    GamePoints.prototype.perform = async function(command) {
+    const write = GamePoints.prototype.copy;
+    GamePoints.prototype.copy = async function(...args) {
       process.send({ event: 'start', time: Date.now() });
-      const result = await perform.call(this, command);
-      process.send({ event: 'end', time: Date.now(), points: this.status().points });
+      const result = await write.apply(this, args);
+      process.send({ event: 'end', time: Date.now(), points: pointList(this.folder, this.game).points });
       return result;
     };
   }
@@ -150,7 +151,7 @@ function profile(n) {
 
 async function scenario() {
   const root = scratch(tmpdir(), 'point-check-');
-  const file = join(root, 'rehearsal.sqlite');
+  const file = join(root, 'rehearsal.sqlite'), folderOfCopies = join(root, 'autosaves', 'home');
   mkdirSync(join(root, 'www'));
   const log = { node: process.version };
   const seats = [];
@@ -164,9 +165,10 @@ async function scenario() {
     const [ready] = await once(proc, 'message', timeout());
     proc.on('message', message => events.push(message));
     origin = ready.origin;
-    headers = { authorization: 'Bearer ' + ready.gm, 'if-match': '1' };
+    headers = { authorization: 'Bearer ' + ready.gm };
     gm = await client(origin);
     await gm.send({ type: 'login', key: ready.gm });
+    headers['if-match'] = String(gm.view.campaign.version);
     tv = await client(origin);
     await tv.send({ type: 'login', key: gm.view.displayKey });
     players = [];
@@ -196,12 +198,23 @@ async function scenario() {
     assert(statSync(file + '-wal').size > 32);
   }
   async function backups(cmd) {
-    const res = await fetch(origin + '/api/table/campaigns/backups', cmd
-      ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(cmd) }
+    const url = origin + '/api/table/saves', game = 'home';
+    const res = await fetch(cmd ? url : url + '?game=' + game, cmd
+      ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ game, ...cmd }) }
       : { headers });
     const data = await res.json();
     assert(res.ok, data.message);
-    return data;
+    return data.info ?? data;
+  }
+
+  /** Noise: a map which nothing makes smaller. */
+  async function uploadMap() {
+    const pixels = { width: 2560, height: 1440, channels: 3 };
+    const image = await sharp(randomBytes(pixels.width * pixels.height * pixels.channels), { raw: pixels }).png().toBuffer();
+    const upload = await fetch(origin + '/api/table/maps', { method: 'POST',
+      headers: { ...headers, 'content-type': 'application/octet-stream' }, body: image });
+    assert(upload.ok);
+    return { bytes: image.length, asset: (await upload.json()).id };
   }
 
   try {
@@ -219,7 +232,8 @@ async function scenario() {
     await wait(() => first.view.sheet.xp === 179);
     for (const p of players) await p.send({ type: 'inventory', id: p.view.self, revision: p.view.sheet.revision,
       inventory: p.view.sheet.inventory.map(entry => ({ ...entry, qty: 1 })), money: p.view.sheet.money });
-    await wait(() => gm.view.heroCards[id].revision === 2);
+    // Все окна, а не одна карточка: иначе снимок возьмут, пока правки вещей остальных героев в пути.
+    await wait(() => clients().every(c => Object.entries(c.view.heroCards ?? {}).every(([k, card]) => card.revision === (k === id ? 2 : 1))));
     const expected = clients().map(state);
     // This is the expected consequence of the final ACK. Do not wait for
     // a view, close a socket or perform a disk read before killing the host.
@@ -248,7 +262,7 @@ async function scenario() {
     proc.send('cut');
     await wait(() => events.some(e => e.event === 'armed'));
     const before = players[0].replies;
-    const lost = { type: 'roll', visibility: 'public', roll: { kind: 'physical', total: 13 }, requestId: randomUUID() };
+    const lost = { type: 'roll', visibility: 'public', roll: { kind: 'physical', total: 13, formula: '1d20', mode: 'normal' }, requestId: randomUUID() };
     players[0].raw(lost);
     await wait(() => events.some(e => e.event === 'unanswered'));
     assert.equal(players[0].replies, before);
@@ -262,15 +276,10 @@ async function scenario() {
     log.cutBeforeReply = { committed: written.version, delivered: false, repeatedWrites: 0 };
 
     const firstCopy = await backups(copy);
-    const pixels = { width: 2560, height: 1440, channels: 3 };
-    const large = await sharp(randomBytes(pixels.width * pixels.height * pixels.channels), { raw: pixels }).png().toBuffer();
-    const upload = await fetch(origin + '/api/table/maps', { method: 'POST',
-      headers: { ...headers, 'content-type': 'application/octet-stream' }, body: large });
-    assert(upload.ok);
-    const asset = (await upload.json()).id;
+    const { bytes: largeBytes, asset } = await uploadMap();
     await gm.send({ type: 'calibrate', context: gm.view.locationId, asset, grid: { ...defaultGrid, cellPx: 160 },
       revision: gm.view.mapRevision });
-    const watchFolder = watch(firstCopy.folder);
+    const watchFolder = watch(folderOfCopies);
     const interrupted = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('Нет промежуточного файла')), 10_000);
       watchFolder.on('change', (_event, path) => {
@@ -283,34 +292,42 @@ async function scenario() {
     const copying = backups(copy).catch(() => null);
     try { await interrupted; } finally { watchFolder.close(); }
     assert.equal(await copying, null);
-    assert.equal(readdirSync(firstCopy.folder).filter(n => n.endsWith('.point')).length, 1);
+    assert.equal(readdirSync(folderOfCopies).filter(n => n.endsWith('.point')).length, firstCopy.rows.length);
     await start();
-    const after = await backups();
-    assert.deepEqual(after.points, firstCopy.points);
-    const result = await backups(copy);
-    assert.equal(result.points.length, 2);
-    assert(!readdirSync(firstCopy.folder).some(n => n.endsWith('.partial')));
-    const earlier = await backups({ kind: 'restore', id: after.points[0].id });
+    // Nobody asks again: the mark is in the table, and the launch finishes the copy.
+    let result = await backups();
+    for (const until = Date.now() + 15_000; result.rows[0]?.row !== last(file).version || gm.view.saved.busy; result = await backups()) {
+      assert(Date.now() < until, 'Прерванная копия не доделана');
+      await pause(100);
+    }
+    assert.deepEqual(result.rows.slice(1), firstCopy.rows);
+    assert.equal(result.rows[0].row, last(file).version);
+    assert(!readdirSync(folderOfCopies).some(n => n.endsWith('.partial')));
+    const earlier = runPointJob({ kind: 'restore', folder: folderOfCopies, game: 'home', id: firstCopy.rows[0].id, empty: emptyCampaign() });
     assert.deepEqual(last(join(earlier.restored, 'rehearsal.sqlite')), written);
-    log.interrupted = { sourceBytes: large.length, priorVersion: written.version,
-      repairedVersion: result.points[0].version, partialsAfterRetry: 0, restoredPrior: true };
+    log.interrupted = { sourceBytes: largeBytes, priorVersion: written.version,
+      repairedVersion: result.rows[0].row, partialsAfterRetry: 0, restoredPrior: true };
     await finish();
 
     events.length = 0;
     await start(true);
     const initial = await backups();
-    assert(!initial.pending);
+    assert.equal(initial.rows[0].row, last(file).version);
     const latencies = [];
-    const duration = Date.now();
     // Each edit is an acknowledged WebSocket write, including fsync and a
-    // fresh projection. Drive changes through two consecutive timer fires.
-    while (events.filter(e => e.event === 'end').length < 2) {
-      assert(Date.now() - duration < 2 * testInterval + 15_000);
+    // fresh projection.
+    async function edit(latencies) {
       const stamp = Date.now();
       const started = performance.now();
       await gm.send({ type: 'edit', id: gm.view.tokens.find(t => t.kind === 'mob').id,
         speed: 30, color: colors[0], name: 'Страж ' + latencies.length }, false);
       latencies.push({ stamp, ms: performance.now() - started });
+    }
+    const duration = Date.now();
+    // Drive changes through two consecutive timer fires.
+    while (events.filter(e => e.event === 'end').length < 2) {
+      assert(Date.now() - duration < 2 * testInterval + 15_000);
+      await edit(latencies);
       // In the real-time run keep changing the game every second, then
       // measure dense traffic around each deadline without filling the disk.
       const distance = (Date.now() - duration) % testInterval;
@@ -320,11 +337,15 @@ async function scenario() {
     const starts = events.filter(e => e.event === 'start');
     const ends = events.filter(e => e.event === 'end');
     const writes = events.filter(e => e.event === 'dirty');
-    assert.equal(points.points.length, initial.points.length + 2);
+    assert.equal(points.rows.length, initial.rows.length + 2);
     const windows = starts.map((e, i) => ({
       afterFirstWriteMs: e.time - writes[i].time, durationMs: ends[i].time - e.time, version: ends[i].points[0].version,
     }));
-    const during = ({ stamp }) => starts.some((e, i) => stamp >= e.time && stamp < ends[i].time);
+    /** Whether a copy was being written at that moment. One that is still being written counts too. */
+    function during({ stamp }) {
+      const ends = events.filter(e => e.event === 'end');
+      return events.filter(e => e.event === 'start').some((e, i) => stamp >= e.time && stamp < (ends[i]?.time ?? Infinity));
+    }
     function metrics(samples) {
       const sorted = samples.map(row => row.ms).sort((a,b) => a-b);
       assert(sorted.length);
@@ -335,15 +356,35 @@ async function scenario() {
       elapsedMs: Date.now() - duration, bytesBefore: initial.bytes, bytesAfter: points.bytes,
       extraBytes: points.bytes - initial.bytes, withoutCopyMs: metrics(latencies.filter(v => !during(v))),
       whileCopyingMs: metrics(latencies.filter(during)) };
-    assert(log.load.extraBytes < large.length);
-    await gm.send({ type: 'finishSession' });
-    await wait(() => events.filter(e => e.event === 'end').length >= 3);
+    assert(log.load.extraBytes < largeBytes);
+    // The last change is an ordinary one: nobody tells the table that the game is over.
+    await gm.send({ type: 'curtain', closed: true });
+    const { version, action } = last(file);
+    assert.equal(action, 'curtain');
+    await wait(() => events.findLast(e => e.event === 'end').points[0].version === version, testInterval + 15_000);
     const final = await backups();
-    assert.equal(last(file).action, 'finishSession');
-    assert.equal(final.points[0].version, last(file).version);
+    assert.equal(final.rows[0].row, version);
     await pause(2100);
-    assert.deepEqual((await backups()).points, final.points);
-    log.finish = { version: final.points[0].version, idleMs: 2100, redundantPoints: 0 };
+    assert.deepEqual((await backups()).rows, final.rows);
+    log.finish = { version: final.rows[0].row, idleMs: 2100, redundantPoints: 0 };
+
+    // An evening with many new maps: all of them go into one copy, and the game must not wait for it.
+    const maps = [], place = gm.view.locationId;
+    for (let bytes = 0; bytes < 200 * 1024 ** 2; bytes += maps.at(-1).bytes) maps.push(await uploadMap());
+    for (const [n, { asset }] of maps.entries()) await gm.send({ type: 'createScene', name: 'Зал ' + n, music: null,
+      calibration: { asset, grid: { ...defaultGrid, cellPx: 160 }, revision: 0 } }, false);
+    // Whoever prepares a new place looks at it. The turns are in the one the players see.
+    await gm.send({ type: 'selectScene', id: place });
+    const without = await backups(), turns = [];
+    let writing = true;
+    const allMaps = backups(copy).finally(() => { writing = false; });
+    while (writing) { await edit(turns); await pause(4); }
+    const withMaps = await allMaps, enough = 150;
+    while (turns.filter(v => !during(v)).length < enough) { await edit(turns); await pause(4); }
+    log.manyMaps = { bytes: withMaps.bytes - without.bytes, usualMs: metrics(turns.filter(v => !during(v))), whileCopyingMs: metrics(turns.filter(during)) };
+    assert(log.manyMaps.bytes > 200 * 1024 ** 2, 'Карты попали не в одну копию');
+    const { usualMs: usual, whileCopyingMs: slowed } = log.manyMaps;
+    assert(slowed.p95 <= 2 * usual.p95 && slowed.p95 <= 100, 'Копия карт задерживает ход: ' + JSON.stringify(log.manyMaps));
     await finish();
     assert(existsSync(file));
     console.log(JSON.stringify(log, null, 2));

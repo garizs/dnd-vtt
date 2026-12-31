@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { defaultGrid as grid } from '@vtt/shared/table/protocol.ts';
+import { defaultGrid as grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import type { Relief } from '@vtt/shared/table/relief.ts';
-import { ReliefInk } from './ReliefInk.tsx';
+import { ReliefInk, ReliefView } from './ReliefInk.tsx';
 
 const relief: Relief = {
   heights: { '3,2': 10, '4,2': 10, '3,3': 10, '4,3': 10, '9,3': -10, '10,3': -10 },
@@ -49,4 +49,16 @@ it('keeps the proof path clear and limits the new plaques to editor mode', () =>
   expect(player).not.toContain('elevation-badge');
   expect(player).not.toContain('zone-rim');
   expect(player).toContain('+10 фт');
+});
+
+it('shows the relief on the map in play while a way is chosen, and to the television by the word of the GM', () => {
+  const actor = { id: 'hero', x: 3, y: 5 } as Token, way = { actor, at: { x: 3, y: 3 } };
+  const seen = (view: object, chosen?: typeof way) => renderToStaticMarkup(<ReliefView view={{ tokens: [actor], ground: { relief }, ...view } as View} way={chosen} />);
+  const phone = { self: 'hero' }, shown = { ground: { relief: { ...relief, show: true } } };
+  expect([seen(phone), seen({ ...phone, ...shown }), seen({}), seen({ ...shown, terrainRevision: 1 })]).toEqual(['', '', '', '']);
+  expect(seen(shown)).toContain('data-edge="ledge"');
+  const html = seen(phone, way);
+  for (const part of ['data-edge="ledge"', 'data-edge="cliff"', '+10 фт', '-10 фт', 'class="hit"']) expect(html).toContain(part);
+  expect(seen({ terrainRevision: 1 }, way)).toContain('class="hit"');
+  expect(renderToStaticMarkup(<ReliefView view={{ ...phone, tokens: [actor] } as unknown as View} way={way} />)).toBe('');
 });

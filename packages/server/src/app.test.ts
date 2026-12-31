@@ -46,3 +46,9 @@ it('distinguishes a local launch from an ordinary visitor, even with a matching 
     expect(waiting(url)).toBe(true);
   }
 });
+
+it('рядом со столом стоит пробный: та же страница только на этом компьютере', async () => {
+  const { app } = await start(), page = (url: string, remoteAddress = '127.0.0.1') => app.inject({ url, remoteAddress });
+  expect(await page('/trial/gm')).toMatchObject({ statusCode: 200, body: '<div id="root"></div>' });
+  expect([(await page('/trial/gm', '192.0.2.5')).statusCode, (await page('/trial/play')).statusCode]).toEqual([404, 404]);
+});

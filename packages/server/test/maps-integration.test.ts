@@ -218,8 +218,8 @@ it('keeps UVTT geometry in SQLite and restores the selected map, grid and player
   expect(info.body).not.toContain(png.toString('base64'));
   const url = tile(restored.player.view.art!.id);
   expect((await readTile(restored.app, first.key!, url)).equals(before)).toBe(true);
-  for (const old of [oldDisplay, key]) denied(await get(restored.app, url, old));
-  denied(await get(restored.app, current, key));
+  expect((await readTile(restored.app, oldDisplay, url)).equals(before)).toBe(true);
+  expect(restored.key).toBe(key);
 });
 
 it('rechecks the active scene and curtain on each request, including cached tiles and a reconnect', async () => {
@@ -351,10 +351,8 @@ it('revokes cached tile access on phone transfer without interrupting another pl
   const url = tile(session.player.view.art!.id);
   const before = await readTile(app, first.key!, url);
   const phone = await connect(app);
-  const pin = ack(await phone.send({ type: 'recover' })).pin!;
-  const index = phone.traffic.length;
-  ack(await gm.send({ type: 'transfer', id: first.id!, pin }));
-  const replacement = ack(phone.traffic[index]!).key!;
+  const { name } = gm.view.tokens.find(t => t.id === first.id)!;
+  const replacement = ack(await phone.send({ type: 'returnHero', code: gm.view.invite!.slice(-4), nickname: name })).key!;
   denied(await get(app, url, first.key!));
   for (const token of [replacement, ...viewers.slice(1).map(v => v.key)]) {
     expect((await readTile(app, token, url)).equals(before)).toBe(true);

@@ -1,12 +1,14 @@
+import { places } from '@garizs/dnd-core/data/places';
 import { expect, it } from 'vitest';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { fillFog, paintFog, visibleCell } from '@vtt/shared/table/fog.ts';
+import { footprint } from '@vtt/shared/table/footprint.ts';
 import { startInitiative } from '@vtt/shared/table/initiative.ts';
 import type { Lighting } from '@vtt/shared/table/lighting.ts';
 import { colors, defaultGrid, type Cell } from '@vtt/shared/table/protocol.ts';
 import type { TerrainChange, Wall } from '@vtt/shared/table/terrain.ts';
 import { currentScene, loadCampaign } from '../src/locations.ts';
-import { lineOfSight, sight } from '../src/vision.ts';
+import { heavyCells, lineOfSight, sight, unveiled } from '../src/vision.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
@@ -14,7 +16,7 @@ const xy = (x: number, y = 4) => ({ x, y });
 const enemy = 'Полуночный дозор';
 const portrait = 'data:image/jpeg;base64,/9j/YWJj';
 const roll = (targetId: string) => ({
-  type: 'roll', targetId, visibility: 'public', roll: { kind: 'physical', total: 19 },
+  type: 'roll', targetId, visibility: 'public', roll: { kind: 'physical', total: 19, formula: '1d20', mode: 'normal' },
 } as const);
 
 function edit({ view }: Client, change: TerrainChange) {
@@ -153,7 +155,7 @@ it('never republishes a missed roll or evicts a witness history through unseen t
   expect(second.view.rolls).toHaveLength(12);
   const count = second.traffic.length;
   for (let total = 7340; total < 7355; total++) {
-    ack(await player.send({ ...roll(id), roll: { kind: 'physical', total } }));
+    ack(await player.send({ ...roll(id), roll: { kind: 'physical', total, formula: '9d1000', mode: 'normal' } }));
   }
   expect(second.traffic.length).toBe(count);
   expect(second.view.rolls).toHaveLength(12);
@@ -173,6 +175,29 @@ it('never republishes a missed roll or evicts a witness history through unseen t
   ack(await gm.send({ type: 'hide', id, hidden: true }));
   ack(await gm.send({ type: 'hide', id, hidden: false }));
   for (const c of [restored, tv, player]) expect(c.view.rolls?.some(r => r.targetId === id)).toBeFalsy();
+});
+
+it('Н-32, PHB RU с. 249. Свечение следует за фигурой до конца концентрации, скрытая фигура светом себя не выдаёт', async () => {
+  const { gm, player, tv, id, first } = await encounter();
+  ack(await gm.send(light(gm, { ambient: 'dark', sources: [], darkvision: {} })));
+  const from = tv.traffic.length;
+  ack(await gm.send({ type: 'effect', change: { kind: 'add', from: first.id!, targets: [id], what: { known: 'faerie-fire' } } }));
+  expect(visibleCell(player.view.sightMask, defaultGrid, xy(8))).toBe(false);
+  // Пока фигура скрыта, о заклинании на ней не знает никто. На виду её знак видят все: наложил герой.
+  expect(JSON.stringify(tv.traffic.slice(from))).not.toMatch(/faerie-fire|Огонь фей/);
+  ack(await gm.send({ type: 'hide', id, hidden: false }));
+  for (const client of [player, tv]) expect(client.view.tokens.find(t => t.id === id)!.laid).toMatchObject([{ key: 'faerie-fire' }]);
+  for (const client of [player, tv]) {
+    expect(sees(client, id)).toBe(true);
+    expect(visibleCell(client.view.sightMask, defaultGrid, xy(6))).toBe(true);
+    expect(visibleCell(client.view.sightMask, defaultGrid, xy(5))).toBe(false);
+    expect(visibleCell(client.view.brightMask, defaultGrid, xy(8))).toBe(false);
+  }
+  const hold = gm.view.tokens.find(t => t.id === first.id)!.effects!.find(e => e.uid === e.concentration)!;
+  ack(await gm.send({ type: 'effect', change: { kind: 'end', uids: [hold.uid] } }));
+  expect([player, tv].map(c => sees(c, id))).toEqual([false, false]);
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect([player, tv].map(c => sees(c, id))).toEqual([true, true]);
 });
 
 it('limits light, darkvision and manual fog by role and keeps edits on disk', async () => {
@@ -241,3 +266,50 @@ it('agrees with centre-to-centre rays on corners, reversed, diagonal and colline
   expect(lineOfSight(scene, hero, through, true)).toBe(false);
   expect(visibleCell(sight(campaign, scene, seat).sightMask, defaultGrid, through)).toBe(true);
 });
+
+it('finds the cells behind the fog in one pass exactly as cell by cell', () => {
+  const campaign = loadCampaign(), scene = currentScene(campaign), hero = scene.tokens[0]!;
+  Object.assign(hero, xy(7, 5), { kind: 'hero', hidden: false });
+  scene.tokens = [hero];
+  scene.initiative = startInitiative([hero.id], hero.id);
+  const all = Array.from({ length: defaultGrid.cols * defaultGrid.rows }, (_, i) => xy(i % defaultGrid.cols, Math.floor(i / defaultGrid.cols)));
+  for (const size of ['medium', 'large'] as const) for (let k = 0; k < 40; k++) {
+    // A fixed scatter from single cells to a solid bank of fog.
+    const cells = all.filter(({ x, y }) => k < 25 ? (x * 7 + y * 13 + x * y * (k + 1) + k * k) % 23 <= k / 6 : Math.max(Math.abs(x - k % 9), Math.abs(y - k % 5)) < 2);
+    if (!cells.length) continue;
+    Object.assign(hero, { figure: { size } });
+    const foggy = { ...scene, field: [{ uid: 'fog', what: places.smoke!.what, power: 0, at: cells[0]!, cells, since: { round: 1, turn: '', n: 1 } }] };
+    const heavy = heavyCells(foggy), eyes = footprint(hero), { sightMask } = sight(campaign, foggy, { role: 'play', id: hero.id });
+    expect(all.filter(at => visibleCell(sightMask, defaultGrid, at)), `${size} ${k}`)
+      .toEqual(all.filter(at => eyes.some(({ x, y }) => x === at.x && y === at.y) || unveiled(heavy, defaultGrid, eyes, at)));
+  }
+});
+
+// PHB RU, с. 183. Дым кладёт мастер, правило то же, что у тумана и тьмы заклинаний.
+it('does not see into, out of or through heavy obscurement, and darkvision does not help', async () => {
+  const { gm, player, tv, first, id } = await encounter();
+  ack(await gm.send({ type: 'hide', id, hidden: false }));
+  ack(await gm.send(light(gm, { ambient: 'bright', darkvision: { [first.id!]: 60 }, sources: [] })));
+  const { x } = gm.view.tokens.find(t => t.id === first.id)!;
+  for (const [cell, seen] of [[xy(8), false], [xy(5), false], [xy(x), false], [xy(5, 5), true]] as const) {
+    const uid = ack(await gm.send({ type: 'place', context: gm.view.locationId, revision: gm.view.fieldRevision!,
+      change: { kind: 'put', what: { preset: 'smoke' }, cells: [cell] } })).id!;
+    expect(sees(player, id), JSON.stringify(cell)).toBe(seen);
+    expect(sees(tv, first.id!)).toBe(true);
+    ack(await gm.send({ type: 'place', context: gm.view.locationId, revision: gm.view.fieldRevision!, change: { kind: 'remove', uid } }));
+    expect(sees(player, id)).toBe(true);
+  }
+});
+
+it('takes a mob behind a door shut in the middle of a fight away from the players, and undo gives it back', async () => {
+  const { gm, player, tv, id } = await encounter();
+  ack(await gm.send(edit(gm, { kind: 'draw', material: 'wall', points: [xy(5, 0), xy(5, 9)] })));
+  ack(await gm.send(edit(gm, { kind: 'draw', material: 'door', closed: false, points: [xy(5), xy(5, 5)] })));
+  ack(await gm.send({ type: 'hide', id, hidden: false }));
+  expect([player, tv].map(client => sees(client, id))).toEqual([true, true]);
+  ack(await gm.send(edit(gm, { kind: 'edit', material: 'door', closed: true, index: gm.view.terrain!.walls.findIndex(w => w.kind === 'door') })));
+  expect([gm, player, tv].map(client => sees(client, id))).toEqual([true, false, false]);
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect([player, tv].map(client => sees(client, id))).toEqual([true, true]);
+});
+

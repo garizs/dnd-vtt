@@ -1,8 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { rollDice, type Roll, type RollCommand } from '@vtt/shared/table/dice.ts';
+import { formulaBounds, rollDice, type Roll, type RollCommand } from '@vtt/shared/table/dice.ts';
 import { currentScene, type Campaign } from './locations.ts';
 import { defaultGrid, type View } from '@vtt/shared/table/protocol.ts';
 import { visibleToken } from '@vtt/shared/table/fog.ts';
+import type { BadRoll } from './modules.ts';
 import { canSee } from './vision.ts';
 
 type Seat = { role: 'gm' | 'display' } | { role: 'play'; id: string };
@@ -30,7 +31,8 @@ export class PlayerRolls {
     // never recompute the order of earlier witnesses from current log indices.
     const own = history?.filter(r => r.visibility === 'gm' && r.authorId === view.self) ?? [];
     const privateIds = new Set(own.map(r => r.id));
-    this.witnessed ??= history?.filter(r => privateIds.has(r.id)
+    // The author has always seen his own dice, a new connection included.
+    this.witnessed ??= history?.filter(r => r.authorId === view.self
       || (r.visibility === 'public' && !r.authorId && !r.targetId)) ?? [];
     const inbox = this.witnessed.filter(r => r.visibility === 'public' ? visible(r) : privateIds.has(r.id));
     const seen = new Set(inbox.map(r => r.id));
@@ -43,7 +45,7 @@ export class PlayerRolls {
   }
 }
 
-export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targetId }: RollCommand) {
+export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targetId }: RollCommand): 'access' | 'paused' | 'sceneChanged' | 'invalid' | BadRoll | undefined {
   if (seat.role === 'display') return 'access';
   if (campaign.presentation || (campaign.curtain && (seat.role === 'play' || visibility === 'public'))) return 'paused';
   if (seat.role === 'gm' && visibility === 'public' && campaign.activeId !== campaign.selectedId) return 'sceneChanged';
@@ -52,6 +54,11 @@ export function addRoll(campaign: Campaign, seat: Seat, { roll, visibility, targ
       visibleToken(scene.fog, scene.grid ?? defaultGrid, t) && canSee(campaign, scene, seat, t))) return 'access';
   const hero = seat.role === 'play' ? scene.tokens.find(t => t.kind === 'hero' && t.id === seat.id) : undefined;
   if (seat.role === 'play' && !hero) return 'access';
+  if (roll.kind === 'physical' && seat.role === 'play') {
+    const bounds = roll.formula === undefined || !roll.mode ? undefined : formulaBounds(roll.formula, roll.mode);
+    if (!bounds) return 'invalid';
+    if (roll.total < bounds.min || roll.total > bounds.max) return { reason: 'roll', bad: bounds };
+  }
   // PHB 2014 pp. 6–7. Faces run from 1 through the die size, inclusive.
   const result = roll.kind === 'physical' ? roll : rollDice(roll, sides => randomInt(1, sides + 1));
   if (!result) return 'invalid';

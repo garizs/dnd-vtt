@@ -11,9 +11,16 @@ import { statfsSync } from 'node:fs';
 import { truncate, unlink, writeFile } from 'node:fs/promises';
 import { freemem, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Page } from 'playwright';
+import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { rehearseTable } from './party-fixture.ts';
+import { createApp } from '@vtt/server/app.ts';
+import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { find } from './find.ts';
+import { asGm, until, type Stand } from './hero-live.ts';
+import { hands, showScene, tvPath } from './master.ts';
+import { WEB_DIST } from './paths.ts';
+import { closePrep, openPrep } from './prep-hand-live.ts';
 
 const size = 16_384, cells = 128;
 const mib = 1024 ** 2;
@@ -57,124 +64,88 @@ async function checkWebP(bytes: Buffer) {
 
 // A file on disk lets Chromium report the exact boundary without passing
 // 100 MiB through Playwright. Cancellation must precede any upload.
-async function cancelLargeUpload(gm: Page, source: Buffer) {
-  const path = join(tmpdir(), randomUUID() + '.jpg');
+async function cancelLargeUpload(stand: Stand, source: Buffer) {
+  const path = join(tmpdir(), randomUUID() + '.jpg'), { page: gm } = stand.gm;
   await writeFile(path, source, { flag: 'wx' });
   try {
     await truncate(path, 100 * mib + 1);
     let uploads = 0;
     gm.on('request', request => { if (request.url().endsWith('/api/table/maps')) uploads++; });
-    await gm.getByTestId('map-file').setInputFiles(path);
-    const warning = gm.getByRole('dialog', { name: 'Загрузить большую карту?' });
-    await warning.getByTestId('map-size-warning').filter({ hasText: '100 МиБ' }).waitFor({ timeout: 8000 });
-    assert(await warning.getByTestId('map-size-confirm').isEnabled());
-    await warning.getByRole('button', { name: 'Отмена' }).click();
-    await warning.waitFor({ state: 'detached' });
+    await openPrep(stand);
+    await gm.getByTestId(testId('prep-new-scene')).click();
+    await find(gm, 'prep-screen').locator('[data-part=file] input[type=file]').setInputFiles(path);
+    const question = gm.locator('[data-part=map-question]').filter({ hasText: '100 МиБ' });
+    await question.waitFor();
+    assert(await gm.locator('[data-part=map-yes]').isEnabled());
+    await gm.locator('[data-part=map-no]').click();
+    await question.waitFor({ state: 'detached' });
     assert.equal(uploads, 0);
-    assert.equal(await gm.getByTestId('calibration').count(), 0);
+    await closePrep(stand);
   } finally { await unlink(path); }
 }
 
-async function painted(page: Page) {
-  const images = page.locator('.board > .tile-layer img[src^="blob:"]');
-  await images.first().waitFor();
-  await images.evaluateAll(nodes => Promise.all(nodes.map(async el => {
-    if (!('decode' in el) || typeof el.decode !== 'function') throw Error('Missing map tile');
-    await el.decode();
-    if (!('naturalWidth' in el && 'naturalHeight' in el) || el.naturalWidth !== 1024 || el.naturalHeight !== 1024) {
-      throw Error('Unexpected tile resolution');
-    }
-  })));
-}
-
 report('Старт');
+const { app, gm: key, origin } = await createApp({ root: WEB_DIST, db: ':memory:', port: 0 });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
-  await rehearseTable('large-map-e2e', async ({ gm, tv, phone, sheet, master, display, guest, owner, capture }) => {
-    const pages = [gm, tv, phone, sheet];
-    for (const page of pages) page.setDefaultTimeout(60_000);
-    for (const page of [phone, sheet]) {
-      await page.getByRole('button', { name: 'Вся карта' }).tap();
-      await page.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
-    }
-    const source = await synthetic();
-    report('JPEG ' + source.length + ' байт');
-    await cancelLargeUpload(gm, source);
-    report('Отмена до отправки файла в 100 МиБ + 1 байт');
-    const uploading = gm.waitForResponse('**/api/table/maps');
-    await gm.getByTestId('map-file').setInputFiles({ name: 'Плато 128x128.jpg', mimeType: 'image/jpeg', buffer: source });
-    const upload = await uploading;
-    assert.equal(upload.status(), 200);
-    const { id, width, height } = await upload.json();
-    assert.deepEqual([width, height], [size, size]);
-    await gm.getByText('Поле 128 × 128').waitFor();
-    assert.equal(await gm.getByTestId('calibration-cell').inputValue(), '128');
-    report('Импорт 16384 × 16384');
-    await gm.getByTestId('calibration-save').click();
-    await Promise.all(pages.map(painted));
-    const original = display.latest().art!.id;
-    const login = display.sent.find(c => c.type === 'login');
-    assert(login);
-    async function tile(art: string, coordinates: string, status: 200 | 404) {
-      const response = await fetch(new URL('/api/table/tiles/' + art + '/' + coordinates, tv.url()), {
-        headers: { Authorization: 'Bearer ' + login!.key },
-      });
-      assert.equal(response.status, status);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (status === 404) assert.equal(bytes.length, 0);
-      else assert.equal(response.headers.get('content-type'), 'image/webp');
-      return bytes;
-    }
-    const last = await checkWebP(await tile(original, '0/15/15', 200));
-    assert(last(1023, 1023).blue > 170);
-    await tile(original, '0/16/15', 404);
-    report('Открытая карта и край L0');
+  const open = async (width: number, height: number) => {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+    page.setDefaultTimeout(60_000);
+    return page;
+  };
+  const gm = await open(1366, 768), tv = await open(1920, 1080), stand = hands(gm, { origin, key, tv });
+  await gm.goto(origin + '/gm#' + key);
+  await tv.goto(origin + await tvPath(stand));
+  const source = await synthetic();
+  report('JPEG ' + source.length + ' байт');
+  await cancelLargeUpload(stand, source);
+  report('Отмена до отправки файла в 100 МиБ + 1 байт');
+  await showScene(stand, 'Плато', { name: 'Плато 128x128.jpg', mimeType: 'image/jpeg', buffer: source });
+  const seen = () => stand.tv.ear.view!, mine = () => stand.gm.ear.view!, { grid, mapRevision } = mine();
+  assert.deepEqual([grid!.cols, grid!.rows, grid!.cellPx], [cells, cells, size / cells]);
+  report('Импорт 16384 × 16384');
+  const original = await until('карта на ТВ', () => seen().art?.id);
+  await tv.getByTestId(testId('map-tile')).first().waitFor();
+  assert(seen().displayKey === undefined && mine().displayKey);
+  async function tile(art: string, coordinates: string, status: 200 | 404) {
+    const response = await fetch(origin + '/api/table/tiles/' + art + '/' + coordinates, { headers: { Authorization: 'Bearer ' + mine().displayKey } });
+    assert.equal(response.status, status);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (status === 404) assert.equal(bytes.length, 0);
+    else assert.equal(response.headers.get('content-type'), 'image/webp');
+    return bytes;
+  }
+  const last = await checkWebP(await tile(original, '0/15/15', 200));
+  assert(last(1023, 1023).blue > 170);
+  await tile(original, '0/16/15', 404);
+  report('Открытая карта и край L0');
 
-    // Reveal only the first 6×6 cells, including both player figures.
-    assert(freemem() >= 4096 * mib, 'Недостаточно свободной памяти для маски 16k.');
-    await gm.getByTestId('fog-open').click();
-    await gm.getByTestId('fog-hide-all').click();
-    await gm.getByTestId('fog-rect').click();
-    const box = await gm.getByTestId('fog-aim').boundingBox();
-    assert(box);
-    const point = (n: number) => [box.x + box.width * n / cells, box.y + box.height * n / cells] as const;
-    await gm.mouse.move(...point(0.5));
-    await gm.mouse.down();
-    await gm.mouse.move(...point(5.5), { steps: 5 });
-    await gm.mouse.up();
-    await gm.getByText('36 из 16384').waitFor();
-    const overviews = [phone, sheet].map(page => page.waitForResponse('**/api/table/tiles/*/4/0/0'));
-    await gm.getByTestId('fog-apply').click();
-    const responses = await Promise.all(overviews);
-    const partial = display.latest().art!.id;
-    assert.notEqual(partial, original);
-    assert.equal(master.latest().art!.id, original);
-    for (const response of responses) {
-      assert.equal(response.status(), 200);
-      assert(response.url().endsWith('/' + partial + '/4/0/0'));
-      const pixel = await checkWebP(await response.body());
-      assert(pixel(20, 36).green > 120 && pixel(20, 36).alpha === 255);
-      assert.equal(pixel(60, 36).alpha, 0);
-      assert.equal(pixel(1000, 1000).alpha, 0);
-    }
-    await Promise.all(pages.map(painted));
-    const first = await checkWebP(await tile(partial, '0/0/0', 200));
-    assert.equal(first(640, 640).alpha, 255);
-    assert.equal(first(900, 640).alpha, 0);
-    await tile(partial, '0/15/15', 404);
-    await tile(original, '0/15/15', 404);
-    for (const client of [display, guest, owner]) assert(!JSON.stringify(client.received).includes(id));
-    report('Маска L4 и L0');
-    await capture(tv, 'tv-masked');
-    await gm.getByTestId('fog-open').click();
-    await gm.getByTestId('fog-hide-all').click();
-    await gm.getByTestId('fog-apply').click();
-    await tv.locator('.tile-layer img').waitFor({ state: 'detached' });
-    for (const page of [phone, sheet]) await page.locator('.tile-layer').waitFor({ state: 'detached' });
-    await tile(display.latest().art!.id, '4/0/0', 404);
-    await tile(partial, '4/0/0', 404);
-    report('Полный туман и отзыв прежнего обзора');
-  });
+  // Only the first 6 × 6 cells are open to the players.
+  assert(freemem() >= 4096 * mib, 'Недостаточно свободной памяти для маски 16k.');
+  const closed = fillFog(grid!, false), corner = paintFog(closed, grid!, { kind: 'rect', points: [{ x: 0, y: 0 }, { x: 5, y: 5 }], radius: 0 }, true);
+  const fog = (mask: string) => asGm(stand, line => line.send({ type: 'fog', mask, revision: line.view.fogRevision ?? 0, mapRevision: line.view.mapRevision! }));
+  assert.equal(mine().mapRevision, mapRevision);
+  await fog(corner);
+  const partial = await until('закрытая карта на ТВ', () => seen().art && seen().art!.id !== original && seen().art!.id);
+  assert.equal(mine().art!.id, original);
+  const overview = await checkWebP(await tile(partial, '4/0/0', 200));
+  assert(overview(20, 36).green > 120 && overview(20, 36).alpha === 255);
+  assert.equal(overview(60, 36).alpha, 0);
+  assert.equal(overview(1000, 1000).alpha, 0);
+  const first = await checkWebP(await tile(partial, '0/0/0', 200));
+  assert.equal(first(640, 640).alpha, 255);
+  assert.equal(first(900, 640).alpha, 0);
+  await tile(partial, '0/15/15', 404);
+  await tile(original, '0/15/15', 404);
+  report('Маска L4 и L0');
+  await fog(closed);
+  await until('карта закрыта целиком', () => seen().art?.id !== partial);
+  await tv.getByTestId(testId('map-tile')).waitFor({ state: 'detached' });
+  await tile(partial, '4/0/0', 404);
+  report('Полный туман и отзыв прежнего обзора');
 } finally {
+  await browser.close();
+  await app.close();
   clearInterval(sample);
   report('Завершение');
 }

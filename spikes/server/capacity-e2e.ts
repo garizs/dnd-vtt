@@ -16,10 +16,14 @@ import sharp from 'sharp';
 import { createApp } from '@vtt/server';
 import { admitProbe } from './sheet-admission.ts';
 import {
-  colors, coord, defaultGrid, exampleSpeed, maxAxis, maxGroup, maxHeroes,
+  colors, defaultGrid, exampleSpeed, maxAxis, maxGroup, maxHeroes,
   type Cell, type Command, type Response, type Token, type View,
 } from '@vtt/shared/table/protocol.ts';
 import { DATA, ensureDir } from './paths.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { css, figure } from './find.ts';
+import { openTable } from './sheet-page.ts';
+import { atTable, battleField, tapField } from './hud.ts';
 
 const mode = process.argv[2] ?? '--smoke';
 if (process.argv.length > 3 || !['--smoke', '--smoke-tv', '--full'].includes(mode)) {
@@ -33,7 +37,7 @@ const config = {
   mobile: { width: 852, height: 393 }, desktop: { width: 1920, height: 1080 }, deviceScaleFactor: 1,
 };
 const { cols, rows, cellPx } = config.grid;
-const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../../packages/web/dist'));
+const root = resolve(process.env.VTT_WEB_DIST ?? resolve(import.meta.dirname, '../dist-web'));
 const output = ensureDir(resolve(DATA, 'capacity-e2e'));
 const started = new Date().toISOString();
 const name = mode.slice(2) + '-' + started.replaceAll(':', '-');
@@ -91,7 +95,7 @@ async function prepare({ app, gm, origin }: Host, join: (code: string) => Promis
     for (const mob of view.tokens.filter(t => t.hidden)) {
       view = await send({ type: 'hide', id: mob.id, context, hidden: false });
     }
-    // Fill from the right edge, leaving C and D for the players to move freely.
+    // Заполняем с правого края, оставив слева место для движения игроков.
     const cells = Array.from({ length: cols * rows }, (_, i) => ({ x: cols - 1 - Math.floor(i / rows), y: i % rows }));
     while (view.tokens.length < config.tokens - config.players) {
       const at = cells.find(p => !view.tokens.some(t => t.x === p.x && t.y === p.y));
@@ -102,14 +106,21 @@ async function prepare({ app, gm, origin }: Host, join: (code: string) => Promis
         count: Math.min(maxGroup, config.tokens - config.players - view.tokens.length),
       });
     }
+    // Телефон при входе приближает своего героя. Колонна из восьми выходит
+    // за экран. Два ряда по четыре оставляют видимыми все восемь движений.
+    const lanes = full ? [2, 4, 6, 8] : [2];
+    if (full) for (const x of lanes) {
+      view = await send({ type: 'zone', context: view.locationId!, layer: 'entry', on: true,
+        mapRevision: view.mapRevision!, shape: { kind: 'rect', points: [{ x, y: 8 }, { x, y: 9 }], radius: 0 } });
+    }
     check(view.invite, 'Приглашение недоступно');
     await join(view.invite.slice(-4));
     stage = 'проверка мест за столом';
-    view = await send({ type: 'invite', open: false });
+    view = await send({ type: 'qr', show: false });
     const heroes = view.tokens.filter(t => t.kind === 'hero');
     check(view.displayKey && view.online?.length === config.players && heroes.length === config.players &&
-      view.tokens.length === config.tokens && heroes.every(t => t.x === 2 &&
-        !view.tokens.some(other => other.x === 3 && other.y === t.y)), 'Неверный состав или занята дорожка');
+      view.tokens.length === config.tokens && heroes.every(t => lanes.includes(t.x) &&
+        !view.tokens.some(other => other.x === t.x + 1 && other.y === t.y)), 'Неверный состав или занята дорожка');
     return { heroes, display: view.displayKey };
   } finally {
     const closed = once(socket, 'close');
@@ -120,7 +131,7 @@ async function prepare({ app, gm, origin }: Host, join: (code: string) => Promis
 
 async function joinPlayer(page: Page, host: Host, code: string, n: number) {
   const { origin } = host;
-  // Same synthetic legacy sheet as party-fixture.ts, distinct IDs for each seat.
+  // A legacy sheet: a human wizard, PHB 2014 pp. 29, 173, 189. Distinct IDs for each seat.
   const hero = {
     v: 1, id: 'wizard-' + n, name: 'Игрок ' + n, created: true, raceId: 'human',
     classes: [{ classId: 'wizard', level: 3, subclassId: 'evocation' }],
@@ -128,40 +139,38 @@ async function joinPlayer(page: Page, host: Host, code: string, n: number) {
   };
   await page.goto(origin + '/sheet/?code=' + code);
   const picker = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await page.getByRole('button', { name: /Открыть файл/ }).tap();
   await (await picker).setFiles({ name: 'hero.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
-  await page.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
   await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
-  await page.getByRole('button', { name: 'Открыть стол' }).tap();
-  await page.getByTestId('sheet-join').tap();
+  await openTable(page);
+  await page.getByTestId(testId('sheet-join')).tap();
   await admitProbe(host, page);
-  await page.getByTestId('sheet-connected').waitFor();
-  await page.getByTestId('table-map').getByRole('button', { name: 'Вся карта' }).tap();
+  await atTable(page);
 }
 
 type Frame = { input?: number; first: number; arrived: number };
 type Sample = { sender: string; ms: Record<string, { first: number; arrived: number }> };
 
 // Instrument the real piece in its own document (or the sheet's shadow root).
-// CSS changes title and target style before the token moves. Sample geometry
+// CSS changes the mark of the cell and target style before the token moves. Sample geometry
 // during the transition and wait for the next rAF as a conservative paint proxy.
 async function arm(client: Client, actor: Token, to: Cell, sender: boolean) {
-  const piece = client.board.locator('.piece[data-id="' + actor.id + '"]');
-  await piece.evaluate((el, { x, to, cols, rows, title, sender }) => {
+  const piece = figure(client.board, { id: actor.id });
+  await piece.evaluate((el, { x, to, cols, rows, sender, stage }) => {
     const board = el.parentElement!;
     const win = el.ownerDocument.defaultView!;
     const clock = () => performance.timeOrigin + performance.now();
     let input: number | undefined;
     if (sender) {
-      const button = board.getRootNode().querySelector('[data-testid="move-confirm"]');
-      button.addEventListener('pointerdown', (event: { isTrusted: boolean; timeStamp: number }) => {
+      el.closest(stage)!.addEventListener('pointerdown', (event: { isTrusted: boolean; timeStamp: number }) => {
         if (event.isTrusted) input = performance.timeOrigin + event.timeStamp;
       }, { capture: true, once: true });
     }
     const measurement = new Promise<Frame | null>(resolve => {
       let first = 0, arrived = false, finished = false;
       const observer = new win.MutationObserver(() => {
-        if (!el.getAttribute('title')?.startsWith(title + ' · ')) return;
+        // Every screen writes the cell down on the figure.
+        if (el.getAttribute('data-at') !== to.x + ':' + to.y) return;
         observer.disconnect();
         win.requestAnimationFrame(tick);
       });
@@ -178,7 +187,8 @@ async function arm(client: Client, actor: Token, to: Cell, sender: boolean) {
         const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
         const root = el.getRootNode();
         if (el.ownerDocument.visibilityState !== 'visible' || !el.contains(root.elementFromPoint(cx, cy))) return finish(null);
-        const dx = rect.left - area.left, dy = rect.top - area.top;
+        // From the middle of the first cell to the middle of the figure: on the phone it has a margin inside its cell.
+        const dx = cx - area.left - area.width / cols / 2, dy = cy - area.top - area.height / rows / 2;
         if (!first && Math.abs(dx - x * area.width / cols) >= 0.5) {
           win.requestAnimationFrame(() => { first = clock(); });
         }
@@ -186,24 +196,21 @@ async function arm(client: Client, actor: Token, to: Cell, sender: boolean) {
         win.requestAnimationFrame(tick);
       }
       const timer = setTimeout(() => finish(null), 10_000);
-      observer.observe(el, { attributes: true, attributeFilter: ['title'] });
+      observer.observe(el, { attributes: true, attributeFilter: ['data-at'] });
     });
     Reflect.set(globalThis, '__capacityFrame', measurement);
-  }, { x: actor.x, to, cols, rows, title: actor.name + ' · ' + coord(to), sender });
+  }, { x: actor.x, to, cols, rows, sender, stage: css('next-field') });
 }
 
 async function move(clients: Client[], sender: Client, actor: Token): Promise<Sample> {
-  const to = { x: actor.x === 2 ? 3 : 2, y: actor.y };
-  await sender.page.getByTestId('table-map').locator('.scroller').press(to.x === 3 ? 'ArrowRight' : 'ArrowLeft');
-  const button = sender.page.getByTestId('move-confirm').filter({ hasText: coord(to) });
-  await button.waitFor();
-  // Wait for the full-screen map to paint the route before timing the tap.
-  await sender.board.locator('.piece[data-id="' + actor.id + '"]').evaluate(async el => {
+  const to = { x: actor.x + (actor.x % 2 ? -1 : 1), y: actor.y };
+  // Wait for the full-screen map to settle before timing the tap: on the battle screen it is the whole order.
+  await figure(sender.board, { id: actor.id }).evaluate(async el => {
     const doc = el.ownerDocument, win = doc.defaultView!;
     await new Promise<void>(done => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done())));
   });
   await Promise.all(clients.map(client => arm(client, actor, to, client === sender)));
-  await button.tap();
+  await tapField(sender.page, to, { cols, rows });
   const frames = await Promise.all(clients.map(async client => {
     const frame: Frame | null = await client.page.evaluate(() => Reflect.get(globalThis, '__capacityFrame'));
     check(frame, client.name + ' — фигура вне видимости или не достигла клетки');
@@ -250,7 +257,7 @@ async function run(browser: Browser, host: Host) {
         if (name !== 'gm' && (data.includes(privateNote) || data.includes(host.gm))) faults.add(name + ' — приватные данные');
       });
     });
-    const board = page.locator((name === 'gm' ? '.workspace ' : mobile ? '[data-testid="table-map"] ' : '.display ') + '.board');
+    const board = mobile ? battleField(page) : page.getByTestId(testId(name === 'gm' ? 'next-gm' : 'next-tv')).locator('[data-part=cells]').first();
     clients.push({ name, page, board });
     return page;
   }
@@ -263,9 +270,10 @@ async function run(browser: Browser, host: Host) {
     stage = 'поле ' + name;
     // A fully visible element can still sit behind the sheet's sticky controls.
     await board.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
-    await board.locator('.piece').nth(config.tokens - 1).waitFor();
-    check(await board.locator('.piece').count() === config.tokens, 'Неверное число фигур');
-    await board.locator('.tile-layer img[src^="blob:"]').first().evaluate(img => img.decode());
+    const figures = board.locator('[data-token]');
+    await figures.nth(config.tokens - 1).waitFor();
+    check(await figures.count() === config.tokens, 'Неверное число фигур');
+    await board.getByTestId(testId('map-tile')).first().evaluate(img => img.decode());
   }
   for (let i = 0; i < config.warmup + config.moves; i++) {
     const index = i % config.players;
@@ -291,7 +299,7 @@ let failure: string | undefined, chromiumVersion: string | undefined;
 try {
   check(config.players <= maxHeroes && config.tokens <= Math.min(maxAxis ** 2, cols * rows), 'Превышены пределы сервера');
   if (full) console.log('Перед нагрузкой свободно', machine.freeMiB, 'МиБ ОЗУ, потоков CPU', machine.threads);
-  stage = 'готовность packages/web/dist (сначала соберите @vtt/web)';
+  stage = 'готовность spikes/dist-web (сначала выполните lab:build)';
   await access(resolve(root, 'table.html'));
   await access(resolve(root, 'sheet/index.html'));
   stage = 'запуск сервера';

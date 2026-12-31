@@ -25,12 +25,10 @@ jobs:
       - run: pnpm client:pack
       - run: pnpm build
       - run: pnpm --filter @vtt/spikes exec playwright install --with-deps chromium
-      - name: Rehearse combat, fog, privacy and reconnection in Chromium
-        run: node spikes/server/table-e2e.ts
-      - name: Rehearse binding, casting and ability costs with the packaged sheet
-        run: |
-          node spikes/server/sheet-e2e.ts
-          node spikes/server/abilities-e2e.ts
+      - name: Rehearse a fight and lost connections in Chromium
+        run: node spikes/server/repeat-e2e.ts
+      - name: Rehearse the packaged sheet at the table
+        run: node spikes/server/sheet-art-e2e.ts
 
   windows:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

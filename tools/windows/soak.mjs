@@ -6,11 +6,19 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { figure } from '../../spikes/server/find.ts';
+import { handTurn, hands, hurt, passTurn, showCode, tvPath, turnAt } from '../../spikes/server/master.ts';
+import {
+  diceFormula, heroNameField, heroText, heroTitle, offlineReady, openMenu, openTable, rollResult, rollTotal, sheetId, sheetTab,
+} from '../../spikes/server/sheet-page.ts';
+import { atTable, battle, hud, myTurn, tapField } from '../../spikes/server/hud.ts';
 
 const work = resolve(import.meta.dirname, '../../../work/windows');
 const { values } = parseArgs({ options: {
@@ -170,12 +178,14 @@ async function monitor(page, role, site) {
 async function joinPlayer(player, i, code) {
   const page = player.page;
   if (values.pwa) {
-    await page.getByTestId('sheet-open-session').tap();
-    await page.getByTestId('sheet-address').fill(desktop.origin);
-    await page.getByTestId('sheet-code').fill(code);
+    await openTable(page);
+    await page.getByTestId(testId('sheet-address')).fill(desktop.origin);
+    await page.getByTestId(testId('sheet-code')).fill(code);
     await battlePhone(page);
-    await page.getByTestId('sheet-join').tap();
-    await page.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
+    await page.getByTestId(testId('sheet-join')).tap();
+    await atTable(page);
+    await page.getByTestId(testId('sheet-session')).waitFor({ state: 'hidden' });
+    check(player.view?.sheet?.characterId === player.character, 'sheetBinding');
   } else if (!i) {
     // Synthetic human wizard, PHB 2014 pp. 29, 112–114.
     const hero = {
@@ -185,59 +195,44 @@ async function joinPlayer(player, i, code) {
     };
     await page.goto(desktop.origin + '/sheet/?code=' + code);
     const picker = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: /Загрузить героя/ }).tap();
+    await page.getByRole('button', { name: /Открыть файл/ }).tap();
     await (await picker).setFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
-    await page.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
     await page.getByRole('button', { name: 'Скрыть', exact: true }).tap();
-    await page.getByRole('button', { name: 'Открыть стол' }).tap();
+    await openTable(page);
     await battlePhone(page);
-    await page.getByTestId('sheet-join').tap();
-    // A file-backed hero needs GM approval even when quick join is open.
-    const waiting = page.getByTestId('lobby-waiting');
-    await waiting.or(page.getByTestId('sheet-connected')).waitFor();
-    if (await waiting.isVisible()) {
-      const gm = screens.find(s => s.role === 'gm').page;
-      await gm.getByTestId('invite-open').click();
-      await gm.getByTestId('lobby-request').filter({ hasText: names[i] }).getByTestId('lobby-accept').click();
-      await gm.getByTestId('lobby-request').waitFor({ state: 'detached' });
-      await gm.keyboard.press('Escape');
-    }
-    await page.getByTestId('sheet-connected').waitFor();
+    await page.getByTestId(testId('sheet-join')).tap();
+    await atTable(page);
   } else {
     await page.goto(desktop.origin + '/play');
-    await page.getByLabel('Код комнаты').fill(code);
-    await page.getByLabel('Имя').fill(names[i]);
-    await page.getByLabel('Скорость').fill('30');
+    await page.getByTestId(testId('return-code')).fill(code);
+    await page.getByTestId(testId('figure-form-name')).fill(names[i]);
+    await page.getByTestId(testId('figure-form-speed')).fill('30');
     await battlePhone(page);
-    await page.getByText('Войти в игру').tap();
+    await page.getByTestId(testId('figure-form-save')).tap();
   }
-  if (values.pwa) {
-    const gm = screens.find(s => s.role === 'gm').page;
-    const row = gm.getByTestId('lobby-request').filter({ hasText: names[i] });
-    await row.getByTestId('lobby-accept').click();
-    await page.getByTestId('sheet-connected').waitFor();
-    await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
-    check(player.view?.sheet?.characterId === player.character, 'sheetBinding');
-  }
-  await page.getByRole('button', { name: 'Вся карта' }).tap();
-  await page.getByTitle(names[i] + ' · C' + (5 + i)).waitFor();
+  await figure(page, names[i] + ' · C' + (5 + i)).waitFor();
   player.id = player.view.self;
 }
 
 function positions(tokens) {
   return JSON.stringify(tokens.filter(t => !t.hidden).map(t => [t.id, t.x, t.y]));
 }
-async function sync(gm, name, round) {
+async function sync(gm, id, round) {
   report.phase = 'initiative';
-  await Promise.all(screens.map(s => s.view?.self && s.view.tokens.some(t => t.id === s.view.self && t.name === name)
-    ? s.page.locator('.initiative-your-turn').waitFor()
-    : s.page.locator('[data-initiative-role=current]').first().getByText(name, { exact: true }).waitFor()));
-  const id = gm.view.tokens.find(t => t.name === name).id;
+  const of = gm.view.tokens.find(t => t.id === id);
+  // The hidden foe takes his turn in the queue of the GM alone.
+  const open = new Set(gm.view.tokens.filter(t => !t.hidden).map(t => t.id));
+  if (of.hidden) await Promise.all([turnAt(gm.page, id).waitFor(),
+    until(() => screens.every(s => s === gm || s.view.initiative.round === round && !open.has(s.view.turn)), 'hiddenTurn')]);
+  else await Promise.all(screens.map(s => s.view?.self && s.view.tokens.some(t => t.id === s.view.self && t.id === id)
+    ? myTurn(s.page).waitFor()
+    : s.view?.self ? battle(s.page).and(s.page.locator('[data-mode=watch]')).waitFor()
+    : turnAt(s.page, id).first().waitFor()));
   for (const s of screens) {
     const v = s.view;
     if (s.character) check(v.sheet?.characterId === s.character, 'sheetBinding');
-    check(v.turn === id && v.initiative.round === round && positions(v.tokens) === positions(gm.view.tokens)
-      && v.initiative.order.join() === gm.view.initiative.order.join() && v.self === s.id, 'desync');
+    check((of.hidden && s !== gm ? v.turn !== id : v.turn === id) && v.initiative.round === round && positions(v.tokens) === positions(gm.view.tokens)
+      && v.initiative.order.join() === gm.view.initiative.order.filter(one => s === gm || open.has(one)).join() && v.self === s.id, 'desync');
   }
   report.synced++;
 }
@@ -246,13 +241,9 @@ async function move(gm, player, i) {
   const page = player.page;
   const x = report.moves[i] % 2 ? 2 : 3, y = 4 + i;
   const title = names[i] + ' · ' + (x === 3 ? 'D' : 'C') + (y + 1);
-  const board = page.locator('.board:not(.enlarged)');
-  await board.scrollIntoViewIfNeeded();
-  const box = await board.boundingBox();
-  await page.touchscreen.tap(box.x + (x + .5) * box.width / 16, box.y + (y + .5) * box.height / 9);
   lastMove = undefined;
-  await page.getByTestId('move-confirm').tap();
-  await Promise.all(screens.map(s => s.page.getByTitle(title).first().waitFor()));
+  await tapField(page, { x, y }, { cols: 16, rows: 9 });
+  await Promise.all(screens.map(s => figure(s.page, title).first().waitFor()));
   // Each DOM and its independently observed frame must agree. Allow CDP events
   // already queued behind DOM notifications to reach the test driver first.
   await until(() => lastMove && screens.every(s => s.view.tokens.some(t =>
@@ -262,26 +253,33 @@ async function move(gm, player, i) {
   report.moves[i]++;
   // PHB 2014 p. 192. A new turn must have reset the previous step.
   for (const s of [gm, player]) check(s.view.tokens.find(t => t.id === player.id).movement.spent === 5, 'budget');
-  await page.locator('.initiative-phone').getByText('Завершить ход').tap();
+  await myTurn(page).tap();
   report.turns++;
 }
 async function roll(who, secret) {
   report.phase = secret ? 'private-roll' : 'public-roll';
-  const dice = id => who.page.getByTestId('dice-' + id);
+  const dice = id => who.page.getByTestId(testId(`dice-${id}`));
   const previous = who.view.rolls?.[0]?.id;
   const audience = report.audienceFrames;
   const sheet = values.pwa && !secret;
   if (sheet) {
     const page = who.page;
-    await page.getByTestId('hud-more').tap();
-    await page.getByTestId('hud-dice').tap();
-    await page.getByPlaceholder('2к6 + 3').fill('1к20+4');
+    await hud(page, 'sheet');
+    await page.getByRole('button', { name: 'Кубы', exact: true }).tap();
+    await diceFormula(page).fill('1к20+4');
     await page.getByRole('button', { name: 'Бросить', exact: true }).tap();
-    await page.getByTestId('sheet-roll-public').tap();
+    await page.getByTestId(testId('sheet-roll-public')).tap();
+  } else if (secret) {
+    // «Кубики» мастера: броска игроки не видят.
+    await who.page.keyboard.press('g');
+    const panel = who.page.locator('[data-part=dice]');
+    await panel.getByRole('textbox').first().fill('3d6+7');
+    await panel.locator('[data-part=dice-roll]').click();
   } else {
+    await who.page.getByTestId(testId('guest-tools')).tap();
     await dice('open').click();
-    await dice(secret ? 'gm' : 'public').click();
-    await dice('formula').fill(secret ? '3d6+7' : '1d20+4');
+    await dice('public').click();
+    await dice('formula').fill('1d20+4');
     await dice('submit').click();
   }
   await until(() => who.view.rolls?.[0] && who.view.rolls[0].id !== previous);
@@ -295,14 +293,16 @@ async function roll(who, secret) {
     report.publicRolls++;
   }
   if (sheet) {
-    check(Number(await who.page.locator('.roll .total:not(.counting)').innerText()) === result.total, 'roll');
-    await who.page.locator('.roll').getByRole('button', { name: 'Закрыть' }).tap();
-    await who.page.locator('.sheet').getByRole('button', { name: 'Закрыть' }).tap();
-    if (await who.page.getByTestId('hud-close').isVisible()) await who.page.getByTestId('hud-close').tap();
+    check(Number(await rollTotal(who.page).innerText()) === result.total, 'roll');
+    await rollResult(who.page).getByRole('button', { name: 'Закрыть' }).tap();
+    await who.page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).tap();
+    await hud(who.page, 'map');
     return;
   }
   await who.page.keyboard.press('Escape');
+  if (secret) return;
   await dice('history').waitFor({ state: 'detached' });
+  await who.page.keyboard.press('Escape');
 }
 
 // Keep the four independent profiles alive until the last turn. Each one
@@ -320,33 +320,45 @@ async function offlineParty(players = []) {
   return withOfflinePwa(resolve(values.pwa), async ({ warm, cold, origin }) => {
     await warm.getByRole('button', { name: /Новый персонаж/ }).tap();
     await warm.getByRole('button', { name: /открыть обычный редактор/ }).tap();
-    await warm.locator('label:has-text("Имя персонажа") + input').fill(name);
+    await heroNameField(warm).fill(name);
     await warm.getByRole('button', { name: 'Готово', exact: true }).first().tap();
-    await warm.locator('.topbar').getByText(name, { exact: true }).waitFor();
-    await warm.locator('.bottomnav').getByText('Лор', { exact: true }).tap();
+    await heroTitle(warm, name).waitFor();
+    await sheetTab(warm, 'Лор').tap();
     await warm.getByRole('button', { name: 'Заполнить', exact: true }).tap();
-    await warm.getByPlaceholder('Откуда он и почему отправился в путь?').fill(note);
+    await warm.getByRole('textbox', { name: 'История', exact: true }).fill(note);
     await warm.getByRole('button', { name: 'Закрыть', exact: true }).tap();
-    await warm.getByText(note, { exact: true }).waitFor();
+    await heroText(warm, note).waitFor();
     const id = await warm.evaluate('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state.currentId');
     check(id, 'createHero');
+    await offlineReady(warm);
     let player;
     const page = await cold('granted', async p => { player = await monitor(p, 'player', origin); });
-    await page.locator('.topbar').getByText(name, { exact: true }).waitFor();
+    await heroTitle(page, name).waitFor();
     player.character = id;
     const last = await offlineParty([...players, player]);
     if (!stopping()) {
-      // Post-run only. Start a new browser over the same offline profile and
-      // verify the exact hero that was edited on the GM's PC before combat.
+      // Post-run only. The hero edited on the GM's PC lives at the table and goes home with a file:
+      // a new browser over the same offline profile opens it and gets the exact hero.
       report.phase = 'saved-hero-' + players.length;
-      await page.getByTestId('hud-sheet').tap();
-      await page.getByTestId('sheet-open-session').tap();
-      await page.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
-      await page.getByRole('button', { name: 'Сохранить и выйти' }).tap();
-      await page.getByTestId('sheet-connected').waitFor({ state: 'detached' });
+      await hud(page, 'sheet');
+      await openTable(page);
+      const session = page.getByTestId(testId('sheet-session')), ready = page.waitForEvent('download');
+      await session.getByTestId(sheetId('hero-save')).tap();
+      // Taken at once: the folder of downloads goes away together with this browser.
+      const file = { name: 'Мира.dnd.json', mimeType: 'application/json', buffer: await readFile(await (await ready).path()) };
+      await session.getByTestId(testId('sheet-disconnect')).tap();
+      await page.getByTestId(testId('sheet-exit')).tap();
+      await page.getByTestId(testId('next-phone')).waitFor({ state: 'detached' });
       const offline = await cold('granted');
-      await offline.locator('.topbar').getByText(name, { exact: true }).waitFor();
-      const state = await offline.evaluate('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state');
+      await heroTitle(offline, name).waitFor();
+      const saved = () => offline.evaluate('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state');
+      const before = await saved();
+      check(before.currentId === id && Object.keys(before.chars).length === 1 && before.chars[id].story.history === note, 'homeHero');
+      await openMenu(offline);
+      await offline.getByTestId(sheetId('hero-file')).setInputFiles(file);
+      await offline.getByTestId(sheetId('hero-replace')).tap();
+      await offline.getByTestId(sheetId('hero-file-card')).waitFor({ state: 'detached' });
+      const state = await saved();
       check(state.currentId === id && Object.keys(state.chars).length === 1 &&
         state.chars[id].hp.current === player.expected && state.chars[id].story.history === note, 'savedHero');
       report.savedHeroes = (report.savedHeroes ?? 0) + 1;
@@ -358,20 +370,15 @@ async function offlineParty(players = []) {
 async function play(offline = []) {
   report.phase = 'gm';
   const gm = await screen('gm', { viewport: { width: 1366, height: 768 } });
+  const stand = hands(gm.page, { origin: desktop.origin, key: desktop.gm });
   await gm.page.goto(desktop.launch);
-  const link = await gm.page.getByTestId('broadcast-open').getAttribute('href');
+  const link = await tvPath(stand);
   hidden = gm.view.tokens.find(t => t.hidden && t.name === 'Вожак')?.id;
   check(hidden && link.startsWith('/display#'), 'fixture');
   report.phase = 'tv';
   const tv = await screen('tv', { viewport: { width: 1920, height: 1080 } });
   await tv.page.goto(desktop.origin + link);
-  const invite = tv.page.locator('.invitation strong');
-  let code = await invite.innerText();
-  if (values.pwa) {
-    await gm.page.getByRole('button', { name: /^Пригласить/ }).click();
-    await gm.page.getByTestId('lobby-start').click();
-    code = await invite.filter({ hasNotText: code }).innerText();
-  }
+  const code = await tv.page.getByTestId(testId('invite-code')).innerText();
   const players = [];
   for (let i = 0; i < names.length; i++) {
     report.phase = 'join-' + i;
@@ -379,24 +386,18 @@ async function play(offline = []) {
     await joinPlayer(player, i, code);
     players.push(player);
   }
-  if (values.pwa) await gm.page.keyboard.press('Escape');
-  await gm.page.getByText('Закрыть вход и убрать QR с ТВ').click();
-  await tv.page.locator('.invitation').waitFor({ state: 'detached' });
+  await showCode(stand, false);
+  await tv.page.getByTestId(testId('invite')).waitFor({ state: 'detached' });
   for (const [i, player] of offline.entries()) {
     report.phase = 'initial-damage-' + i;
     const hp = player.view.tokens.find(t => t.id === player.id).health;
     check(hp.current > 1 && !hp.temp, 'heroHP');
     player.expected = hp.current - 1;
-    const button = gm.page.locator('.list .row').filter({ hasText: names[i] }).getByTestId('health-button');
-    await button.click();
-    await gm.page.getByTestId('health-amount').fill('1');
-    await gm.page.getByTestId('health-apply').click();
-    await button.filter({ hasText: player.expected + '/' }).waitFor();
+    await hurt(stand, names[i], 1);
     await until(() => player.view.tokens.find(t => t.id === player.id).health.current === player.expected);
   }
-  await gm.page.locator('.person').getByText(names[0], { exact: true }).click();
-  await gm.page.getByText('Передать ход', { exact: true }).click();
-  await sync(gm, names[0], 1);
+  await handTurn(stand, names[0]);
+  await sync(gm, players[0].id, 1);
   check(report.sockets === 6 && report.documents === 6 && players.every(p => p.id)
     && new Set(players.map(p => p.id)).size === 4, 'participants');
   report.status = 'running';
@@ -404,18 +405,17 @@ async function play(offline = []) {
   start = tick = performance.now();
   heartbeat = setInterval(clock, 1000);
   save();
-  for (let i = 0; !stopping() && report.elapsed < seconds; i = (i + 1) % players.length) {
-    const next = performance.now() + interval * 1000;
-    await move(gm, players[i], i);
-    if (i === players.length - 1) {
-      for (const mob of ['Дозорный', 'Волк']) {
-        await sync(gm, mob, report.rounds + 1);
-        await gm.page.getByText('Следующий ход', { exact: true }).click();
-        report.turns++;
-      }
-      report.rounds++;
-    }
-    await sync(gm, names[(i + 1) % players.length], report.rounds + 1);
+  /** Whose turn must come next, and in which round. The order is what the table has thrown at the start. */
+  function following() {
+    const { order, round } = gm.view.initiative, at = order.indexOf(gm.view.turn) + 1;
+    return [order[at % order.length], round + Number(at === order.length)];
+  }
+  while (!stopping() && report.elapsed < seconds) {
+    const next = performance.now() + interval * 1000, i = players.findIndex(p => p.id === gm.view.turn), after = following();
+    if (i < 0) { await passTurn(stand); report.turns++; } else await move(gm, players[i], i);
+    await sync(gm, ...after);
+    report.rounds = after[1] - 1;
+    if (i < 0) continue;
     if (i === 0) {
       await roll(gm, true);
       await roll(players[1], false);

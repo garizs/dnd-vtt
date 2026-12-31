@@ -19,8 +19,8 @@ if ((await loggedIn).type !== 'ack') throw Error('Мастер не вошёл.'
 // Allow the initial projection to finish before listening for the final ACK.
 await new Promise(resolve => setImmediate(resolve));
 const confirmed = receive();
-ws.send(JSON.stringify({ type: 'finishSession' }));
+ws.send(JSON.stringify({ type: 'time', minutes: 60 }));
 const reply = await confirmed;
-if (reply.type !== 'ack') throw Error('Итоги не записаны.');
+if (reply.type !== 'ack') throw Error('Команда не записана.');
 process.send('confirmed');
 setInterval(() => {}, 60_000);

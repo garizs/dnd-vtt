@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
 
 const require = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'));
 const { chromium } = require('playwright');
@@ -67,13 +68,13 @@ try {
   const home = await page.goto(url);
   assert(home?.fromServiceWorker());
   await page.getByRole('button', { name: 'За стол · Фира' }).tap();
-  await page.getByText('Подключиться к столу', { exact: true }).tap();
-  await page.getByTestId('sheet-address').waitFor();
-  await page.getByTestId('sheet-scan').waitFor();
-  assert(await page.getByTestId('sheet-join').isDisabled());
-  await page.getByTestId('sheet-address').fill('192.168.1.10:8080');
-  await page.getByTestId('sheet-code').fill('1234');
-  assert(await page.getByTestId('sheet-join').isEnabled());
+  await page.getByTestId(testId('sheet-session-title')).tap();
+  await page.getByTestId(testId('sheet-address')).waitFor();
+  await page.getByTestId(testId('sheet-scan')).waitFor();
+  assert(await page.getByTestId(testId('sheet-join')).isDisabled());
+  await page.getByTestId(testId('sheet-address')).fill('192.168.1.10:8080');
+  await page.getByTestId(testId('sheet-code')).fill('1234');
+  assert(await page.getByTestId(testId('sheet-join')).isEnabled());
   assert.equal(page.url(), url);
   assert(served.some(link => link.includes('/assets/catalog-')));
   assert(served.some(link => link.endsWith('.css')));

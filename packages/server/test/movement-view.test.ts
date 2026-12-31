@@ -29,7 +29,12 @@ it('rejects a closer voluntary step but does not reveal the source behind fog', 
   expect(await change(player, id, setupFear)).toMatchObject({ reason: 'access' });
   ack(await change(gm, id, setupFear));
   expect(find(player.view, id).fearSource).toBe(source.id);
-  expect([other.traffic.length, tv.traffic.length]).toEqual(counts);
+  // Others see that the hero is frightened, but not of whom.
+  expect([other.traffic.length, tv.traffic.length]).toEqual(counts.map(n => n + 1));
+  for (const client of [other, tv]) {
+    expect(find(client.view, id)).toMatchObject({ states: ['frightened'] });
+    expect(find(client.view, id)).not.toHaveProperty('fearSource');
+  }
   const me = find(player.view, id);
   const from = { x: me.x, y: me.y };
   const step = { x: me.x + 1, y: me.y };
@@ -49,7 +54,8 @@ it('rejects a closer voluntary step but does not reveal the source behind fog', 
   expect(find(gm.view, id).fearSource).toBeUndefined();
 });
 
-it('rebinds a fear source in copied scenes and preserves movement debits across a restart', async () => {
+// A hero has one list of effects for all scenes, so the fear stays bound to the original creature.
+it('keeps the fear of the original in a copied scene and preserves movement debits across a restart', async () => {
   const path = database();
   const { app, player, gm, code } = await setup(path);
   const seat = ack(await player.send(join('Яна', code)));
@@ -57,9 +63,8 @@ it('rebinds a fear source in copied scenes and preserves movement debits across 
   const source = gm.view.tokens.find(t => t.name === 'Дозорный')!;
   ack(await change(gm, id, { kind: 'conditions', conditions: {}, fearSource: source.id, speeds: { fly: 50 } }));
   ack(await gm.send({ type: 'copyScene', id: gm.view.locationId! }));
-  const copy = find(gm.view, id);
-  expect(copy.fearSource).not.toBe(source.id);
-  expect(find(gm.view, copy.fearSource!).name).toBe('Дозорный');
+  expect(find(gm.view, id).fearSource).toBe(source.id);
+  expect(gm.view.tokens.some(t => t.id === source.id)).toBe(false);
   ack(await gm.send({ type: 'showScene', id: gm.view.locationId! }));
   ack(await gm.send({ type: 'turn', id }));
   ack(await change(player, id, { kind: 'mode', mode: 'fly' }));
@@ -71,7 +76,10 @@ it('rebinds a fear source in copied scenes and preserves movement debits across 
   const restored = await setup(path);
   ack(await restored.player.send({ type: 'login', key: seat.key! }));
   expect(find(restored.player.view, id).movement).toEqual(saved);
-  expect(find(restored.player.view, id).fearSource).toBe(copy.fearSource);
+  expect(find(restored.gm.view, id).fearSource).toBe(source.id);
+  // Nobody in this scene is the source, and the phone does not learn about the other one.
+  expect(find(restored.player.view, id).fearSource).toBeUndefined();
+  expect(JSON.stringify(restored.player.traffic)).not.toContain(source.id);
 });
 
 it('shows connected public heroes only with an invitation and outside a private pause', async () => {
@@ -88,7 +96,7 @@ it('shows connected public heroes only with an invitation and outside a private 
   ack(await gm.send({ type: 'curtain', closed: true }));
   expect(tv.view.online).toBeUndefined();
   ack(await gm.send({ type: 'curtain', closed: false }));
-  ack(await gm.send({ type: 'invite', open: false }));
+  ack(await gm.send({ type: 'qr', show: false }));
   expect(tv.view.online).toBeUndefined();
   expect(gm.view.preview).toEqual(tv.view);
 });

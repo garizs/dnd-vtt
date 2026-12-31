@@ -41,6 +41,11 @@ async function start(dir, exe, run) {
   let launched = false;
   try {
     for await (const line of lines) {
+      // The program stays open and says why the table does not.
+      if (!run && line.startsWith('Стол не открывается.')) {
+        error += line;
+        child.stdin.end();
+      }
       const origin = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
       if (!origin) continue;
       launched = true;
@@ -52,7 +57,7 @@ async function start(dir, exe, run) {
   } finally {
     if (launched && child.exitCode === null) child.stdin.end();
     const [code] = await exit;
-    assert.equal(code, run ? 0 : 1);
+    assert.equal(code, 0);
   }
   assert.equal(launched, !!run);
   return error;
@@ -112,7 +117,8 @@ try {
   assert(entry.statusCode >= 200 && entry.statusCode < 300);
   assert.equal((await post('campaigns', { kind: 'create', name: 'Другая кампания', rules: 'Проверка' })).statusCode, 204);
   await gm.command({ type: 'curtain', closed: false });
-  await gm.command({ type: 'invite', open: true });
+  // Builds with one endless game always show the code to the GM. The earlier ones wait for this command.
+  if (!gm.view.invite) await gm.command({ type: 'invite', open: true });
   owner = await player.command({ type: 'join', ...actor, code: gm.view.invite.slice(-4) });
   await gm.command({ type: 'turn', id: owner.id });
 } finally {
@@ -173,7 +179,7 @@ await start(incomplete, next);
 // A copied release marker must not bypass the completeness check.
 const same = folder('Та же версия без второй базы');
 for (const name of [file, 'current-build.txt']) copyFileSync(join(home(live), name), join(home(same), name));
-assert.match(await start(same, next), /Не найден файл кампании.*Восстановление/);
+assert.match(await start(same, next), /Файл кампании .*не найден/);
 assert(!readdirSync(home(same)).includes(files[1]));
 copyFileSync(join(home(live), files[1]), join(home(same), files[1]));
 await start(same, next, resume(true));
@@ -193,7 +199,7 @@ const missingMain = folder('Без основной базы');
 const companion = join(home(missingMain), files[1]);
 copyFileSync(join(saved, files[1]), companion);
 const failure = await start(missingMain, next);
-assert.match(failure, /rehearsal\.sqlite.*Восстановление/);
+assert.match(failure, /Файл кампании .*не найден/);
 const remaining = readdirSync(home(missingMain));
 for (const name of [file, 'current-build.txt', 'backups']) assert(!remaining.includes(name));
 assert.deepEqual(readFileSync(companion), readFileSync(join(saved, files[1])));

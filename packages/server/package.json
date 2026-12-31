@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@garizs/dnd-core": "https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d",
+    "@garizs/dnd-core": "https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d",
     "@vtt/shared": "workspace:*",
     "fastify": "5.12.8",
     "@fastify/static": "11.0.0",

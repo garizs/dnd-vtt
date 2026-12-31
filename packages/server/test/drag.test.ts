@@ -24,7 +24,8 @@ it('reserves only the dragged hero, never transmits the gesture and preserves th
   expect(await player.send(move)).toEqual({ type: 'reject', reason: 'dragging' });
   ack(await other.send({ ...move, id: id!, from: { x: 2, y: 5 }, at: { x: 3, y: 5 } }));
   ack(await gm.send({ ...move, at: { x: 4, y: 4 } }));
-  expect(await player.send(move)).toEqual({ type: 'reject', reason: 'stale' });
+  // Пока мастер держит фигуру, игроку отвечают именно это; отпустил — место уже другое.
+  expect(await player.send(move)).toEqual({ type: 'reject', reason: 'dragging' });
   expect(player.view.tokens.find(t => t.id === move.id)).toMatchObject({ x: 4, y: 4 });
 });
 

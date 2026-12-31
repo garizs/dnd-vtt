@@ -1,22 +1,4 @@
 @import './signal-arrow.css';
-
-.scene .ruler-open { min-width: 42px; padding-inline: 10px; gap: 7px; }
-.ruler-open[aria-pressed=true] { background: #393327; color: var(--gold); border-color: var(--gold); }
-.phone footer .ruler-open { min-width: 48px; min-height: 48px; margin-left: auto; padding-inline: 7px; gap: 5px; }
-@media (max-width: 1440px) { .scene .ruler-open span { display: none; } }
-@media (max-width: 410px) { .phone .ruler-open span { display: none; } }
-.ruler-panel { display: flex; gap: 6px; align-items: center; }
-.ruler-panel [role=status] { display: flex; flex: 1; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
-.ruler-panel strong { white-space: nowrap; color: var(--gold); font-variant-numeric: tabular-nums; }
-.ruler-panel button { padding-inline: 10px; gap: 6px; }
-.phone .ruler-panel { display: grid; grid-template-columns: 48px 48px minmax(0, 1fr) 48px; }
-.phone .ruler-panel button { min-height: 48px; padding: 4px; }
-.phone .ruler-panel [role=status] { grid-column: 1 / -1; }
-.phone .ruler-panel small { flex: 1; }
-@media (max-width: 400px) { .phone .ruler-panel .primary svg { display: none; } }
-
-.board { -webkit-touch-callout: none; }
-.workspace .board.measuring .piece { cursor: crosshair; }
 .signal-layer { position: absolute; z-index: 6; inset: 0; overflow: hidden; pointer-events: none; }
 .signal-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linejoin: round; }
 .signal-layer polyline { vector-effect: non-scaling-stroke; stroke-width: clamp(4px, 14.5cqw / var(--cols), 15px); }
@@ -34,5 +16,7 @@
   position: absolute; margin-block: calc(55cqw / var(--cols)); padding: .18em .55em;
   color: inherit; background: #10191ef5; border: 1px solid; border-radius: .5em;
   font: 650 clamp(12px, 1.8cqw, 32px)/1.2 system-ui, sans-serif;
-  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  display: flex; gap: .25em; width: max-content; box-sizing: border-box; white-space: nowrap;
 }
+/* A long name is cut, the feet and the cell are read whole. */
+.signal-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -15,6 +15,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { withOfflinePwa } from '../../spikes/server/pwa-fixture.ts';
 import { cols, rows, coord } from '../../packages/shared/src/table/protocol.ts';
+import { heroNumbers, sameHero } from '../../spikes/server/hero-files.ts';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { figure } from '../../spikes/server/find.ts';
+import { curtain } from '../../spikes/server/hero-live.ts';
+import { beginFight, callFight, hands, openCampaigns, openTv, passTurn, showCode, showScene } from '../../spikes/server/master.ts';
+import { closePrep, edgeAlong, openScene, putMob, tuneMob } from '../../spikes/server/prep-hand.ts';
+import { heroBadge, heroCards, heroTitle, openMenu, tableButton } from '../../spikes/server/sheet-page.ts';
 
 const require = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'));
 const { chromium, devices } = require('playwright');
@@ -55,6 +62,18 @@ async function until(label, value, ms = 8000) {
   assert.fail(label);
 }
 const $ = (page, id) => page.getByTestId(id);
+/** The one map screen of a phone, in a fight and between fights. */
+const phone = page => $(page, 'next-phone');
+/** The big button in its corner. */
+const main = page => phone(page).locator('[data-main]');
+const endTurn = page => phone(page).getByRole('button', { name: 'Конец хода', exact: true });
+/** A finger on the map. x and y are cells with fractions. The world of the field is its only child without a mark of its own. */
+async function touch(page, x, y) {
+  const box = await boxOf($(page, 'next-field').locator('> div').first()), { width, height } = page.viewportSize();
+  const at = { x: box.x + x * box.width / cols, y: box.y + y * box.height / rows };
+  assert(at.x > 0 && at.y > 0 && at.x < width && at.y < height, 'Точка не на экране');
+  await page.touchscreen.tap(at.x, at.y);
+}
 const file = (name, data) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
 const state = page => page.evaluate(() => JSON.parse(localStorage.getItem('dnd-sheet-v1')).state);
 async function capture(page, id) {
@@ -64,25 +83,30 @@ async function capture(page, id) {
   await page.screenshot({ path: join(shots, id + '.png'), animations: 'disabled' });
   report.shots.push({ id, ...page.viewportSize() });
 }
-async function download(button) {
+/** own: the file the owner saves from his sheet. It carries the notes, the file of the GM never does. */
+async function download(button, own = false) {
   const ready = button.page().waitForEvent('download', { timeout: 9000 });
   const [result] = await Promise.all([ready, button.click()]);
   assert(result.suggestedFilename().endsWith('.json'));
   const data = readFileSync(await result.path(), 'utf8');
-  assert(!/SecretHistory|"(token|secret|campaign|owner|notes|seat|sessionKey|gmKey|displayKey)"\s*:/.test(data));
-  return JSON.parse(data);
+  const saved = JSON.parse(data);
+  // The books of the hero call the parts of a rule its owner and so on.
+  assert(!/"(token|secret|campaign|owner|seat|sessionKey|gmKey|displayKey)"\s*:/
+    .test(JSON.stringify({ ...saved, character: { ...saved.character, supplement: undefined } })));
+  assert(own || !/SecretHistory|"notes"\s*:/.test(data));
+  return saved;
 }
 
 // Synthetic level-five heroes with separate browser profiles and export IDs.
 const party = [
-  { name: 'Мира', cls: 'wizard', spell: 'fireball', sub: 'evocation', width: 844 },
-  { name: 'Ивар', cls: 'sorcerer', spell: 'magic-missile', width: 800 },
-  { name: 'Лира', cls: 'bard', spell: 'shatter', width: 896 },
-  { name: 'Норин', cls: 'cleric', spell: 'healing-word', width: 740 },
+  { name: 'Мира', cls: 'wizard', spell: 'fireball', tile: 'Огненный шар', sub: 'evocation', width: 844 },
+  { name: 'Ивар', cls: 'sorcerer', spell: 'magic-missile', tile: 'Волшебная стрела', width: 800 },
+  { name: 'Лира', cls: 'bard', spell: 'shatter', tile: 'Дребезги', width: 896 },
+  { name: 'Норин', cls: 'cleric', spell: 'healing-word', tile: 'Лечащее слово', width: 740 },
 ];
 async function personal(p, { warm, cold }) {
   const hero = {
-    v: 1, created: true, id: p.cls, name: p.name, raceId: 'human', notes: 'SecretHistory-' + p.cls,
+    v: 1, created: true, id: 'synthetic-' + p.cls, name: p.name, raceId: 'human', notes: 'SecretHistory-' + p.cls,
     classes: [{ classId: p.cls, level: 5, subclassId: p.sub ?? null, hpRolls: [] }],
     base: { str: 10, dex: 13, con: 14, int: 15, wis: 15, cha: 15 },
     hp: { current: 14, temp: 0 }, spells: [{ id: p.spell, classId: p.cls, prepared: true }],
@@ -90,9 +114,9 @@ async function personal(p, { warm, cold }) {
     inventory: [{ uid: 'bag', baseId: 'backpack', magicId: null, custom: null, qty: 1, equipped: false, attuned: false }],
   };
   const chooser = warm.waitForEvent('filechooser');
-  await warm.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await warm.getByRole('button', { name: /Открыть файл/ }).tap();
   await (await chooser).setFiles(file('лист.json', { format: 'dnd-sheet-backup', version: 1, characters: [hero] }));
-  await warm.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
+  await heroTitle(warm, p.name).or(heroCards(warm, p.name)).first().waitFor();
   const first = await state(warm);
   assert.equal(Object.keys(first.chars).length, 1);
   p.id = Object.keys(first.chars)[0];
@@ -100,28 +124,29 @@ async function personal(p, { warm, cold }) {
   const home = await cold('denied');
   p.home = home;
   p.cold = cold;
-  if (await home.locator('button.card').count()) await home.locator('button.card').filter({ hasText: p.name }).tap();
-  await home.locator('.topbar').getByText(p.name, { exact: true }).waitFor();
+  if (await heroCards(home).count()) await heroCards(home, p.name).tap();
+  await heroTitle(home, p.name).waitFor();
   await home.getByRole('button', { name: 'Меню', exact: true }).tap();
   if (p === party[0]) await capture(home, '01-personal');
-  p.file = await download($(home, 'game-export'));
-  assert.equal(p.file.kind, 'dnd-game');
+  p.file = await download($(home, 'hero-save'), true);
+  assert.equal(p.file.kind, 'dnd-hero');
   assert.equal(p.file.character.id, p.id);
+  assert.equal(p.file.character.notes, p.initial.notes);
   if (process.argv.includes('--heroes')) {
     mkdirSync(join(shots, 'heroes'), { recursive: true });
-    writeFileSync(join(shots, 'heroes', p.name + '.dnd.json'), JSON.stringify(p.file));
+    // The heroes of the kit are for anybody, see gm-kit.mjs.
+    writeFileSync(join(shots, 'heroes', p.name + '.dnd.json'), JSON.stringify({ ...p.file, character: { ...p.file.character, notes: '' } }));
   }
-  assert(p.file.profile.spells.some(spell => spell.id === p.spell), p.name + ': нет заклинания в файле');
+  assert(p.file.character.spells.some(spell => spell.id === p.spell), p.name + ': нет заклинания в файле');
 }
 async function returnToOwner(p) {
-  const { home, result, initial, id } = p;
-  if (!await $(home, 'result-input').count()) await home.getByRole('button', { name: 'Меню', exact: true }).tap();
-  await $(home, 'result-input').setInputFiles(file('итог.json', result));
-  await $(home, 'result-preview').waitFor();
-  assert(await $(home, 'result-change').count() > 0);
+  const { home, initial, id } = p, result = p.back.character;
+  if (!await $(home, 'hero-file').count()) await home.getByRole('button', { name: 'Меню', exact: true }).tap();
+  await $(home, 'hero-file').setInputFiles(file(p.name + '.dnd.json', p.back));
+  await $(home, 'hero-file-card').waitFor();
   if (p === party[0]) await capture(home, '15-return');
-  await $(home, 'result-apply').tap();
-  await $(home, 'result-preview').waitFor({ state: 'hidden' });
+  await $(home, 'hero-replace').tap();
+  await $(home, 'hero-file-card').waitFor({ state: 'hidden' });
   for (const saved of [await state(home), await state(await p.cold('denied'))]) {
     assert.deepEqual(Object.keys(saved.chars), [id]);
     const hero = saved.chars[id];
@@ -136,7 +161,7 @@ async function returnToOwner(p) {
   report.returns.push({ name: p.name, hp: result.hp.current, xp: result.xp, gp: result.money.gp, slotsUsed: result.slotsUsed });
 }
 
-let browser, child, ended, desktop, server, db, gm, tv;
+let browser, child, ended, desktop, server, db, gm, tv, stand;
 let hiddenId;
 const pages = new Map();
 const keys = new Set();
@@ -175,6 +200,8 @@ function observe(page, role, owner) {
     stats.connections++;
     ws.on('framesent', ({ payload }) => {
       stats.sent++;
+      const sent = JSON.parse(payload.toString());
+      if (owner && sent.type === 'join') owner.profile = sent.profile;
       if (payload.toString().includes('SecretHistory')) issues.push(role + ': отправлены личные заметки');
     });
     ws.on('framereceived', ({ payload }) => {
@@ -189,7 +216,7 @@ function observe(page, role, owner) {
         if ([...keys].some(k => text.includes(k)) || view?.preview || view?.lobby || view?.gmHeroes ||
             view?.heroCards || view?.campaign || view?.displayKey || view?.sessionResults || view?.heroSight || view?.terrain)
           issues.push(role + ': данные мастера');
-        if (party.some(p => p !== owner && (text.includes(p.id) || text.includes(p.file.transferId))))
+        if (party.some(p => p !== owner && (text.includes(p.id) || text.includes(p.file.file))))
           issues.push(role + ': данные чужого листа');
         if ([...privateKeys].some(([key, p]) => p !== owner && text.includes(key)))
           issues.push(role + ': ключ другого игрока');
@@ -255,34 +282,15 @@ async function boxOf(element) {
   assert(box?.width && box.height);
   return box;
 }
-async function line(x, from, to) {
-  const b = await boxOf(gm.locator('.board'));
-  const column = b.x + x * b.width / cols;
-  await gm.mouse.move(column, b.y + from * b.height / rows);
-  await gm.mouse.down();
-  await gm.mouse.move(column, b.y + to * b.height / rows, { steps: 12 });
-  await gm.mouse.up();
-}
 const monsters = [
-  { x: 10, y: 4, name: 'Дозорный', creature: 'Гоблин' },
-  { x: 12, y: 5, name: 'Волк', creature: 'Волк' },
-  { x: 13, y: 2, name: hiddenName, creature: 'Гоблин', hidden: true },
+  { x: 10, y: 4, name: 'Дозорный', creature: 'goblin' },
+  { x: 12, y: 5, name: 'Волк', creature: 'wolf' },
+  { x: 13, y: 2, name: hiddenName, creature: 'goblin', hidden: true },
 ];
 async function addMonster(m) {
-  const board = gm.locator('.board');
-  const editor = gm.locator('form.editor');
-  await $(gm, 'bestiary-open').click();
-  await $(gm, 'bestiary-search').fill(m.creature);
-  const row = $(gm, 'bestiary-row').filter({ has: gm.getByText(m.creature, { exact: true }) }).first();
-  await row.waitFor();
-  const box = await boxOf(board);
-  await row.dragTo(board, { targetPosition: { x: box.width * (m.x + .5) / cols, y: box.height * (m.y + .5) / rows } });
-  await editor.getByLabel('Имя', { exact: true }).fill(m.name);
-  await editor.getByLabel('Скрыть от игроков').setChecked(!!m.hidden);
-  await editor.locator('summary').click();
+  const [id] = await putMob(stand, m.creature, m, { hidden: !!m.hidden });
   // Synthetic HP budget to keep the same initiative order after both rounds.
-  await editor.getByLabel('Максимум хитов').fill('250');
-  await editor.getByText('Поставить на карту · ' + coord(m)).click();
+  await tuneMob(stand, id, { name: m.name, hp: 250 });
   const placed = await until('Не поставлен ' + m.name, () => view(gm).tokens.find(t => t.name === m.name));
   assert.equal(coord(placed), coord(m));
   assert.equal(placed.health.current, 250);
@@ -294,61 +302,50 @@ async function addMonster(m) {
 async function prepare() {
   phase('Отдельная кампания, импорт карты, рельеф и противники из бестиария');
   gm = await client('gm', { viewport: { width: 1536, height: 900 } });
+  stand = hands(gm, { origin: desktop.origin, key: desktop.gm });
   await gm.goto(desktop.launch);
-  await $(gm, 'campaign-open').click();
+  await openCampaigns(stand);
   await $(gm, 'campaign-create').click();
   await $(gm, 'campaign-name').fill('Лесная тропа');
   await $(gm, 'campaign-save').click();
-  await $(gm, 'campaign-open').filter({ hasText: 'Лесная тропа' }).waitFor();
+  await until('Кампания не открылась', () => view(gm)?.campaign?.name === 'Лесная тропа');
   assert(!view(gm).tokens.length && view(gm).curtain);
-  await $(gm, 'map-file').setInputFiles(await clearing());
-  await gm.getByText('Поле 16 × 9').waitFor();
-  await $(gm, 'calibration-save').click();
-  await gm.locator('.tile-layer img[src^="blob:"]').first().waitFor();
-  await $(gm, 'relief-open').click();
-  await $(gm, 'relief-tab-edge').click();
-  await $(gm, 'relief-cliff').click();
-  await line(4, 2, 7);
-  await $(gm, 'relief-stairs').click();
-  await line(4, 4, 5);
+  await showScene(stand, 'Лесная тропа', await clearing());
+  await gm.getByTestId(testId('map-tile')).first().waitFor();
+  assert.deepEqual([view(gm).grid.cols, view(gm).grid.rows], [cols, rows]);
+  await openScene(stand, 'Лесная тропа');
+  await edgeAlong(stand, [{ x: 4, y: 2 }, { x: 4, y: 7 }], 'ledge');
+  await edgeAlong(stand, [{ x: 4, y: 4 }, { x: 4, y: 5 }], 'stairs');
   await capture(gm, '02-ridge');
-  await $(gm, 'relief-field').click();
-  await $(gm, 'relief-show').check();
-  await $(gm, 'relief-apply').click();
-  await $(gm, 'relief-apply').waitFor({ state: 'detached' });
-  const edges = view(gm).terrain.relief.edges;
+  const edges = await until('Нет рельефа на карте', () => view(gm).terrain?.relief?.edges);
   assert.equal(edges['3,4,E'], 'stairs');
   assert.equal(Object.values(edges).filter(v => v === 'cliff').length, 4);
   for (const m of monsters) await addMonster(m);
+  await closePrep(stand);
   await capture(gm, '03-scene');
-  await broadcast();
+  tv = await openTv(stand);
   await $(tv, 'intermission').waitFor();
-  await $(gm, 'broadcast-curtain').click();
-  await until('Мастер не открыл локацию', () => !view(gm).curtain);
-}
-async function broadcast() {
-  const opened = gm.context().waitForEvent('page');
-  await $(gm, 'broadcast-open').click();
-  tv = await opened;
-  await tv.setViewportSize({ width: 1920, height: 1080 });
+  await curtain(stand, false);
 }
 async function lobby() {
-  await gm.getByRole('button', { name: /^Пригласить/ }).click();
+  await gm.getByTestId(testId('invite-open')).click();
   await $(gm, 'lobby').waitFor();
 }
 async function joinParty() {
-  phase('Чтение QR с экрана, четыре импорта и поочерёдный допуск');
+  phase('Чтение QR с экрана, четыре импорта, каждый сразу за столом');
   await lobby();
-  await $(gm, 'lobby-start').click();
-  const { data, info } = await sharp(await tv.locator('.invitation img').screenshot()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  // A new campaign keeps the QR off the TV until the GM asks for it.
+  await $(gm, 'invite-toggle').click();
+  const { data, info } = await sharp(await tv.getByTestId(testId('invite-qr')).screenshot()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const qr = jsQR(new Uint8ClampedArray(data), info.width, info.height);
   assert(qr, 'QR не распознан');
   const link = new URL(qr.data);
   const code = link.searchParams.get('code');
   assert.equal(link.origin, desktop.origin);
   assert.equal(link.pathname, '/sheet/');
-  assert.equal(code, await tv.locator('.invitation strong').innerText());
+  assert.equal(code, await tv.getByTestId(testId('invite-code')).innerText());
   await capture(tv, '04-invite');
+  const asked = pages.get(gm).stats.sent;
   for (const p of party) {
     const page = p.page = await client(p.name, { ...devices['Pixel 7'], viewport: { width: 390, height: p.width } }, p);
     await page.goto(link.href);
@@ -356,162 +353,144 @@ async function joinParty() {
     await $(page, 'game-preview').waitFor();
     assert.equal(await $(page, 'sheet-code').inputValue(), code);
     if (p === party[0]) await capture(page, '05-preview');
-    await $(page, 'sheet-join').tap();
-    await $(page, 'lobby-waiting').waitFor();
-    await $(gm, 'lobby-request').getByText(p.name, { exact: true }).waitFor();
-    assert.equal(await $(page, 'table-map').count(), 0);
-    assert(!view(page)?.tokens?.length);
+    assert(!view(page));
     await battlePhone(page, { width: p.width, height: 390 });
-    await $(gm, 'lobby-accept').click();
-    await $(page, 'sheet-connected').waitFor();
+    await $(page, 'sheet-join').tap();
+    await phone(page).waitFor();
     p.token = view(page).self;
     assert.equal(view(page).sheet.characterId, p.id);
     assert.equal(token(p.token).name, p.name);
     assert.equal(token(p.token).x, 2);
     assert.equal(token(p.token).y, 4 + party.indexOf(p));
   }
-  assert.equal(view(gm).activeTransfers, 4);
+  // The GM has not had to let anybody in, and can send each hero home.
+  assert.equal(pages.get(gm).stats.sent, asked);
+  await until('Мастер видит не всех героев', () => Object.values(view(gm).heroCards ?? {}).filter(card => card.home).length === 4);
   assert.equal(new Set(privateKeys.values()).size, 4);
   await capture(gm, '06-party');
   await gm.keyboard.press('Escape');
-  await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
-  await tv.getByTitle('Мира · C5').waitFor();
+  await showCode(stand, false);
+  await figure(tv, 'Мира · C5').waitFor();
 }
 async function initiative() {
   phase('Броски инициативы игроков, старт боя');
-  await $(gm, 'collect-open').click();
+  await callFight(stand);
   await Promise.all(party.map(async p => {
     const page = p.page;
-    const enter = $(page, 'sheet-score-enter');
-    await enter.or($(page, 'player-score-roll')).first().waitFor();
-    if (await enter.isVisible()) await enter.tap();
-    await $(page, 'player-score-roll').tap();
-    await $(page, 'player-score-value').waitFor();
+    await main(page).and(page.getByRole('button', { name: 'Бросить инициативу', exact: true })).tap();
     const roll = await until(p.name + ': нет инициативы', () => view(gm).initiativeCall?.entries[p.token]);
     assert.equal(roll.kind, 'digital');
-    assert.equal(roll.total, roll.faces[0] + p.file.profile.initiative);
+    assert.equal(roll.total, roll.faces[0] + p.profile.initiative);
   }));
-  assert.equal(await $(gm, 'collect-result').count(), 4);
+  assert.equal(Object.keys(view(gm).initiativeCall.entries).length, 4);
   await capture(gm, '07-scores');
-  await $(gm, 'collect-start').click();
-  await $(gm, 'collect-confirm').click();
+  await beginFight(stand);
   await until('Не начат бой', () => view(gm).initiative?.round === 1);
   const queue = view(gm).initiative.order;
-  assert.deepEqual(new Set(queue), new Set([...party.map(p => p.token), ...monsters.filter(m => !m.hidden).map(m => m.id)]));
+  assert.deepEqual(new Set(queue), new Set([...party, ...monsters].map(one => one.token ?? one.id)));
+  // The hidden foe waits for his turn in the queue of the GM alone.
+  const open = queue.filter(id => id !== hiddenId);
   for (const p of party) {
-    await $(p.page, 'table-map').waitFor();
-    await p.page.locator('.tile-layer img[src^="blob:"]').first().waitFor();
-    assert.deepEqual(view(p.page).initiative.order, queue);
+    await phone(p.page).getByTestId(testId('map-tile')).first().waitFor();
+    assert.deepEqual(view(p.page).initiative.order, open);
     assert.equal(view(p.page).ground.relief.edges['3,4,E'], 'stairs');
   }
-  assert.deepEqual(view(tv).initiative.order, queue);
+  assert.deepEqual(view(tv).initiative.order, open);
   await capture(tv, '08-battle');
 }
 
-async function overview(map) {
-  const button = map.getByRole('button', { name: 'Вся карта' });
-  if (await button.isVisible()) await button.tap();
-  await map.locator('.board:not(.enlarged)').waitFor();
+/** Two fingers together: the whole map on the screen, as a player does it before a large area. */
+async function overview(page) {
+  const cdp = await page.context().newCDPSession(page), { width, height } = page.viewportSize();
+  const fingers = (type, gap) => cdp.send('Input.dispatchTouchEvent', { type,
+    touchPoints: type === 'touchEnd' ? [] : [-1, 1].map((side, id) => ({ id, x: width / 2 + side * gap, y: height / 2 })) });
+  await fingers('touchStart', 180);
+  for (let gap = 170; gap >= 20; gap -= 10) await fingers('touchMove', gap);
+  await fingers('touchEnd');
+  await cdp.detach();
 }
 async function move(p) {
   const page = p.page;
-  const map = $(page, 'table-map');
   const at = token(p.token);
   const to = { x: p === party[0] ? 4 : 3, y: at.y };
   if (p === party[0]) await capture(page, '09-hud');
-  await overview(map);
-  const box = await boxOf(map.locator('.board'));
-  await page.touchscreen.tap(box.x + (to.x + .5) * box.width / cols, box.y + (to.y + .5) * box.height / rows);
-  const confirm = $(page, 'move-confirm').filter({ hasText: coord(to) });
-  await confirm.waitFor();
-  if (p === party[0]) await capture(page, '09-stairs');
-  await confirm.tap();
+  // The hero goes at once: nothing on this way asks a question.
+  await touch(page, to.x + .5, to.y + .5);
   await until(p.name + ': движение не принято', () => token(p.token).x === to.x);
   const actor = token(p.token);
   assert.equal(actor.y, to.y);
   assert.equal(actor.movement.spent, (to.x - at.x) * 5);
+  if (p === party[0]) await capture(page, '09-stairs');
   await until('Движение не получено ТВ и игроками', () =>
     [tv, ...party.map(player => player.page)].every(page => token(p.token, page)?.x === to.x));
   report.moves.push({ name: p.name, from: coord(at), to: coord(to), feet: actor.movement.spent });
 }
 async function aim(p, round) {
-  const page = p.page;
-  await $(page, 'hud-spells').tap();
+  const { page } = p, field = phone(page), marked = field.locator('[data-token][data-mark=target]');
+  const { level } = p.profile.spells.find(s => s.id === p.spell);
+  await field.getByRole('navigation').getByRole('button', { name: `Заклинания ${level} круга`, exact: true }).tap();
+  const tile = field.getByRole('button', { name: p.tile, exact: true });
+  await tile.waitFor();
   if (p === party[0] && round === 1) await capture(page, '10-spells');
-  await page.locator('[data-spell="' + p.spell + '"]').tap();
-  const map = $(page, 'spell-map');
-  await map.waitFor();
-  await $(page, 'aim-expand').tap();
-  await map.locator('.board').waitFor();
-  await overview(map);
+  await tile.tap();
+  const plate = field.getByRole('region').filter({ hasText: p.tile });
+  await plate.waitFor();
+  await overview(page);
   const area = p.spell === 'fireball' || p.spell === 'shatter';
   const targets = area ? (p.spell === 'fireball' ? monsters : monsters.slice(1)) :
     [{ id: p.spell === 'magic-missile' ? monsters[0].id : party[round - 1].token }];
-  if (area) {
-    await map.getByRole('button', { name: /Сфера/ }).tap();
-    const box = await boxOf(map.locator('.area-aim'));
-    const x = p.spell === 'shatter' ? 13 : 12;
-    await page.touchscreen.tap(box.x + x * box.width / cols, box.y + 4 * box.height / rows);
-    const hits = $(map, 'spell-hits');
-    await hits.filter({ hasText: 'Волк' }).waitFor();
-    assert(!(await hits.innerText()).includes(hiddenName));
-    assert.equal(await map.locator('.piece.area-hit').count(), targets.length - 1);
-    if (p === party[0] && round === 1) await capture(page, '10-fireball');
-  } else {
-    await map.locator('.piece[data-id="' + targets[0].id + '"]').tap();
+  const seen = targets.filter(t => t.id !== hiddenId).map(t => t.id).sort();
+  const chosen = async () => (await marked.evaluateAll(all => all.map(one => one.dataset.token))).sort();
+  if (area) await touch(page, p.spell === 'shatter' ? 13 : 12, 4);
+  else {
+    // The phone has marked somebody already. A touch puts a target or takes it away.
+    const [id] = seen;
+    const at = who => { const { x, y } = token(who); return touch(page, x + .5, y + .5); };
+    if (!(await chosen()).includes(id)) await at(id);
+    for (const other of await chosen()) if (other !== id) await at(other);
   }
-  assert(await $(page, 'aim-resolve').isChecked(), p.name + ': автоматический расчёт отключён');
+  for (const end = performance.now() + 4000; String(await chosen()) !== String(seen);) {
+    if (performance.now() > end) assert.deepEqual(await chosen(), seen, p.name + ': на карте отмечены не те');
+    await delay(35);
+  }
+  assert(!(await field.innerText()).includes(hiddenName));
+  assert(!(await plate.innerText()).includes('Решает мастер'), p.name + ': стол не считает заклинание сам');
+  if (p === party[0] && round === 1) await capture(page, '10-fireball');
   return targets.map(t => t.id);
 }
 async function journal(event) {
-  const viewport = gm.viewportSize();
-  await $(gm, 'gm-combat-log').filter({ hasText: event.label }).click();
-  const entry = $(gm, 'gm-result');
+  const folded = gm.locator('[data-part=last]');
+  await folded.click();
+  const entry = gm.getByRole('article', { name: event.label }).last();
   await entry.waitFor();
-  assert.equal(await $(entry, 'gm-result-target').count(), 3);
   for (const hit of event.results) {
-    const target = $(entry, 'gm-result-target').filter({ hasText: token(hit.id).name });
-    const text = await target.innerText();
-    assert.match(text, /Спасбросок/);
-    assert(text.includes('−' + hit.applied));
-    assert.equal(text.includes('Скрыто'), hit.id === hiddenId);
-    assert(await $(target, 'gm-result-edit').isEnabled());
+    const text = await entry.locator('[data-part=target][data-id="' + hit.id + '"]').innerText();
+    assert(text.includes('−' + hit.applied), 'В журнале нет урона: ' + text);
   }
-  assert(await $(entry, 'gm-result-undo').isEnabled());
-  // Keep the entire result, including the hidden target, in the showcase.
-  await gm.setViewportSize({ width: 1600, height: 1280 });
+  assert.equal(await entry.locator('[data-part=target]').count(), 3);
+  // The result can be taken back, and every target opens for an edit.
+  assert(await entry.locator('[data-part=undo]').first().isEnabled());
   await capture(gm, '11-gm-result');
-  await gm.keyboard.press('Escape');
-  await entry.waitFor({ state: 'hidden' });
-  await gm.setViewportSize(viewport);
+  await folded.click();
 }
 async function displayFireball(event, visible) {
   // The initiative order is random. Earlier spells may still be playing.
-  const banner = kind => tv.locator('.dice-display[data-stage="' + kind + '"]').filter({ hasText: event.label });
-  await banner('save').waitFor({ timeout: 25000 });
-  await delay(450);
+  const now = tv.locator('[data-part=now]').filter({ hasText: event.label });
+  await now.locator('[data-part=targets]').waitFor({ timeout: 25000 });
   await capture(tv, '12-tv-save');
-  await banner('damage').waitFor();
-  const losses = tv.locator('.tv-pin[data-impact=damage] [data-testid=tv-loss]');
-  await losses.nth(1).waitFor();
-  assert.equal(await losses.count(), 2);
-  assert.equal(Number(await banner('damage').locator('.dice-value').innerText()), event.shared.total);
-  for (const id of visible) {
-    const pin = tv.locator('.tv-pin[data-piece="' + id + '"] [data-testid=tv-loss]');
-    assert.equal(await pin.innerText(), '−' + event.results.find(r => r.id === id).applied);
-  }
-  await delay(650);
+  await now.locator('[data-part=damage]').filter({ hasText: String(event.shared.total) }).first().waitFor();
+  for (const id of visible) await figure(tv, { id }).filter({ hasText: String(event.results.find(r => r.id === id).amount) }).waitFor();
   await capture(tv, '12-tv-damage');
 }
 const used = (id, page = gm) => token(id, page).slots.levels.map(level => level.max - level.current);
 async function cast(p, round) {
   const page = p.page;
-  const source = p.file.profile.spells.find(s => s.id === p.spell);
+  const source = p.profile.spells.find(s => s.id === p.spell);
   const targets = await aim(p, round);
   const before = new Map(view(gm).tokens.map(t => [t.id, t.health.current]));
   const events = pages.get(gm).events;
   const count = events.length;
-  await $(page, 'sheet-cast').tap();
+  await main(page).tap();
   const event = await until('Нет расчёта для ' + p.name, () => events[count]);
   assert.equal(event.actor, p.token);
   assert.equal(event.pending, undefined, event.pending);
@@ -538,15 +517,16 @@ async function cast(p, round) {
   assert.equal(used(p.token)[source.level - 1], round);
   await until('Не сохранена ячейка в игровом листе', () =>
     used(p.token, page)[source.level - 1] === round);
-  await page.waitForFunction(({ id, level, round }) =>
-    JSON.parse(localStorage.getItem('dnd-sheet-v1')).state.chars[id].slotsUsed[level - 1] === round,
-    { id: p.id, level: source.level, round });
   const visible = targets.filter(id => id !== hiddenId);
   for (const receiver of [tv, ...party.map(h => h.page)]) {
     const projection = await until('Нет публичного результата', () => pages.get(receiver).events.find(e => e.id === event.id));
     assert.deepEqual(new Set(projection.results.map(r => r.id)), new Set(visible));
     assert.deepEqual(projection.shared, event.shared);
-    for (const r of projection.results) assert.deepEqual(r, event.results.find(row => row.id === r.id));
+    for (const r of projection.results) {
+      // Only the GM keeps the actual loss, absorbed damage, the difficulty and a creature's save.
+      const { applied, absorbed, save, dc, ...open } = event.results.find(row => row.id === r.id);
+      assert.deepEqual(r, save && token(r.id).kind === 'hero' ? { ...open, save } : open);
+    }
   }
   report.events.push({ round, name: p.name, spell: event.label, shared: event.shared?.total,
     slot: source.level, used: round, publicTargets: visible.length, details });
@@ -554,7 +534,6 @@ async function cast(p, round) {
     await Promise.all([journal(event), displayFireball(event, visible)]);
     report.checks.push('Журнал мастера показывает три цели, на ТВ всплывают две суммы урона');
   }
-  if (await $(page, 'hud-close').isVisible()) await $(page, 'hud-close').tap();
 }
 
 async function interrupt(p) {
@@ -565,17 +544,20 @@ async function interrupt(p) {
   const roster = view(gm).tokens.length;
   await page.context().setOffline(true);
   await page.goto('about:blank');
-  await until('Сервер не заметил обрыв', () => !view(gm).online?.includes(p.token));
+  // The table calls a phone lost after ten seconds of silence.
+  await until('Сервер не заметил обрыв', () => !view(gm).online?.includes(p.token), 25000);
   await page.context().setOffline(false);
   await page.goto(desktop.origin + '/sheet/');
-  await $(page, 'hud-spells').waitFor();
+  await endTurn(page).waitFor();
   assert.equal(view(page).self, p.token);
   assert.equal(view(page).sheet.characterId, p.id);
   assert(pages.get(page).stats.connections > before);
   assert.equal(view(gm).tokens.length, roster);
   assert.deepEqual(token(p.token), afterCast);
   assert.deepEqual(used(p.token, page), used(p.token));
-  assert.equal((await state(page)).chars[p.id].slotsUsed[2], 1);
+  assert.equal(used(p.token, page)[2], 1);
+  // The hero lives at the table, the phone keeps none.
+  assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('dnd-sheet-v1') ?? '{}').state?.chars ?? {})), []);
   report.checks.push('Повторный вход Миры с сохранённой ячейкой');
 }
 async function advance() {
@@ -587,10 +569,10 @@ async function advance() {
   const next = initiative.order[(index + 1) % initiative.order.length];
   const round = initiative.round + (index === initiative.order.length - 1 ? 1 : 0);
   if (p) {
-    await $(p.page, 'table-map').getByRole('button', { name: 'Завершить ход' }).tap();
-  } else await gm.getByRole('button', { name: 'Следующий ход' }).click();
+    await endTurn(p.page).tap();
+  } else await passTurn(stand);
   await until('Не перешёл ход: ' + actor.name, () =>
-    [gm, tv, ...party.map(h => h.page)].every(page => view(page).turn === next && view(page).initiative?.round === round));
+    [gm, tv, ...party.map(h => h.page)].every(page => view(page).turn === (page === gm || next !== hiddenId ? next : null) && view(page).initiative?.round === round));
   report.turns.push({ actor: actor.name, round: initiative.round, next: token(next).name });
 }
 async function play(round) {
@@ -600,7 +582,7 @@ async function play(round) {
     assert.equal(view(gm).turn, id);
     const p = party.find(h => h.token === id);
     if (p) {
-      await $(p.page, 'hud-spells').waitFor();
+      await endTurn(p.page).waitFor();
       phase(p.name + ' • ' + p.spell);
       if (round === 1) await move(p);
       await cast(p, round);
@@ -620,11 +602,12 @@ function snapshot(scene) {
     relief: scene.terrain.relief,
     tokens: scene.tokens.map(t => ({
       id: t.id, cell: coord(t), hp: t.health, hidden: !!t.hidden,
-      actions: t.actions, spent: t.movement.spent, slots: t.slots,
+      // The journal keeps prone among the effects of the figure. Nobody lies down in this story.
+      actions: { ...t.actions, prone: !!t.actions.prone }, spent: t.movement.spent, slots: t.slots,
     })),
   };
 }
-function checkJournal(expected, closed) {
+function checkJournal(expected, home) {
   const index = new DatabaseSync(db, { readOnly: true });
   const id = index.prepare('SELECT id FROM games WHERE active=1').get().id;
   index.close();
@@ -636,118 +619,131 @@ function checkJournal(expected, closed) {
     const scene = data.scenes.find(s => s.id === data.activeId);
     assert.deepEqual(snapshot(scene), expected);
     assert.equal(Object.keys(data.sheets).length, 4);
-    if (closed) {
-      assert.equal(data.sessionResults.length, 4);
-      for (const p of party) assert.deepEqual(data.sessionResults.find(r => r.characterId === p.id), p.result);
+    // Whoever has been taken home is still at the table.
+    if (home) for (const p of party) {
+      const { profile } = data.sheets[p.token];
+      assert.equal(profile.characterId, p.id);
+      assert.equal(profile.money.gp, p.back.character.money.gp);
     }
     assert.equal(active.prepare('PRAGMA quick_check').get().quick_check, 'ok');
-    report.checks.push({ sqlite: 'ok', row: row.id, closed, round: expected.round,
+    report.checks.push({ sqlite: 'ok', row: row.id, home, round: expected.round,
       turn: scene.tokens.find(t => t.id === scene.turn).name, compared: scene.tokens.length });
   } finally {
     active.close();
   }
 }
-async function reopen(expected) {
+/** The program is closed: what the open windows have shown no longer counts. Returns how often each has connected. */
+function closing() {
+  return new Map([...pages].filter(([page]) => !page.isClosed()).map(([page, channel]) => {
+    channel.view = undefined;
+    return [page, channel.stats.connections];
+  }));
+}
+async function reopen(expected, marks) {
   const version = readdirSync(join(user, 'runtime')).find(n => /^[a-f0-9]{24}$/.test(n));
   const file = join(user, 'runtime', version, 'server.mjs');
   const { openTable } = await import(pathToFileURL(file).href);
   server = await openTable(db, Number(new URL(desktop.origin).port), '127.0.0.1');
+  // The same address and keys: the windows of the GM, of the TV and of the players come back by themselves.
   assert.equal(server.origin, desktop.origin);
-  desktop = { origin: server.origin, gm: server.gm, launch: server.launch() };
-  keys.add(desktop.gm);
-  gm = await client('gm', { viewport: { width: 1366, height: 768 } });
-  await gm.goto(desktop.launch);
-  await $(gm, 'broadcast-open').waitFor();
+  assert.equal(server.gm, desktop.gm);
+  await until('Окна не вернулись после перезапуска', () => [...marks].every(([page, connections]) =>
+    pages.get(page).stats.connections > connections && view(page)), 18000);
   assert.deepEqual(snapshot(view(gm)), expected);
 }
 async function pauseAndCrash() {
   phase('Пауза, закрытие проекций и возобновление боя');
   const before = snapshot(view(gm));
-  await $(gm, 'broadcast-curtain').click();
+  await curtain(stand, true);
   await $(tv, 'intermission').waitFor();
   const audience = [tv, ...party.map(h => h.page)];
   await until('Пауза не скрыла карту', () => audience.every(page => {
     const v = view(page);
-    return v.paused && v.curtain && !v.tokens.length && !v.map && !v.art;
+    return v.paused && v.curtain && !v.tokens.some(t => t.id !== v.self) && !v.map && !v.art;
   }));
-  await $(gm, 'broadcast-curtain').click();
+  await curtain(stand, false);
   await until('Показ не возобновился', () => audience.every(page =>
     !view(page).paused && view(page).turn === before.turn && view(page).initiative?.round === before.round));
   assert.deepEqual(snapshot(view(gm)), before);
   report.checks.push('Приватная пауза и возобновление с тем же состоянием');
   phase('Аварийное завершение тестового EXE и сверка SQLite');
-  const checks = party.map(p => ({ connections: pages.get(p.page).stats.connections,
-    issued: pages.get(p.page).events.length, slots: used(p.token) }));
-  // These two roles use volatile credentials. Reopen both from the host
-  // after its restart. Player pages and their browser contexts stay open.
-  await gm.context().close();
+  const checks = new Map(audience.map(page => [page, pages.get(page).events.length]));
+  const slots = party.map(p => used(p.token));
   assert(child.kill('SIGKILL'));
   const [code] = await ended;
   assert.notEqual(code, 0);
+  const marks = closing();
   checkJournal(before, false);
-  phase('Перезапуск извлечённого сервера EXE на том же порту и подключение игроков');
-  await reopen(before);
-  await broadcast();
-  await tv.getByTitle('Мира · E5').waitFor();
-  await until('Не восстановились места за столом', () => view(gm).online?.length === 4, 18000);
+  phase('Перезапуск извлечённого сервера EXE на том же порту, все окна открыты');
+  await reopen(before, marks);
+  await figure(tv, 'Мира · E5').waitFor();
+  assert.equal(view(gm).online?.length, 4);
+  // No old blow is played again.
+  for (const [page, events] of checks) assert.equal(pages.get(page).events.length, events);
   for (const [index, p] of party.entries()) {
-    await p.page.locator('[data-testid=hud-more][data-status=connected]').waitFor();
-    assert(pages.get(p.page).stats.connections > checks[index].connections);
-    assert.equal(pages.get(p.page).events.length, checks[index].issued);
+    await phone(p.page).and(p.page.locator(':not([data-offline])')).waitFor();
     assert.equal(view(p.page).self, p.token);
     assert.equal(view(p.page).turn, before.turn);
-    assert.deepEqual(used(p.token, p.page), checks[index].slots);
+    assert.deepEqual(used(p.token, p.page), slots[index]);
     assert.equal(view(p.page).sheet.characterId, p.id);
     assert(!view(p.page).tokens.some(t => t.id === hiddenId));
   }
-  assert.equal(pages.get(tv).events.length, 0);
-  assert.deepEqual(snapshot(view(gm)), before);
   await capture(gm, '13-resume');
-  report.checks.push('Четыре игрока вернулись без повторной отправки файлов или воспроизведения старого урона');
+  report.checks.push('Мастер, ТВ и четыре игрока вернулись сами, без файлов, ника и воспроизведения старого урона');
 }
 async function finish() {
-  phase('Награды мастера, завершение встречи и скачивание четырёх итогов');
+  phase('Золото от мастера, четыре героя уходят домой и остаются за столом');
   await lobby();
+  const row = p => $(gm, 'lobby-player').and(gm.locator('[data-id="' + p.token + '"]'));
   for (const [index, p] of party.entries()) {
-    const row = $(gm, 'lobby-player').and(gm.locator('[data-id="' + p.token + '"]'));
-    await $(row, 'lobby-reward').click();
+    await $(row(p), 'lobby-reward').click();
     await $(gm, 'reward-gp').fill(String(5 + index));
-    await $(gm, 'reward-xp').fill(String(100 + index));
     await $(gm, 'reward-confirm').click();
     await $(gm, 'lobby-grant').waitFor({ state: 'hidden' });
-    await until('Не выдана награда', () => view(p.page).sheet.xp === 6700 + index);
+    await until('Не выдано золото', () => view(p.page).sheet.money.gp === 22 + index);
   }
   const expected = snapshot(view(gm));
-  await $(gm, 'lobby-finish').click();
-  await $(gm, 'lobby-confirm').click();
-  await $(gm, 'lobby-results').waitFor();
   await capture(gm, '14-results');
   for (const [index, p] of party.entries()) {
-    const result = p.result = await download($(p.page, 'game-result-download'));
-    assert.equal(result.kind, 'dnd-result');
+    await heroBadge(phone(p.page), p.name).tap();
+    await p.page.getByRole('button', { name: 'Открыть лист', exact: true }).tap();
+    await openMenu(p.page);
+    p.back = await download($(p.page, 'hero-save'), true);
+    await p.page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
+    // The window «Стол» saves the same hero.
+    await openMenu(p.page);
+    await tableButton(p.page).tap();
+    assert.deepEqual(sameHero(await download($(p.page, 'hero-save'), true)), sameHero(p.back));
+    await $(p.page, 'sheet-show-map').tap();
+    await phone(p.page).waitFor();
+    const result = p.back.character;
+    assert.equal(p.back.kind, 'dnd-hero');
+    assert.notEqual(p.back.file, p.file.file);
     assert.equal(result.name, p.name);
-    assert.equal(result.characterId, p.id);
-    assert.equal(result.transferId, p.file.transferId);
-    assert.equal(result.xp, 6700 + index);
+    assert.equal(result.id, p.id);
+    assert.equal(result.notes, p.initial.notes);
+    assert.equal(result.xp, 6600);
     assert.equal(result.money.gp, 22 + index);
     assert.equal(result.hp.current, token(p.token).health.current);
     assert.equal(result.slotsUsed.reduce((a, b) => a + b), 2);
     assert.deepEqual(result.slotsUsed.slice(0, used(p.token).length), used(p.token));
-    for (const key of [...keys, ...privateKeys.keys()]) assert(!JSON.stringify([result, p.file]).includes(key));
-    await until('Не получен итог владельца', () => view(p.page).sessionResult);
-    assert.deepEqual(view(p.page).sessionResult, result);
+    // The GM gives out the same hero, without the records of the player.
+    p.given = await download($(row(p), 'lobby-home'));
+    assert.equal(p.given.from, 'gm');
+    assert.deepEqual(heroNumbers(p.given), heroNumbers(p.back));
+    for (const key of [...keys, ...privateKeys.keys()]) assert(!JSON.stringify([p.back, p.given, p.file]).includes(key));
   }
-  for (const ctx of browser.contexts()) await ctx.close();
+  assert.deepEqual(snapshot(view(gm)), expected);
+  assert.equal(view(gm).online.length, 4);
+  await gm.keyboard.press('Escape');
+  const marks = closing();
   await server.app.close();
   checkJournal(expected, true);
-  phase('Повторная выдача итогов мастером после штатного перезапуска');
-  await reopen(expected);
+  phase('Программу закрыли и открыли, мастер снова отдаёт те же файлы');
+  await reopen(expected, marks);
   await lobby();
-  for (const p of party) {
-    const button = gm.getByRole('button', { name: 'Скачать итоги · ' + p.name });
-    assert.deepEqual(await download(button), p.result);
-  }
-  report.checks.push('Повторно выданные мастером четыре итога идентичны файлам игроков');
+  for (const p of party) assert.deepEqual(sameHero(await download($(row(p), 'lobby-home'))), sameHero(p.given));
+  report.checks.push('Герои в файлах мастера те же, что в файлах игроков, но без их записей, до и после перезапуска');
   phase('Возврат героев в исходные автономные листы и холодный запуск');
   await Promise.all(party.map(returnToOwner));
 }
@@ -770,7 +766,7 @@ async function rehearse(index = 0) {
   await pauseAndCrash();
   await play(2);
   await finish();
-  assert.equal(report.turns.length, 12);
+  assert.equal(report.turns.length, 14);
   assert.equal(report.events.length, 8);
   assert.equal(report.moves.length, 4);
   assert.equal(report.returns.length, 4);

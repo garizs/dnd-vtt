@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@garizs/dnd-sheet-srd':
-        specifier: https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151
-        version: https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151
+        specifier: https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz
+        version: https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -219,8 +219,8 @@ importers:
         specifier: 11.3.8
         version: 11.3.8
       '@garizs/dnd-core':
-        specifier: https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d
-        version: https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d(zod@4.6.7)
+        specifier: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d
+        version: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7)
       '@vtt/shared':
         specifier: workspace:*
         version: link:../shared
@@ -244,14 +244,24 @@ importers:
   packages/shared:
     dependencies:
       '@garizs/dnd-core':
-        specifier: https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d
-        version: https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d(zod@4.6.7)
+        specifier: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d
+        version: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7)
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@garizs/dnd-ui':
+        specifier: https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz
+        version: https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz(@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
   packages/web:
     dependencies:
+      '@garizs/dnd-core':
+        specifier: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d
+        version: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7)
+      '@garizs/dnd-ui':
+        specifier: https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz
+        version: https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz(@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@vtt/shared':
         specifier: workspace:*
         version: link:../shared
@@ -401,15 +411,23 @@ packages:
   '@fastify/websocket@11.3.8':
     resolution: {integrity: sha512-S4FhzLUOl0RNz0/sk93TP1DX4vhObG4y9nG3RzTH2O/iyrVhJm1uSxvYbpj8EGI1pCfFOz0BUOBR9I1aOwqy3g==}
 
-  '@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d':
-    resolution: {gitHosted: true, integrity: sha512-sbWEkvn7DpZ+LBmKJGrHHm0U9GEfx/MujP6jRV/RZ/2ebOYo3Dv42jYcQsAgq2k2WxCRzINWyqCJ6uvMzzYj4A==, tarball: https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d}
-    version: 1.0.0
+  '@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d':
+    resolution: {gitHosted: true, integrity: sha512-bX0dgxg9tGsqn70dNWqkDWVcXtOdUjGipSxUBgXo3DR2EXDxa8UjwXBUmgLBaSeUzgTmCN/6LXAwqXj0Sb/Vsg==, tarball: https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d}
+    version: 1.1.0
     peerDependencies:
       zod: ^4.6.7
 
-  '@garizs/dnd-sheet-srd@https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151':
-    resolution: {gitHosted: true, integrity: sha512-neaZkM4jbwV1+/nRrHfeCDQlKomMI2JD3984Md/HwdK3K1HTdVevZE7zvVTbtCI9yXyiUatgaDzXv9MMcR+G2Q==, tarball: https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151}
-    version: 1.0.0
+  '@garizs/dnd-sheet-srd@https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz':
+    resolution: {integrity: sha512-JG9/g4wwHh7AcZfI2e3goE4Zv0BlP6Nt9OE8aqmNxrIVqw8nk1HnyxO0NRad4hojsZ557QJv441V6RJi1FuoVQ==, tarball: https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz}
+    version: 1.1.0
+
+  '@garizs/dnd-ui@https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz':
+    resolution: {integrity: sha512-e1+TKWgri8itg6ridqsVVed38zW+toJUopLxu/ZYODSJqr94MAFSrDQAwgzmab40JNiPxu0yQMVhUyPKMgjUEg==, tarball: https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz}
+    version: 1.1.0
+    peerDependencies:
+      '@garizs/dnd-core': 1.1.0
+      react: ^19
+      react-dom: ^19
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -746,6 +764,14 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@tabler/icons-react@3.59.0':
+    resolution: {integrity: sha512-k/S/Zg63ev0F4OjJba7GmwYizExSORBFmE/iMf5ZJeQa8EycCoMOBWNBL8uxVDqBm2jOTY4qniOoRswVN+Cllw==}
+    peerDependencies:
+      react: '>= 16'
+
+  '@tabler/icons@3.59.0':
+    resolution: {integrity: sha512-NKtHK6GgS2Q6ZwG7PuWyW4omrB57EgxfU202OM6SH6HYff176egrf9k990Q9Ccz7FODPfEMMaA+iPqN6jNiM+w==}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -1837,11 +1863,21 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d(zod@4.6.7)':
+  '@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
-  '@garizs/dnd-sheet-srd@https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151': {}
+  '@garizs/dnd-sheet-srd@https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz': {}
+
+  '@garizs/dnd-ui@https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz(@garizs/dnd-core@https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@garizs/dnd-core': https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d(zod@4.6.7)
+      '@tabler/icons-react': 3.59.0(react@19.3.1)
+      lucide-react: 1.91.0(@types/react@19.3.3)(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
 
   '@img/colour@1.1.0': {}
 
@@ -2111,6 +2147,13 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@tabler/icons-react@3.59.0(react@19.3.1)':
+    dependencies:
+      '@tabler/icons': 3.59.0
+      react: 19.3.1
+
+  '@tabler/icons@3.59.0': {}
 
   '@types/chai@5.2.3':
     dependencies:

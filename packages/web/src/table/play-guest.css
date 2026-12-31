@@ -1,0 +1,21 @@
+/* The battle screen of a hero without a sheet takes the whole phone. */
+.play-guest { position: fixed; inset: 0; overflow: hidden; background: var(--ui-map-void); color: var(--mobile-ink); color-scheme: dark; }
+/* Under the portrait, while the last change can be taken back. */
+.play-guest ~ * > .hp-undo {
+  position: fixed; display: flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; left: calc(env(safe-area-inset-left, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 66px); min-height: 44px;
+  border: 1px solid var(--ui-edge); border-radius: 12px; background: var(--ui-panel-glass); color: var(--mobile-ink);
+}
+/* The screen itself tells about a refusal and about the connection. */
+body:has(.play-guest) .toast { display: none; }
+.play-turn-phone { display: none; }
+/* A fight needs the width of the phone, a peaceful scene and an answer to the table do not: see upright of PlayBattle. */
+@media (orientation: portrait) and (max-width: 567px) {
+  /* The map keeps its scale: a field without a size is not fitted anew. */
+  .play-guest:not(:has([data-upright])) .bf-stage { display: none; }
+  body:not(:has(.play-guest [data-upright])) .play-turn-phone {
+    position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; background: var(--ui-map-void); color: var(--mobile-ink); text-align: center;
+  }
+  .play-turn-phone > svg { color: var(--mobile-gold); }
+  .play-turn-phone > strong { font: 700 22px/1.25 var(--mobile-font-title); }
+  .play-turn-phone > span { margin-top: -10px; font-size: 16px; }
+}

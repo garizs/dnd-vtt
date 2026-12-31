@@ -5,27 +5,36 @@ import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
+import { linkedVersion, sameAsSheet, tableCore } from '../pins.mjs';
 
 const web = resolve(import.meta.dirname, '../../packages/web');
-const manifest = createRequire(import.meta.url).resolve('@garizs/dnd-sheet-srd/package.json');
-const info = JSON.parse(readFileSync(manifest, 'utf8'));
 const sha = /^[0-9a-f]{40}$/;
-const read = name => readFileSync(join(dirname(manifest), name));
-const core = JSON.parse(readFileSync(join(web, '../shared/package.json'))).dependencies['@garizs/dnd-core'];
-const serverCore = JSON.parse(readFileSync(join(web, '../server/package.json'))).dependencies['@garizs/dnd-core'];
-if (info.name !== '@garizs/dnd-sheet-srd' || ![info.source, info.client, info.core].every(id => sha.test(id))
-    || core !== serverCore || core !== 'https://codeload.github.com/garizs/dnd-core/tar.gz/' + info.core) {
-  throw Error('Проверьте версии листа, клиента и Core.');
+const pinned = id => sha.test(id) || linkedVersion.test(id);
+
+// December 2026: 50 MiB unpacked and 46 parts of 1 MiB, nearly all of it drawings.
+// tools/build-srd.mjs in dnd-sheet stops at the same limits.
+const MiB = 1024 * 1024;
+export const limits = { parts: 128, unpacked: 128 * MiB };
+
+/** A released sheet names its commit. A linked one is packed before the commit and names only its contents. */
+export function checkVersions(info, core) {
+  const known = info.source === undefined ? linkedVersion.test(info.version) : sha.test(info.source);
+  if (info.name !== '@garizs/dnd-sheet-srd' || !known || !pinned(info.client) || !pinned(info.core)) {
+    throw Error('Проверьте версии листа, клиента и Core.');
+  }
+  if (info.core !== core) {
+    throw Error(`Разный Core: у стола ${core}, у листа внутри стола ${info.core}. Запустите node tools/link.mjs.`);
+  }
 }
 
-export function sheetFiles() {
-  if (!Number.isInteger(info.chunks) || info.chunks < 1 || info.chunks > 128) throw Error('Invalid SRD archive');
+export function unpackSheet(info, read) {
+  if (!Number.isInteger(info.chunks) || info.chunks < 1 || info.chunks > limits.parts) throw Error('Invalid SRD archive');
   const chunks = Array.from({ length: info.chunks }, (_, i) => read(i + '.gz'));
-  const data = gunzipSync(Buffer.concat(chunks), { maxOutputLength: 32 * 1024 * 1024 });
+  const data = gunzipSync(Buffer.concat(chunks), { maxOutputLength: limits.unpacked });
   const files = new Map();
   let start = 0;
   for (const { path, size, sha256 } of info.assets) {
-    if (!/^(?:assets\/)?[\w.-]+\.(?:js|css|html|webmanifest|woff2?|png|svg|md|txt)$/.test(path)
+    if (!/^(?:assets\/)?[\w.-]+\.(?:js|css|html|webmanifest|woff2?|png|webp|svg|md|txt)$/.test(path)
         || files.has(path) || !Number.isSafeInteger(size) || size < 1) throw Error('Invalid SRD entry: ' + path);
     const bytes = data.subarray(start, start + size);
     if (bytes.length !== size || createHash('sha256').update(bytes).digest('hex') !== sha256) throw Error('SRD hash: ' + path);
@@ -43,14 +52,25 @@ export function sheetFiles() {
   return files;
 }
 
+const manifest = () => createRequire(import.meta.url).resolve('@garizs/dnd-sheet-srd/package.json');
+
+export function sheetFiles() {
+  const path = manifest(), info = JSON.parse(readFileSync(path, 'utf8')), core = tableCore();
+  checkVersions(info, core);
+  sameAsSheet(core);
+  return { info, files: unpackSheet(info, name => readFileSync(join(dirname(path), name))) };
+}
+
 if (import.meta.main) {
-  if (process.argv[2] === '--source') console.log(info.source);
-  else {
-    const files = sheetFiles();
+  const { info, files } = sheetFiles();
+  if (process.argv[2] === '--source') {
+    if (!info.source) throw Error('Лист собран из рабочей ветки, коммита у него нет.');
+    console.log(info.source);
+  } else {
     const out = join(web, 'dist/sheet');
     rmSync(out, { recursive: true, force: true });
     mkdirSync(join(out, 'assets'), { recursive: true });
     for (const [name, data] of files) writeFileSync(join(out, name), data);
-    console.log('SRD', info.source, 'client', info.client, 'Core', info.core, files.size, 'files');
+    console.log('SRD', info.source ?? info.version, 'client', info.client, 'Core', info.core, files.size, 'files');
   }
 }

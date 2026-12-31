@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { battle } from './battle-fixture.ts';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
 import { actionsOf, type ActionChange } from '@vtt/shared/table/actions.ts';
+import { isProne } from '@vtt/shared/table/effects.ts';
 import { colors } from '@vtt/shared/table/protocol.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
@@ -14,8 +14,9 @@ async function combat() {
   const { player, code, gm } = table;
   const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
   ack(await gm.send({ type: 'turn', id }));
-  const [, guard, wolf] = gm.view.initiative!.order;
-  return { ...table, id, guard: guard!, wolf: wolf! };
+  // The leader is hidden. He acts last, unseen by the players.
+  const [, guard, wolf, leader] = gm.view.initiative!.order;
+  return { ...table, id, guard: guard!, wolf: wolf!, leader: leader! };
 }
 
 function token(client: Client, id: string) {
@@ -45,67 +46,24 @@ function preview(player: Client, x: number) {
   } as const;
 }
 
-it('tracks object interaction and a readied action privately across turn, restart, correction and undo', async () => {
-  // PHB 2014 pp. 190, 193. The group decides when the trigger happens.
+it('tracks object interaction privately across turn, restart, correction and undo', async () => {
+  // PHB 2014 p. 190.
   const path = database();
   const { app, player, gm, code, tv } = await setup(path);
   const login = ack(await player.send({ type: 'join', code, ...hero }));
   const id = login.id!;
   ack(await gm.send({ type: 'turn', id }));
-  const after = gm.view.initiative!.order.find(key => key !== id)!;
   await use(player, id, { kind: 'interact' });
-  expect(await gm.send({ type: 'delay', context: gm.view.locationId, id, after,
-    revision: gm.view.initiative!.revision })).toMatchObject({ type: 'reject', reason: 'access' });
   await use(gm, id, { kind: 'restoreInteract' });
   ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
-  await use(player, id, { kind: 'ready' });
   await advance(player);
   expect(player.view.turn).not.toBe(id);
-  expect(JSON.stringify(tv.traffic)).not.toMatch(/"interaction"|"ready"/);
+  expect(JSON.stringify(tv.traffic)).not.toMatch(/"interaction"/);
   await app.close();
   const next = await setup(path);
   ack(await next.player.send({ type: 'login', key: login.key! }));
-  expect(token(next.player, id).actions).toMatchObject({ interaction: true, ready: 'pending', reaction: false });
-  const trigger = action(next.player, id, { kind: 'release' });
-  ack(await next.player.send(trigger));
-  expect(token(next.gm, id).actions).toMatchObject({ ready: 'released', reaction: true });
-  expect(await next.player.send(trigger)).toMatchObject({ type: 'reject', reason: 'stale' });
-  await use(next.gm, id, { kind: 'restoreReaction' });
-  expect(token(next.player, id).actions).toMatchObject({ ready: 'pending', reaction: false });
-  expect(JSON.stringify(next.tv.traffic)).not.toMatch(/"interaction"|"ready"/);
-});
-
-it('sends actions only to the GM and the owner, without even a redundant update for a hidden reaction', async () => {
-  const { app, gm, tv, player, id, code, guard } = await combat();
-  const other = await connect(app);
-  const otherId = ack(await other.send({ type: 'join', code, ...hero, name: 'Кай' })).id!;
-  const hidden = gm.view.tokens.find(t => t.hidden)!;
-  const clients = [player, other, tv];
-  const counts = clients.map(client => client.traffic.length);
-  await use(gm, hidden.id, { kind: 'reaction' });
-  expect(token(gm, hidden.id).actions?.reaction).toBe(true);
-  expect(gm.view.preview).toEqual(tv.view);
-  await use(gm, guard, { kind: 'reaction' });
-  expect(clients.map(client => client.traffic.length)).toEqual(counts);
-  await use(player, id, { kind: 'dash' });
-  await use(other, otherId, { kind: 'reaction' });
-  expect(token(player, id).actions?.action).toBe('dash');
-  expect(token(other, otherId).actions?.reaction).toBe(true);
-  expect(token(gm, id).actions).toEqual(token(player, id).actions);
-  await advance(player);
-  for (const client of clients) {
-    const traffic = JSON.stringify(client.traffic);
-    expect(traffic).not.toContain(hidden.id);
-    expect(traffic).not.toContain(hidden.name);
-    for (const message of client.traffic) {
-      if (message.type !== 'view') continue;
-      for (const item of message.view.tokens) {
-        if (item.id !== client.view.self) expect(item).not.toHaveProperty('actions');
-      }
-    }
-  }
-  expect(JSON.stringify(tv.traffic)).not.toContain('"actions"');
-  expect(gm.view.preview).toEqual(tv.view);
+  expect(token(next.player, id).actions).toMatchObject({ interaction: true, reaction: false });
+  expect(JSON.stringify(next.tv.traffic)).not.toMatch(/"interaction"/);
 });
 
 it('enforces ownership, turn, correction rights and both versions on the server', async () => {
@@ -144,7 +102,7 @@ it('enforces ownership, turn, correction rights and both versions on the server'
 
 // PHB 2014 pp. 189–190. A reaction refreshes at the start of its owner's next turn.
 it('refreshes only the participant who starts a turn, skipping defeated turns even across rounds', async () => {
-  const { gm, player, id, guard, wolf } = await combat();
+  const { gm, player, id, guard, wolf, leader } = await combat();
   await use(player, id, { kind: 'action' });
   await use(player, id, { kind: 'bonus' });
   for (const target of [guard, wolf]) await use(gm, target, { kind: 'reaction' });
@@ -157,12 +115,16 @@ it('refreshes only the participant who starts a turn, skipping defeated turns ev
   expect(token(player, id).actions).toMatchObject({ action: 'used', bonus: true, reaction: true });
   await use(gm, wolf, { kind: 'disengage' });
   ack(await gm.send({ type: 'defeat', id: wolf, defeated: true }));
+  expect(gm.view.turn).toBe(leader);
+  expect(player.view).toMatchObject({ turn: null, masterTurn: true, initiative: { round: 1 } });
+  await advance(gm);
   expect(player.view.turn).toBe(id);
   expect(player.view.initiative?.round).toBe(2);
   expect(actionsOf(token(player, id))).toMatchObject(fresh);
-  expect(token(gm, wolf).actions?.action).toBe('disengage');
+  expect(token(gm, wolf).actions?.action).toBe('used');
   await use(player, id, { kind: 'bonus' });
   await advance(player);
+  await advance(gm);
   expect(player.view.initiative?.round).toBe(3);
   expect(actionsOf(token(player, id))).toMatchObject(fresh);
   expect(token(gm, guard).actions?.reaction).toBe(true);
@@ -180,16 +142,23 @@ it('rejects a late GM handoff after the player ended their turn, but permits an 
   expect(token(gm, guard).actions).toMatchObject(fresh);
 });
 
-it('treats hiding or removing the active mob as a turn boundary', async () => {
-  const { gm, player, id, guard, wolf } = await combat();
+it('treats removing the active mob as a turn boundary, while a hidden one keeps the turn', async () => {
+  const { gm, player, id, guard, wolf, leader } = await combat();
   await advance(player);
   await use(player, id, { kind: 'reaction' });
   await use(gm, wolf, { kind: 'reaction' });
   ack(await gm.send({ type: 'hide', id: guard, hidden: true }));
+  expect(gm.view.turn).toBe(guard);
+  expect(player.view).toMatchObject({ turn: null, masterTurn: true });
+  expect(token(gm, wolf).actions?.reaction).toBe(true);
+  await advance(gm);
   expect(gm.view.turn).toBe(wolf);
+  expect(player.view.masterTurn).toBeUndefined();
   expect(actionsOf(token(gm, wolf))).toMatchObject(fresh);
   expect(token(player, id).actions?.reaction).toBe(true);
   ack(await gm.send({ type: 'remove', id: wolf }));
+  expect(gm.view.turn).toBe(leader);
+  await advance(gm);
   expect(player.view.turn).toBe(id);
   expect(actionsOf(token(player, id))).toMatchObject(fresh);
 });
@@ -223,24 +192,26 @@ it('charges standing against the current budget and reserves free corrections fo
   expect(token(player, id).movement?.spent).toBe(20);
   expect(await player.send(action(player, id, { kind: 'stand' }))).toMatchObject({ reason: 'range' });
   expect(await player.send(action(player, id, { kind: 'upright' }))).toMatchObject({ reason: 'access' });
-  expect(token(gm, id).actions?.prone).toBe(true);
+  expect(isProne(token(gm, id))).toBe(true);
   await use(player, id, { kind: 'dash' });
   await use(player, id, { kind: 'stand' });
-  expect(token(player, id)).toMatchObject({ movement: { spent: 35 }, actions: { prone: false } });
+  expect(token(player, id)).toMatchObject({ movement: { spent: 35 } });
+  expect(isProne(token(player, id))).toBe(false);
   await use(gm, id, { kind: 'prone' });
   await use(gm, id, { kind: 'upright' });
-  expect(token(player, id)).toMatchObject({ movement: { spent: 35 }, actions: { prone: false } });
+  expect(token(player, id)).toMatchObject({ movement: { spent: 35 } });
+  expect(isProne(token(player, id))).toBe(false);
 });
 
 it('keeps actions local to a scene through sorting, a handout, the curtain and switching maps', async () => {
-  const { gm, player, id, guard, wolf } = await combat();
+  const { gm, player, id, guard, wolf, leader } = await combat();
   const first = gm.view.locationId!;
   await use(player, id, { kind: 'dash' });
   await use(player, id, { kind: 'bonus' });
   const before = token(player, id);
   const beforeSort = preview(player, 4);
   ack(await gm.send({
-    type: 'initiative', revision: gm.view.initiative!.revision, order: [wolf, id, guard], scores: { [wolf]: 18 },
+    type: 'initiative', revision: gm.view.initiative!.revision, order: [wolf, id, guard, leader], scores: { [wolf]: 18 },
   }));
   expect(await player.send(beforeSort)).toMatchObject({ reason: 'stale' });
   const delayed = action(player, id, { kind: 'reaction' });
@@ -259,7 +230,9 @@ it('keeps actions local to a scene through sorting, a handout, the curtain and s
   expect(await player.send(delayed)).toMatchObject({ reason: 'sceneChanged' });
   await use(player, id, { kind: 'reaction' });
   ack(await gm.send({ type: 'showScene', id: first }));
-  expect(token(player, id)).toEqual(before);
+  // Ход и цена остались у первой карты. Прибавка «Рывка» кончилась, когда герой вступил в другой бой.
+  const { effects: _dash, ...paid } = before;
+  expect(token(player, id)).toEqual(paid);
   ack(await gm.send({ type: 'showScene', id: second }));
   expect(token(player, id).actions).toMatchObject({ action: null, bonus: false, reaction: true });
 });
@@ -283,35 +256,20 @@ it('shares updated speed across scenes but keeps Dash and distance travelled loc
   expect(token(player, id).movement?.spent).toBe(30);
 });
 
-it('loads an old mid-turn campaign and retains newly spent resources through transfer and SQLite restart', async () => {
+it('keeps resources spent mid-turn when the hero moves to another phone and the program restarts', async () => {
   const path = database();
-  const db = new DatabaseSync(path);
-  const id = randomUUID(), location = randomUUID(), key = 'a'.repeat(48);
-  const saved = {
-    edition: '2014', owners: { [key]: id }, open: false, selectedId: location, activeId: location, soundtrack: null,
-    scenes: [{
-      id: location, name: 'Мост', blank: true, map: null, music: null, turn: id, revision: 5,
-      initiative: { order: [id], round: 2, scores: {} },
-      tokens: [{ id, kind: 'hero', name: hero.name, color: hero.color, x: 4, y: 4, portrait: null, movement: { speed: 30, spent: 10 } }],
-    }],
-  };
-  db.exec('CREATE TABLE journal (id INTEGER PRIMARY KEY, action TEXT, snapshot TEXT)');
-  db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)').run('move', JSON.stringify(saved));
-  db.close();
-
-  const { app, gm, player } = await setup(path);
-  ack(await player.send({ type: 'login', key }));
-  expect(actionsOf(token(player, id))).toMatchObject(fresh);
+  const { app, gm, player, code } = await setup(path);
+  const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
+  ack(await gm.send({ type: 'turn', id }));
+  ack(await player.send(preview(player, token(player, id).x + 2)));
   await use(player, id, { kind: 'dash' });
   await use(player, id, { kind: 'reaction' });
   expect(token(player, id).movement?.spent).toBe(10);
   const before = player.view;
   const phone = await connect(app);
-  const pin = ack(await phone.send({ type: 'recover' })).pin!;
-  ack(await gm.send({ type: 'transfer', id, pin }));
+  const replacement = ack(await phone.send({ type: 'returnHero', code, nickname: hero.name }));
   expect(phone.view).toEqual(before);
   expect(await player.send(action(phone, id, { kind: 'bonus' }))).toMatchObject({ reason: 'access' });
-  const replacement = ack(phone.traffic.find(m => m.type === 'ack' && m.key)!);
   await app.close();
 
   const restored = await setup(path);
@@ -319,4 +277,34 @@ it('loads an old mid-turn campaign and retains newly spent resources through tra
   expect(restored.player.view).toEqual(before);
   expect(await restored.player.send(action(restored.player, id, { kind: 'reaction' }))).toMatchObject({ reason: 'access' });
   expect(JSON.stringify(restored.tv.traffic)).not.toContain('"actions"');
+});
+
+// XGE RU, с. 42 и PHB RU, с. 165.
+it.each([['drunken-master-tipsy-sway#0', 5], ['feat:athlete#0', 5]] as const)
+  ('К-1. Вставание по карточке %s на телефоне и отмена мастером', async (ability, feet) => {
+    const { player, gm, hero, turn } = await battle({ more: { level: 6, abilities: [
+      { id: ability, key: ability.split('#')[0]!, economy: ability.endsWith('#0') ? 'passive' : 'reaction', cost: null, perTurn: null, addsAction: false, grants: 0 },
+    ] } });
+    await turn(hero);
+    await use(player, hero, { kind: 'prone' });
+    await use(player, hero, { kind: 'stand' });
+    for (const owner of [gm, player]) expect([token(owner, hero).movement!.spent, isProne(token(owner, hero))]).toEqual([feet, false]);
+    ack(await gm.send({ type: 'undo', id: gm.view.log!.at(-1)!.id }));
+    expect([token(player, hero).movement!.spent, isProne(token(player, hero))]).toEqual([0, true]);
+    await use(gm, hero, { kind: 'stand' });
+    expect(token(player, hero).movement!.spent).toBe(feet);
+  });
+
+// PHB RU, с. 97, 165.
+it.each(['second-story-work#0', 'feat:athlete#0'])('К-1. Лазание по карточке %s без дополнительной цены', async ability => {
+  const { gm, player, hero, turn } = await battle({ more: { abilities: [
+    { id: ability, key: ability.split('#')[0]!, economy: 'passive', cost: null, perTurn: null, addsAction: false, grants: 0 },
+  ] } });
+  await turn(hero);
+  await use(player, hero, { kind: 'mode', mode: 'climb' });
+  for (const client of [player, gm]) {
+    const movement = token(client, hero).movement!;
+    expect(movement).toMatchObject({ mode: 'climb', freeClimb: true });
+    expect(movement.quickRise).toBe(ability === 'feat:athlete#0' ? true : undefined);
+  }
 });

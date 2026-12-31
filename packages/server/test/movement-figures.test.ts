@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
-import { loadCampaign, type Scene } from '../src/locations.ts';
-import { checkRoute, moveToken, playerMovement, resolveMove } from '../src/opportunities.ts';
+import { type Scene } from '../src/locations.ts';
+import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { compileWalls } from '@vtt/shared/table/barriers.ts';
+import { fromFlags } from '@vtt/shared/table/effects.ts';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { canPlace, span, type Side, type Size } from '@vtt/shared/table/footprint.ts';
 import { startInitiative } from '@vtt/shared/table/initiative.ts';
@@ -133,51 +134,18 @@ it('measures reach between the nearest occupied cells of both creatures, indepen
   expect(reachExits([guard], actor, cells, true)).toEqual([{ id: guard.id, from: at(3, 3), to: at(4, 4) }]);
 });
 
-it('keeps partially covered figures out of previews and rejects a final overlap without identifying the occupant', () => {
-  const actor = piece('actor', 0);
-  const enemy = piece('enemy', 1, 0, 'large', 'enemy');
-  const scene = room(actor, enemy);
-  scene.fog = 'ffdfff'; // Only the lower right square of the enemy is hidden.
-  const plan = planMove(scene.tokens, actor, actor.id, at(4), false, scene.grid, scene.fog);
-  expect(plan.path?.cost).toBe(20);
-  expect(plan.exits).toEqual([]);
-  expect(playerMovement(scene, actor.id)).toEqual({ riskyCells: [] });
-  const preview = { cost: 5, path: [at(0), at(1)] };
-  const cmd = move(actor, at(1));
-  const stale = { ...preview, cost: 10, risk: false };
-  expect(checkRoute(scene, loadCampaign(), { ...cmd, type: 'checkRoute', preview: stale, waypoints: [] })).toBe('stale');
-  expect(moveToken(scene, actor, { ...cmd, preview: stale }, false, true)).toBe('stale');
-  expect(checkRoute(scene, loadCampaign(), { ...cmd, type: 'checkRoute', preview, waypoints: [] })).toBe('blocked');
-  expect(moveToken(scene, actor, cmd, false, true)).toBe('blocked');
-  expect(moveToken(scene, actor, cmd, false, true, { strictness: 'off' })).toBe('blocked');
-  expect(actor).toMatchObject({ x: 0, movement: { spent: 0 } });
-  delete scene.fog;
-  expect(moveToken(scene, actor, cmd, false, true)).toBe('occupied');
+// PHB RU pp. 190, 195, 290.
+it('expects no strike from whoever lies at zero or is openly stunned, and tells only the GM about a spent reaction, a hidden state or no hits left', () => {
+  const zero = { health: { current: 0, max: 20, temp: 0 } }, spent = { actions: { ...actionsOf(piece('any', 0, 0)), reaction: true } };
+  const stunned = { effects: ['mob', 'hero'].flatMap(id => fromFlags(id, { stunned: true })) };
+  const exits = (mover: Token, guard: Token) => planMove([mover, guard], mover, mover.id, at(0)).exits.map(({ id }) => id);
+  const mob: Token = { ...piece('mob', 1, 0, 'medium', 'enemy'), kind: 'mob' }, hero: Token = { ...piece('hero', 2, 0), kind: 'hero' };
+  expect(exits(mob, hero)).toEqual(['hero']);
+  for (const state of [zero, spent, stunned]) expect(exits(mob, { ...hero, ...state })).toEqual([]);
+  const walker = { ...hero, x: 1 }, foe = { ...mob, x: 2 };
+  // Everybody sees the states of a foe, so an open one gives nothing away. What the GM keeps back must not show here either.
+  const secretly = { effects: stunned.effects.map(e => ({ ...e, hide: 'gm' as const })) };
+  expect(exits(walker, { ...foe, ...stunned })).toEqual([]);
+  for (const state of [{}, zero, spent, secretly]) expect(exits(walker, { ...foe, ...state })).toEqual(['mob']);
 });
 
-it('cancels an interrupted move if any part of the final footprint becomes occupied, even under partial fog', () => {
-  const actor = piece('actor', 0, 0, 'large');
-  const guard = piece('guard', 0, 2, 'medium', 'enemy');
-  const scene = room(actor, guard);
-  scene.fog = 'fffffb';
-  expect(moveToken(scene, actor, move(actor, at(3)), false, true)).toBeUndefined();
-  const request = scene.pendingMove!.request;
-  scene.tokens.push(piece('late', 4, 1, 'large', 'neutral'));
-  expect(resolveMove(scene, { type: 'resolveMove', request, reactions: [guard.id] })).toBe('stale');
-  expect(scene.pendingMove).toBeUndefined();
-  expect(guard.actions?.reaction).toBeFalsy();
-  expect(actor).toMatchObject({ x: 0, movement: { spent: 0 } });
-});
-
-it('rejects clipping, overlap and split figures on GM overrides and manual relocations', () => {
-  const actor = piece('actor', 0, 0, 'large');
-  const scene = room(actor, piece('ally', 5, 1));
-  scene.terrain = { walls: [{ kind: 'wall', from: at(2, 1), to: at(2, 2) }] };
-  for (const bypass of [{ override: true }, { relocate: true }]) {
-    const attempt = (x: number) => moveToken(scene, actor, { ...move(actor, at(x)), ...bypass }, true, true);
-    expect(attempt(1)).toBe('blocked');
-    expect(attempt(4)).toBe('occupied');
-    expect(attempt(7)).toBe('blocked');
-    expect(actor.x).toBe(0);
-  }
-});

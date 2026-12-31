@@ -1,5 +1,6 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { expect, it } from 'vitest';
-import { actionChange, applyAction } from './actions.ts';
+import { actionChange } from './actions.ts';
 import { initiativeInput, initiativeResult } from './collection.ts';
 import { applyGroup, groupCommand } from './groups.ts';
 import { effectiveSpeed } from './movement-speed.ts';
@@ -15,20 +16,11 @@ function piece(n: number): Token {
   };
 }
 
-// PHB 2014 pp. 189–190, 290–292. Losing movement and losing actions are distinct.
-it.each([
-  ['grappled', false], ['restrained', false], ['paralyzed', true],
-  ['petrified', true], ['stunned', true], ['unconscious', true],
-] as const)('checks movement and each action independently while %s', (condition, blocked) => {
+// PHB 2014 pp. 290–292.
+it.each(['grappled', 'restrained', 'paralyzed', 'petrified', 'stunned', 'unconscious'] as const)('leaves no speed while %s', condition => {
   const actor: Token = { ...piece(1), kind: 'hero' };
-  actor.movement!.conditions = { [condition]: true };
+  actor.effects = fromFlags(actor.id, { [condition]: true });
   expect(effectiveSpeed(actor)).toBe(0);
-  for (const kind of ['action', 'bonus', 'reaction'] as const) {
-    const turn = kind === 'reaction' ? id(2) : actor.id;
-    expect(applyAction(actor, turn, false, { kind })).toBe(blocked ? 'access' : undefined);
-  }
-  if (blocked) expect(actor.actions).toBeUndefined();
-  else expect(actor.actions).toMatchObject({ action: 'used', bonus: true, reaction: true });
 });
 
 // PHB 2014 p. 197. Keep old records of the third success readable.

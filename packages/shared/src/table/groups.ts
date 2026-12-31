@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { footprint, sizeOf, tinyCapacity } from './footprint.ts';
+import { contains, footprint, onBody, sizeOf, swarm, tinyCapacity } from './footprint.ts';
 import type { Cell, Token } from './protocol.ts';
 
 // Editor limits. These rosters can mix creatures, so they do not imply
@@ -38,9 +38,15 @@ export function mobGroups(tokens: readonly Token[]) {
 // Hidden and public layers can overlap. Moving the whole group onto either
 // layer must also catch a collision *between* two members of a mixed group.
 export function groupCollision(tokens: readonly Token[], members: ReadonlySet<string>, hidden: boolean): Cell | undefined {
+  // Whoever has been on this layer together with a body stays there: somebody has died in a shared cell. Changing the layer is getting onto it.
+  const layer = tokens.filter(t => !t.away && (!!t.hidden === hidden || members.has(t.id)));
+  for (const token of layer) if (!!token.hidden !== hidden) {
+    const other = layer.find(t => !!t.hidden === hidden && onBody(token, t));
+    if (other) return footprint(token).find(cell => contains(other, cell));
+  }
   const occupied = new Map<string, number>();
-  for (const token of tokens) {
-    if (!!token.hidden !== hidden && !members.has(token.id)) continue;
+  for (const token of layer) {
+    if (swarm(token)) continue;
     const units = sizeOf(token) === 'tiny' ? 1 : tinyCapacity;
     for (const cell of footprint(token)) {
       const key = cell.x + ',' + cell.y;

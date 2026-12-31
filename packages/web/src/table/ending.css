@@ -1,0 +1,12 @@
+/* The word of the GM over the end of a fight, the same on every screen. */
+.fight-word {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; margin: 0; padding: 12px; pointer-events: none;
+  background: color-mix(in srgb, var(--ui-map-void) 62%, transparent); color: var(--mobile-gold); text-align: center;
+}
+.fight-word > b { font: 700 clamp(44px, 18vmin, 110px)/1.15 var(--mobile-font-title); text-shadow: 0 2px 16px var(--ui-shade); }
+.fight-word[data-small] {
+  inset: 116px auto auto 50%; translate: -50% 0; padding: 10px 34px; border: 1px solid var(--mobile-gold); border-radius: 20px; background: var(--ui-panel);
+}
+.fight-word[data-small] > b { font-size: 30px; }
+@media (prefers-reduced-motion: no-preference) { .fight-word { animation: fight-word .4s ease-out; } }
+@keyframes fight-word { from { opacity: 0; } }

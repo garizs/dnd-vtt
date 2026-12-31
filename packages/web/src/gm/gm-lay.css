@@ -1,0 +1,35 @@
+/* What the GM lays by hand: on the left what, on the right on whom and how. Only the list of the left side scrolls by itself. */
+.gm-lay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.gm-lay-what { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; height: min(520px, calc(100dvh - 230px)); min-height: 220px; }
+.gm-lay-what .tb-picks > .tb-pick { min-width: max(34px, var(--mobile-target)); min-height: max(32px, var(--mobile-target)); font-size: 15px; }
+.gm-lay-list { min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.gm-lay-list > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 5px; margin: 0; padding: 2px; list-style: none; }
+.gm-lay-list > ul + ul { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--ui-edge-soft); }
+.gm-lay-list li { content-visibility: auto; contain-intrinsic-size: auto 46px; }
+.gm-lay-list li > button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; height: 100%; min-height: max(44px, var(--mobile-target)); padding: 4px 8px; border: 1px solid var(--ui-edge-soft); background: var(--ui-panel-low); text-align: start; }
+.gm-lay-list li > button > span:not(.game-art) { display: grid; flex: 1; min-width: 0; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.gm-lay-list li > button[aria-pressed="true"] { border-color: var(--mobile-gold); background: var(--ui-picked); }
+.gm-lay-list small, .gm-lay-how small { color: var(--mobile-secondary); font: 13px/1.35 var(--mobile-font-body); }
+.gm-lay-wait { margin: 0; padding: 16px 4px; color: var(--mobile-secondary); }
+.gm-lay-how { display: grid; align-content: start; justify-items: start; gap: 14px; min-width: 0; }
+.gm-lay-how > section, .gm-lay-pair, .gm-lay-save { width: 100%; }
+.gm-lay-name { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--mobile-gold); font: 700 18px/1.25 var(--mobile-font-title); overflow-wrap: anywhere; }
+.gm-lay-how h3 { margin: 0 0 6px; font: 700 16px/1.25 var(--mobile-font-title); }
+.gm-lay-who { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; padding: 2px; overflow: hidden auto; scrollbar-width: thin; }
+.gm-lay-who > button { min-width: 0; max-width: 100%; min-height: max(38px, var(--mobile-target)); padding: 3px 10px 3px 4px; border: 1px solid var(--ui-edge-soft); background: var(--ui-panel-low); color: var(--mobile-secondary); font-size: 14px; }
+.gm-lay-who > button > span:last-of-type { min-width: 0; overflow-wrap: anywhere; }
+.gm-lay-who > button[aria-pressed="true"] { border-color: var(--mobile-gold); background: var(--ui-picked); color: var(--mobile-ink); }
+.gm-lay-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.gm-lay-how .tb-switch { font-size: 15px; }
+.gm-lay-how .tb-switch small { display: block; }
+.gm-lay-save { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.gm-lay-save > small { flex-basis: 100%; }
+.gm-lay-save > label { display: flex; align-items: center; gap: 8px; }
+.gm-lay-save input { width: 64px; text-align: center; }
+.gm-lay-how [data-segmented] { display: flex; flex-wrap: wrap; gap: 5px; }
+.gm-lay-how [data-segmented] > button { min-height: max(34px, var(--mobile-target)); padding: 4px 10px; font-size: 14px; }
+.gm-lay-how [data-segmented] > button[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+.gm-lay-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; width: 100%; }
+.gm-lay-foot > p { flex: 1; min-width: 0; margin: 0; color: var(--mobile-gold); font-size: 14px; overflow-wrap: anywhere; }
+.gm-lay-foot > p[role="alert"] { color: var(--ui-danger-text); }
+@media (max-width: 700px) { .gm-lay { grid-template-columns: minmax(0, 1fr); } .gm-lay-what { height: 44dvh; } }

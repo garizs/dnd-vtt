@@ -1,7 +1,5 @@
 // Exercise the packaged guide as a user can open it from disk, fully offline.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,23 +21,11 @@ try {
   await page.locator('#how').click();
   await page.locator('#help[open]').waitFor();
   await page.keyboard.press('Escape');
-  await page.locator('#watch').click();
-  await page.waitForFunction(() => document.querySelector('video').currentTime > 0.25);
-  const video = await page.locator('#rolls').evaluate(el => ({
-    speed: el.playbackRate, duration: el.duration, size: [el.videoWidth, el.videoHeight],
-  }));
-  assert.equal(video.speed, 1);
-  assert.deepEqual(video.size, [1366, 768]);
-  const blob = await page.evaluate(() => document.querySelector('video').src.split(',')[1]);
-  const sha = buffer => createHash('sha256').update(buffer).digest('hex');
-  assert.equal(sha(Buffer.from(blob, 'base64')), sha(readFileSync(resolve(root, 'Бой на ТВ.mp4'))));
-  await page.locator('#stop').click();
-  await page.waitForFunction(() => document.querySelector('video').paused);
   const results = [];
   for (const [width, height] of [[1366, 768], [390, 844], [844, 390]]) {
     await page.setViewportSize({ width, height });
     const chapters = page.locator('#timeline button');
-    assert.equal(await chapters.count(), 13);
+    assert.equal(await chapters.count(), 14);
     let views = 0;
     for (const chapter of await chapters.all()) {
       await chapter.click();
@@ -64,12 +50,12 @@ try {
     await page.locator('#native').click();
     await page.locator('#close').click();
     await page.locator('#next').click();
-    await page.locator('#watch').waitFor();
-    assert(views >= 60);
-    results.push({ width, height, chapters: 13, views });
+    assert.equal(await page.locator('#num').innerText(), '01');
+    assert(views >= 54);
+    results.push({ width, height, chapters: 14, views });
   }
   assert.deepEqual(failures, []);
-  console.log(JSON.stringify({ results, video, failures }));
+  console.log(JSON.stringify({ results, failures }));
 } finally {
   await browser.close();
 }

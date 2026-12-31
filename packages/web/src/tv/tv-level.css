@@ -1,0 +1,38 @@
+/* A new level on the shared screen: the portraits in gold over whatever is there, the map or the camp of a rest.
+   Sizes are given for 1920 x 1080 and follow the frame, as in tv-rest.css. */
+.tv-level {
+  position: absolute; inset: 0; z-index: 8; container-type: size; overflow: hidden; color: var(--mobile-ink); color-scheme: dark; cursor: none; user-select: none; -webkit-user-select: none;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--ui-panel-deep) 86%, transparent) 22% 78%, transparent);
+  text-shadow: 0 0 .5em color-mix(in srgb, var(--ui-shade) 55%, transparent), 0 .04em .12em color-mix(in srgb, var(--ui-shade) 60%, transparent);
+}
+.tv-screen[data-invite] .tv-level { right: var(--tv-column); }
+.display:has(> .display-lobby) .tv-level { right: calc(17.2 * var(--tv-text) + 2vw); }
+.tv-level > section {
+  --tv-u: min(100cqw / 1920, 100cqh / 1080);
+  position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: calc(44 * var(--tv-u)); padding: calc(46 * var(--tv-u)); text-align: center;
+}
+/* The camp of a rest stays behind it, its words would show through. */
+[data-ui]:has(~ [data-ui] > .tv-level) > .tv-rest > section { visibility: hidden; }
+.tv-level h1 { color: var(--mobile-gold); font: 700 calc(84 * var(--tv-u))/1.15 var(--mobile-font-title); }
+.tv-level ul {
+  display: grid; grid-template-columns: repeat(var(--tv-heroes, 1), minmax(0, calc(var(--tv-cell, 300) * var(--tv-u)))); justify-content: center; gap: calc(24 * var(--tv-u)); width: 100%; margin: 0; padding: 0; list-style: none;
+}
+.tv-level li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: calc(16 * var(--tv-u));
+  /* Names of one line and of two: the numbers stand in one row all the same. */
+  grid-row: span 3; grid-template-rows: subgrid; }
+.tv-level-face { display: grid; border-radius: 50%; box-shadow: 0 0 0 calc(8 * var(--tv-u)) var(--mobile-gold), 0 0 calc(70 * var(--tv-u)) color-mix(in srgb, var(--mobile-gold) 60%, transparent); }
+.tv-level-face > .tb-face { --tb-size: calc(168 * var(--tv-u)) !important; border-width: calc(5 * var(--tv-u)); }
+.tv-level-face .tb-face-art.game-art { width: 100% !important; height: 100% !important; }
+.tv-level li > b {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 100%;
+  font: 700 calc(var(--tv-name, 38) * var(--tv-u))/1.28 var(--mobile-font-title); overflow-wrap: break-word;
+}
+.tv-level li > strong { color: var(--mobile-gold); font: 700 calc(56 * var(--tv-u))/1.1 var(--mobile-font-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tv-level li i > svg { width: .8em; height: .8em; vertical-align: -.1em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tv-level { animation: tv-level-in 4s ease-out both; }
+  .tv-level-face { animation: tv-level-flash 1.1s ease-out; }
+}
+@keyframes tv-level-in { 0%, 100% { opacity: 0; } 8%, 88% { opacity: 1; } }
+@keyframes tv-level-flash { from { scale: .8; box-shadow: 0 0 0 calc(40 * var(--tv-u)) color-mix(in srgb, var(--mobile-gold) 65%, transparent), 0 0 calc(240 * var(--tv-u)) var(--mobile-gold); } }

@@ -1,19 +1,19 @@
 import { expect, it } from 'vitest';
 import { srdDossier } from '../src/srd/dossier.ts';
-import { monsters } from '../src/srd/monsters.ts';
-import { monsterNames } from '../src/srd/russian.ts';
+import { bookCreatures } from '@garizs/dnd-core/book';
+import { creatures } from '@garizs/dnd-core/data/creatures';
 
 it('offers only independent, bounded Russian labels across the full SRD 5.1 catalogue', () => {
-  expect(monsters).toHaveLength(317);
+  expect(bookCreatures).toHaveLength(317);
   let defenses = 0, features = 0, headings = 0;
-  for (const m of monsters) {
+  for (const m of bookCreatures) {
     const card = srdDossier(m.id);
     expect(Object.keys(card).every(key => key === 'defenses' || key === 'features')).toBe(true);
     for (const [field, line] of Object.entries(card)) {
       expect(line.length, m.id).toBeLessThanOrEqual(field === 'defenses' ? 400 : 800);
       // No source text, ids, formulae, hidden scores, newlines or spell lists.
       expect(line, m.id).toMatch(/^[А-ЯЁ][а-яёА-ЯЁ ,/·—-]+$/u);
-      expect(line.toLowerCase(), m.id).not.toContain(monsterNames[m.name]!.toLowerCase());
+      expect(line.toLowerCase(), m.id).not.toContain(creatures[m.id]!.name.toLowerCase());
       expect(line, m.id).not.toMatch(/(?:КД|ХП)|класс доспеха|хиты|скорость|инициатива/iu);
     }
     const header = m.text.split('\nChallenge ')[0]!;

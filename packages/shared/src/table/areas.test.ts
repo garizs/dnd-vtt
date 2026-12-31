@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
-import { areaCells, areaPolygon } from './areas.ts';
-import { cols, coord, rows, type Area } from './protocol.ts';
+import { areaCells as cellsOf, areaPolygon } from '@garizs/dnd-core/geometry/areas';
+import { cols, coord, defaultGrid, rows, type Area } from './protocol.ts';
 
 const cone: Area = { kind: 'cone', origin: { x: 4, y: 4 }, size: 15, width: 5, angle: 0 };
 const cube: Area = { ...cone, kind: 'cube', size: 10 };
 const line: Area = { ...cube, kind: 'line' };
 const sphere: Area = { ...cube, kind: 'sphere' };
+/** The bare template on the map of the table, without walls. */
+const areaCells = (area: Area, grid = defaultGrid) => cellsOf(area, grid);
 const cells = (area: Area) => areaCells(area).map(coord).join(' ');
 
 it('widens a cone by 5 ft per 5 ft of length (SRD 5.1 p. 103, PHB 2014 p. 192)', () => {
@@ -33,10 +35,11 @@ it('places the origin on the near cube face (SRD 5.1 p. 103) and excludes shared
 });
 
 it('uses independent line length and width in feet (SRD 5.1 p. 103)', () => {
-  expect(areaPolygon(line)).toEqual([{ x: 4, y: 3.5 }, { x: 6, y: 3.5 }, { x: 6, y: 4.5 }, { x: 4, y: 4.5 }]);
-  expect(cells({ ...line, size: 11, width: 1 })).toBe('E4 F4 G4 E5 F5 G5');
-  expect(cells({ ...line, size: 5, width: 15 })).toBe('E3 E4 E5 E6');
-  expect(cells({ ...line, angle: 45 })).toBe('E4 D5 E5 F5 E6 F6');
+  expect(areaPolygon(line)).toEqual([{ x: 4, y: 4 }, { x: 6, y: 4 }, { x: 6, y: 5 }, { x: 4, y: 5 }]);
+  expect(cells({ ...line, size: 15, width: 1 })).toBe('E5 F5 G5');
+  expect(cells({ ...line, size: 5, width: 15 })).toBe('E4 E5 E6');
+  expect(cells({ ...line, width: 10 })).toBe('E4 F4 E5 F5');
+  expect(cells({ ...line, size: 15, angle: 45 })).toBe('E5 F6');
 });
 
 it.each(['sphere', 'cylinder'] as const)('uses the radius of a %s in plan view (SRD 5.1 p. 103)', kind => {

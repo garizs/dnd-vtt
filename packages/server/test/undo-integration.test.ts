@@ -1,3 +1,5 @@
+import { answer } from './battle-play.ts';
+import { monsterDetails } from '../src/srd/catalog.ts';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
 import { colors, exampleSpeed, type Command } from '@vtt/shared/table/protocol.ts';
@@ -25,7 +27,7 @@ function undo(gm: Client) {
   return { type: 'undo', id: gm.view.undo!.id, context: gm.view.locationId } as const;
 }
 
-it('lets only the GM undo the latest accepted edit once, without reviving old HP revisions', async () => {
+it('lets only the GM undo an entry, and only once, without reviving old HP revisions', async () => {
   const { app, gm, player, tv, id } = await seated();
   const health = { current: 15, max: 20, temp: 3 };
   ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'set', ...health } }));
@@ -39,31 +41,32 @@ it('lets only the GM undo the latest accepted edit once, without reviving old HP
     for (const value of ['"undo"', first.id, last.id]) expect(traffic).not.toContain(value);
     expect(await client.send(last)).toMatchObject({ reason: 'access' });
   }
-  expect(await gm.send(first)).toMatchObject({ reason: 'stale' });
   expect(await gm.send(damage)).toMatchObject({ reason: 'stale' });
   ack(await gm.send(last));
-  expect(gm.view.undo).toBeUndefined();
+  // The quick undo steps back to the edit before it.
+  expect(gm.view.undo?.id).toBe(first.id);
   expect(token(player, id).health).toEqual(health);
   expect(token(player, id).healthRevision).toBeGreaterThan(2);
   expect(await gm.send(last)).toMatchObject({ reason: 'stale' });
   for (const revision of [1, 2]) expect(await player.send({ ...damage, revision })).toMatchObject({ reason: 'stale' });
 });
 
-it('never rewinds across a player move or a roll, even when the GM still has the old ticket', async () => {
+it('takes back an old edit of the GM across a player move and a roll without touching either', async () => {
   const { gm, player, id } = await seated();
   const guard = ack(await gm.send({ ...mob, hidden: true })).id!;
   const add = undo(gm);
   ack(await player.send({ type: 'move', id, turn: null, from, at }));
-  expect(gm.view.undo).toBeUndefined();
-  expect(await gm.send(add)).toMatchObject({ reason: 'stale' });
+  // What the player did alone is not offered to the quick undo.
+  expect(gm.view.undo?.id).toBe(add.id);
+  ack(await gm.send(add));
   expect(token(gm, id)).toMatchObject(at);
-  expect(token(gm, guard)).toBeDefined();
+  expect(token(gm, guard)).toBeUndefined();
   ack(await gm.send({ type: 'turn', id }));
   const start = undo(gm);
   ack(await gm.send({ type: 'roll', visibility: 'gm', roll: { kind: 'physical', total: 17 } }));
-  expect(gm.view.undo).toBeUndefined();
-  expect(await gm.send(start)).toMatchObject({ reason: 'stale' });
-  expect(gm.view.turn).toBe(id);
+  expect(gm.view.undo?.id).toBe(start.id);
+  ack(await gm.send(start));
+  expect(gm.view.turn).toBeNull();
   expect(gm.view.rolls?.at(-1)?.total).toBe(17);
 });
 
@@ -94,7 +97,8 @@ it('retires old decisions and scene revisions when a deleted private scene retur
   const { gm, player, tv, id } = await seated();
   const counts = [player.traffic.length, tv.traffic.length];
   const context = ack(await gm.send({ type: 'createScene', name: 'Подземелье', music: null })).id!;
-  const guard = ack(await gm.send(mob)).id!;
+  const guard = ack(await gm.send({ ...monsterDetails('guard')!.mob, type: 'add', hidden: false, at: mob.at })).id!;
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   const initiativeRevision = gm.view.initiative!.revision;
   const areaRevision = gm.view.areaRevision!;
@@ -102,19 +106,19 @@ it('retires old decisions and scene revisions when a deleted private scene retur
   ack(await gm.send({
     type: 'move', id, from, at, turn: id, context, revision: token(gm, id).actions!.revision, initiativeRevision,
   }));
-  const pending = gm.view.pendingMove!;
+  const pending = gm.view.prompts![0]!;
+  expect(pending).toMatchObject({ to: 'gm', kind: 'target', choices: [{ at: guard }, { pass: true }] });
   ack(await gm.send({ type: 'deleteScene', id: context }));
   expect(gm.view.locationId).not.toBe(context);
   ack(await gm.send(undo(gm)));
   expect(gm.view.locationId).toBe(context);
   expect(gm.view.mapRevision).toBeGreaterThan(mapRevision);
-  const request = gm.view.pendingMove!.request;
-  expect(request).not.toBe(pending.request);
-  expect(await gm.send({
-    type: 'resolveMove', context, request: pending.request, reactions: [guard],
-  })).toMatchObject({ reason: 'stale' });
+  const request = gm.view.prompts![0]!;
+  expect(request.id).not.toBe(pending.id);
+  expect(await gm.send({ type: 'answerPrompt', context, id: 'gm', prompt: pending.id, choice: 'choices', choices: [] }))
+    .toMatchObject({ reason: 'stale' });
   expect(await gm.send({ type: 'area', context, revision: areaRevision, area: null })).toMatchObject({ reason: 'stale' });
-  ack(await gm.send({ type: 'resolveMove', context, request, reactions: [] }));
+  ack(await answer(gm, 'choices', { choices: [] }));
   expect(await gm.send({ type: 'advance', context, id, revision: initiativeRevision })).toMatchObject({ reason: 'stale' });
   expect(token(gm, id)).toMatchObject(at);
   expect([player.traffic.length, tv.traffic.length]).toEqual(counts);
@@ -127,8 +131,7 @@ it('restores combat, selected mobs, positions and spent resources in SQLite afte
   const hidden = gm.view.tokens.find(t => t.hidden)!;
   ack(await gm.send({ type: 'turn', id }));
   const initiativeRevision = gm.view.initiative!.revision;
-  expect(gm.view.initiative!.canDelay).toBe(true);
-  ack(await gm.send({ type: 'action', id: guard, revision: 0, initiativeRevision, change: { kind: 'reaction' } }));
+  ack(await gm.send({ type: 'action', id: guard, revision: token(gm, guard).actions!.revision, initiativeRevision, change: { kind: 'reaction' } }));
   ack(await player.send({
     type: 'action', id, revision: token(player, id).actions!.revision, initiativeRevision, change: { kind: 'dash' },
   }));
@@ -136,7 +139,6 @@ it('restores combat, selected mobs, positions and spent resources in SQLite afte
   const actor = token(player, id);
   expect(actor.movement!.spent).toBeGreaterThan(0);
   const initiative = gm.view.initiative!;
-  expect(initiative.canDelay).toBe(false);
   const end: Command = {
     type: 'turn', id: null, revision: initiativeRevision, context: gm.view.locationId, remove: [guard, hidden.id],
   };
@@ -169,28 +171,33 @@ it('restores combat, selected mobs, positions and spent resources in SQLite afte
 it('reopens a movement decision with a fresh request and restores movement and reaction together', async () => {
   const { gm, player, tv, id } = await seated();
   // PHB 2014 p. 195. C5 to D5 leaves the reach of the guard at B5.
-  const guard = ack(await gm.send(mob)).id!;
+  const guard = ack(await gm.send({ ...monsterDetails('guard')!.mob, type: 'add', hidden: false, at: mob.at })).id!;
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   ack(await player.send({
     type: 'move', id, from, at, turn: id,
     revision: token(player, id).actions!.revision, initiativeRevision: player.view.initiative!.revision,
   }));
-  const before = gm.view.pendingMove!;
-  const resolve: Command = { type: 'resolveMove', request: before.request, reactions: [guard] };
+  const before = gm.view.prompts![0]!;
+  const resolve: Command = { type: 'answerPrompt', id: 'gm', prompt: before.id, choice: 'choices', choices: [guard], context: gm.view.locationId };
   ack(await gm.send(resolve));
   expect(token(player, id)).toMatchObject(at);
   expect(token(gm, guard).actions?.reaction).toBe(true);
   ack(await gm.send(undo(gm)));
-  const request = gm.view.pendingMove!.request;
-  expect(request).not.toBe(before.request);
-  expect(gm.view.pendingMove).toEqual({ ...before, request });
+  // Новый бой отменяет перемещение целиком, включая принятое решение об ударе вслед.
+  expect(gm.view.prompts).toBeUndefined();
   expect(token(gm, guard).actions?.reaction).toBe(false);
   expect(token(player, id)).toMatchObject({ ...from, movement: { spent: 0 } });
-  expect(player.view.pendingMove?.request).toBe(request);
-  expect(player.view.pendingMove?.exits).toBeUndefined();
-  expect(JSON.stringify(tv.traffic)).not.toContain(request);
+  ack(await player.send({ type: 'move', id, from, at, turn: id, revision: token(player, id).actions!.revision,
+    initiativeRevision: player.view.initiative!.revision }));
+  const request = gm.view.prompts![0]!;
+  expect(request.id).not.toBe(before.id);
+  expect(request).toMatchObject({ to: before.to, kind: before.kind, choices: before.choices });
+  // Игрок знает, что его шаг ждёт мастера, но не чьего удара. Телевизор не знает ничего.
+  expect(player.view.pendingMove).toEqual({ request: request.id, id, at, cost: 5 });
+  expect(JSON.stringify(tv.traffic)).not.toContain(request.id);
   expect(await gm.send(resolve)).toMatchObject({ reason: 'stale' });
-  ack(await gm.send({ ...resolve, request, reactions: [] }));
+  ack(await answer(gm, 'choices', { choices: [] }));
   expect(token(player, id)).toMatchObject(at);
   expect(token(gm, guard).actions?.reaction).toBe(false);
 });
@@ -211,7 +218,7 @@ it('retires the original versions when undoing initial spell slots and an area',
     area: { kind: 'sphere', origin: at, size: 15, width: 5, angle: 0 },
   };
   ack(await gm.send(area));
-  expect(tv.view.area).toEqual(area.area);
+  expect(tv.view.area).toEqual({ ...area.area, rows: expect.any(Array) });
   ack(await gm.send(undo(gm)));
   expect(tv.view.area).toBeUndefined();
   expect(gm.view.areaRevision).toBeGreaterThan(1);
@@ -219,16 +226,16 @@ it('retires the original versions when undoing initial spell slots and an area',
   expect(JSON.stringify(player.traffic)).not.toContain('"areaRevision"');
 });
 
-it('does not persist a live undo ticket across a server restart', async () => {
+it('undoes an entry made before a restart of the server', async () => {
   const path = database();
   const { app, gm } = await setup(path);
   const guard = ack(await gm.send(mob)).id!;
   const add = undo(gm);
   await app.close();
   const restored = await setup(path);
-  expect(restored.gm.view.undo).toBeUndefined();
-  expect(await restored.gm.send(add)).toMatchObject({ reason: 'stale' });
-  expect(token(restored.gm, guard)).toBeDefined();
+  expect(restored.gm.view.undo?.id).toBe(add.id);
+  ack(await restored.gm.send(add));
+  expect(token(restored.gm, guard)).toBeUndefined();
 });
 
 it('never restores a revoked player key after transfer or removal, even through later GM undos', async () => {
@@ -236,28 +243,22 @@ it('never restores a revoked player key after transfer or removal, even through 
   ack(await gm.send({ type: 'turn', id }));
   const start = undo(gm);
   const phone = await connect(app);
-  const pin = ack(await phone.send({ type: 'recover' })).pin!;
-  const index = phone.traffic.length;
-  ack(await gm.send({ type: 'transfer', id, pin }));
-  const replacement = ack(phone.traffic[index]!).key!;
-  expect(player.traffic.at(-1)).toMatchObject({ reason: 'login' });
-  expect(gm.view.undo).toBeUndefined();
-  expect(await gm.send(start)).toMatchObject({ reason: 'stale' });
+  const replacement = ack(await phone.send({ type: 'returnHero', code: gm.view.invite!.slice(-4), nickname: 'Лия' })).key!;
+  expect(player.traffic.at(-1)).toMatchObject({ reason: 'taken' });
+  expect(gm.view.undo?.id).toBe(start.id);
   ack(await gm.send({ type: 'advance', id, revision: gm.view.initiative!.revision }));
   ack(await gm.send(undo(gm)));
   const reconnect = await connect(app);
-  expect(await reconnect.send({ type: 'login', key: heroKey })).toMatchObject({ reason: 'login' });
+  expect(await reconnect.send({ type: 'login', key: heroKey })).toMatchObject({ reason: 'taken' });
   ack(await reconnect.send({ type: 'login', key: replacement }));
   expect(reconnect.view.self).toBe(id);
 
   ack(await gm.send({ type: 'turn', id: null }));
-  const end = undo(gm);
   ack(await gm.send({ type: 'remove', id }));
-  expect(gm.view.undo).toBeUndefined();
-  expect(await gm.send(end)).toMatchObject({ reason: 'stale' });
-  ack(await gm.send(mob));
+  // The hero can come back, the key to the seat cannot.
   ack(await gm.send(undo(gm)));
-  expect(token(gm, id)).toBeUndefined();
+  expect(token(gm, id)).toMatchObject({ name: 'Лия' });
+  expect(gm.view.gmHeroes).toContain(id);
   for (const key of [heroKey, replacement]) {
     const guest = await connect(app);
     expect(await guest.send({ type: 'login', key })).toMatchObject({ reason: 'login' });

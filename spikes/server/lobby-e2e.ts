@@ -1,33 +1,49 @@
-/** Four isolated Chromium contexts with the actual table and sheet builds. */
-import { assertBattleMap, battlePhone } from './battle-phone.ts';
+/** Every way into the campaign, in real browsers: the GM, the TV, two phones without a sheet and the sheet.
+ * Nobody lets a player in, and closing the program takes nobody from the table. */
 import { strict as assert } from 'node:assert';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { chromium, devices, type Page } from 'playwright';
-import sharp from 'sharp';
 import { registerTable } from '@vtt/server/table.ts';
-import { coord, type Command, type Response, type Token } from '@vtt/shared/table/protocol.ts';
+import { coord, type Command, type Response, type View } from '@vtt/shared/table/protocol.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { battlePhone } from './battle-phone.ts';
+import { figure, find, shows } from './find.ts';
+import { curtain } from './hero-live.ts';
+import { atTable, battle, myTurn } from './hud.ts';
+import { handTurn, hands, tvPath } from './master.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
+import { bringFile } from './sheet-admission.ts';
+import { sheetHeroes } from './sheet-heroes.ts';
+import { heroBadge, sheetId, sheetTab, tableStatus } from './sheet-page.ts';
 
-const app = Fastify();
-await app.register(fastifyStatic, { root: WEB_DIST });
-await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });
-const key = registerTable(app, ':memory:', () => origin);
-const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+const folder = mkdtempSync(join(tmpdir(), 'vtt-lobby-')), db = join(folder, 'rehearsal.sqlite');
+let app: FastifyInstance, origin = '', key = '';
+/** The program of the GM. Started again, it stands at the same address with the same files. */
+async function start(port = 0) {
+  app = Fastify();
+  await app.register(fastifyStatic, { root: WEB_DIST });
+  await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });
+  key = registerTable(app, db, () => origin);
+  origin = await app.listen({ host: '127.0.0.1', port });
+}
+await start();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const screenshots = ensureDir(resolve(DATA, 'lobby-e2e'));
-const errors: Error[] = [];
+const errors: Error[] = [], pages: Page[] = [];
 
 async function screen(width: number, height: number, mobile = false) {
   const page = await browser.newPage({
-    ...(mobile ? devices['Pixel 7'] : {}), viewport: { width, height }, deviceScaleFactor: 1,
+    ...(mobile ? devices['Pixel 7'] : {}), viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block',
   });
+  pages.push(page);
   page.setDefaultTimeout(8000);
   page.on('pageerror', e => errors.push(e));
-  const sent: Command[] = [];
-  const received: Response[] = [];
+  const sent: Command[] = [], received: Response[] = [];
   page.on('websocket', socket => {
     socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString())));
     socket.on('framereceived', ({ payload }) => received.push(JSON.parse(payload.toString())));
@@ -35,338 +51,290 @@ async function screen(width: number, height: number, mobile = false) {
   const latest = () => received.filter(f => f.type === 'view').at(-1)!.view;
   return { page, sent, received, latest };
 }
+type Screen = Awaited<ReturnType<typeof screen>>;
+const phone = () => screen(360, 800, true);
 
+/** There is one campaign without a beginning or an end, and nobody asks to be let in. */
+async function plain(page: Page) {
+  const text = await page.evaluate<string>('document.body.innerText');
+  assert.doesNotMatch(text, /сесси|встреч|заявк/i, 'Старое слово на экране');
+}
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
+  await plain(page);
   await page.screenshot({ path: resolve(screenshots, name + '.png'), animations: 'disabled', maskColor: '#172121',
-    mask: [page.locator('.invitation'), page.getByTestId('sheet-code'), page.locator('input[name=code]')] });
+    mask: [page.getByTestId(testId('sheet-code')), page.getByTestId(testId('return-code'))] });
 }
-
-// Never accept a view, portrait, credential or even a location identifier
-// before approval. Only a fast join may see the names of unclaimed heroes.
-function unseated(frames: Response[], free: Token[] = []) {
-  for (const frame of frames) {
-    if (frame.type === 'reject') {
-      assert.deepEqual(Object.keys(frame).sort(), ['reason', 'type']);
-      continue;
-    }
-    assert(frame.type === 'ack' && Object.keys(frame).every(k => k === 'type' || k === 'waiting'));
-    if (frame.waiting) {
-      assert(Object.keys(frame.waiting).every(k => ['choices', 'hero', 'recovery', 'verification'].includes(k)));
-      if (frame.waiting.verification) assert.match(frame.waiting.verification, /^\d{6}$/);
-      assert.deepEqual(frame.waiting.choices, free.map(({ id, name, color }) => ({ id, name, color })));
-      assert(!frame.waiting.hero || free.some(t => t.id === frame.waiting!.hero));
-    }
-  }
+async function until(ok: () => unknown, what: string) {
+  for (let i = 0; i < 300 && !ok(); i++) await new Promise(done => setTimeout(done, 20));
+  assert(ok(), 'Не дождались: ' + what);
 }
+const heroOf = (client: Screen) => client.latest().tokens.find(t => t.id === client.latest().self)!;
 
-const portrait = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#5779bd' } }).jpeg().toBuffer();
-const mage = {
-  v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human',
-  classes: [{ classId: 'wizard', level: 3, subclassId: 'evocation' }],
-  base: { str: 8, dex: 13, con: 14, int: 15, wis: 12, cha: 10 },
-  hp: { current: 17, temp: 2 }, notes: 'Тайный дневник Миры',
-  portrait: 'data:image/jpeg;base64,' + portrait.toString('base64'),
-};
-const waiting = (page: Page) => page.getByTestId('lobby-waiting');
-
-async function loadSheet(sheet: Page, code: string) {
-  await sheet.goto(origin + '/sheet/?code=' + code);
-  const picking = sheet.waitForEvent('filechooser');
-  await sheet.getByRole('button', { name: /Загрузить героя/ }).tap();
-  await (await picking).setFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(mage)) });
-  await sheet.getByRole('dialog').getByRole('button', { name: 'Добавить копию' }).tap();
-  await sheet.getByRole('button', { name: 'Скрыть', exact: true }).tap();
-  await sheet.getByRole('button', { name: 'Открыть стол' }).tap();
-  assert.equal(await sheet.getByTestId('sheet-code').inputValue(), code);
-  await sheet.getByTestId('sheet-join').tap();
-  await sheet.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
-  assert.equal(await sheet.getByTestId('lobby-choice').count(), 0);
+/** A quick hero without a sheet. The code is asked only when the address has none. */
+async function quick(page: Page, name: string, code?: string) {
+  if (code) await page.getByTestId(testId('return-code')).fill(code);
+  await page.getByTestId(testId('figure-form-name')).fill(name);
+  await page.getByTestId(testId('figure-form-speed')).fill('30');
+  await page.getByTestId(testId('figure-form-save')).tap();
+}
+/** The map is there at once. A phone shows it in landscape. */
+async function onMap({ page, latest }: Screen) {
+  await atTable(page);
+  await battlePhone(page);
+  await figure(page, { id: latest().self }).waitFor();
+}
+/** From the sheet, or from the page without it: that one leads to the sheet with the same nickname by itself. */
+async function returnBy(page: Page, nickname: string, code: string, entry = false) {
+  await page.goto(origin + (entry ? '/j/' : '/sheet/?code=') + code);
+  if (!entry) await page.getByTestId(testId('game-return')).tap();
+  await page.getByTestId(testId('return-name')).fill(nickname);
+  if (entry) await capture(page, '3-return-by-nickname-360');
+  await page.getByTestId(testId('return-confirm')).tap();
+  if (entry) await page.waitForURL(origin + '/sheet/**');
+}
+const closedMap = (page: Page) => shows(page, 'sheet-closed', 'Карта закрыта').first().waitFor();
+/** The hero is played on another phone. The sheet can be read, and one button takes him back. */
+async function isTaken(page: Page) {
+  const word = find(page, 'sheet-away', { place: 'taken' });
+  await word.getByRole('status').filter({ hasText: 'Герой открыт на другом телефоне' }).waitFor();
+  await word.getByTestId(testId('sheet-take')).filter({ hasText: 'Вернуть сюда' }).waitFor();
 }
 
 try {
-  const master = await screen(1366, 768);
-  const display = await screen(1920, 1080);
-  const guest = await screen(360, 800, true);
-  const owner = await screen(360, 800, true);
-  const { page: gm } = master, { page: tv } = display, { page: phone } = guest, { page: sheet } = owner;
+  const [mira, lev] = await sheetHeroes();
+  assert(mira && lev);
+  const master = await screen(1366, 768), display = await screen(1920, 1080);
+  const guest = await phone(), owner = await phone();
+  const { page: gm } = master, { page: tv } = display, { page: first } = guest, { page: sheet } = owner;
+  const stand = hands(gm, { origin, key, tv });
   await gm.goto(origin + '/gm#' + key);
-  const link = await gm.getByTestId('broadcast-open').getAttribute('href');
-  assert(link?.startsWith('/display#'));
-  await tv.goto(origin + link);
-  const banner = tv.locator('.invitation strong');
-  const old = await banner.innerText();
-  const leader = master.latest().tokens.find(t => t.hidden)!;
-  for (const name of ['Ивар', 'Лада']) {
-    await gm.getByTitle('Герой без телефона').click();
-    await gm.getByLabel('Имя', { exact: true }).fill(name);
-    await gm.getByLabel('Скорость').fill('25');
-    await gm.getByText('Поставить на карту').click();
-    await gm.locator('.person').filter({ hasText: name }).getByText(/У мастера/).waitFor();
-  }
-  const free = master.latest().tokens.filter(t => t.kind === 'hero');
-  const [first, second] = free;
-  assert(first && second && free.length === 2);
-  const lobby = gm.getByTestId('lobby');
-  const request = (name: string) => lobby.getByTestId('lobby-request').filter({ hasText: name });
-  const player = (id: string) => lobby.getByTestId('lobby-player').and(gm.locator('[data-id="' + id + '"]'));
-  const start = lobby.getByTestId('lobby-start');
-  const dialog = gm.getByRole('dialog');
-  await gm.getByRole('button', { name: /^Пригласить/ }).click();
-  await start.click();
-  const code = await banner.filter({ hasNotText: old }).innerText();
+  await tv.goto(origin + await tvPath(stand));
+  const banner = tv.getByTestId(testId('invite-code'));
+  const code = await banner.innerText();
   assert.match(code, /^\d{4}$/);
-  assert.notEqual(old, code);
-  await lobby.getByText('Вход с одобрением').waitFor();
-  const before = display.received.length;
-  async function quick(code: string, name: string) {
-    const dismiss = phone.locator('.toast button');
-    if (await dismiss.isVisible()) await dismiss.tap();
-    await phone.getByLabel('Код комнаты').fill(code);
-    await phone.getByLabel('Имя', { exact: true }).fill(name);
-    await phone.getByLabel('Скорость').fill('30');
-    await phone.getByRole('button', { name: 'Войти в игру' }).tap();
+  await tv.getByTestId(testId('invite-qr')).waitFor();
+  const leader = master.latest().tokens.find(t => t.hidden)!;
+  const lobby = gm.getByTestId(testId('lobby'));
+  const player = (id: string, state = {}) => find(lobby, 'lobby-player', { id, ...state });
+  const players = async () => { await gm.getByTestId(testId('invite-open')).click(); await lobby.waitFor(); };
+  const away = async () => { await gm.keyboard.press('Escape'); await lobby.waitFor({ state: 'detached' }); };
+  const heroes = () => master.latest().tokens.filter(t => t.kind === 'hero');
+
+  // 1. A quick hero from the QR: the map at once. A wrong code opens nothing.
+  await first.goto(origin + '/play');
+  await quick(first, 'Ивар', code === '0000' ? '0001' : '0000');
+  await first.getByRole('alert').filter({ hasText: 'Проверьте код' }).waitFor();
+  assert.equal(heroes().length, 0);
+  const invitation = origin + '/sheet/?code=' + code;
+  await first.goto(invitation);
+  await first.getByTestId(testId('game-quick-join')).tap();
+  await first.waitForURL(origin + '/j/' + code);
+  await capture(first, '1-entry-360');
+  await quick(first, 'Ивар');
+  await onMap(guest);
+  const ivar = guest.latest().self!;
+  await figure(tv, { id: ivar }).waitFor();
+  await capture(first, '1-quick-hero-800');
+  await players();
+  await player(ivar, { seat: 'online' }).waitFor();
+  await away();
+
+  // 2. A file of a hero behind the curtain. The TV has the QR on the splash, the sheet works without the map.
+  await curtain(stand, true);
+  await tv.getByTestId(testId('intermission')).getByTestId(testId('invite-qr')).waitFor();
+  assert.equal(await banner.innerText(), code);
+  assert.equal(await tv.getByTestId(testId('next-field')).count(), 0);
+  await capture(tv, '2-splash-with-qr-1920');
+  await first.getByTestId(testId('intermission')).filter({ hasText: 'Вы за столом. Мастер скоро откроет карту' }).waitFor();
+  await capture(first, '2-closed-map-800');
+  await bringFile(sheet, invitation, mira, 'Сова');
+  await closedMap(sheet);
+  const id = owner.latest().self!;
+  assert.equal(owner.latest().sheet?.characterId, mira.profile.characterId);
+  assert.equal(await battle(sheet).count(), 0);
+  await sheetTab(sheet, 'Вещи').tap();
+  await closedMap(sheet);
+  await sheet.getByTestId(sheetId('hero-money-gp')).fill('27');
+  await sheet.getByTestId(sheetId('hero-money-gp')).press('Enter');
+  await until(() => master.latest().heroCards?.[id]?.money?.gp === 27, 'золото из листа под занавесом');
+  await sheet.evaluate('scrollTo(0, 0)');
+  await capture(sheet, '2-sheet-behind-curtain-360');
+  // Down in the sheet the player still has to see that somebody else plays the hero now.
+  await sheet.evaluate('scrollTo(0, 500)');
+
+  // 3. A clean browser and the nickname. The former phone keeps its place and takes the hero back.
+  const spare = await phone();
+  await returnBy(spare.page, 'Сова', code, true);
+  await closedMap(spare.page);
+  assert.equal(spare.latest().self, id);
+  assert.equal(spare.latest().sheet?.money?.gp, 27);
+  await isTaken(sheet);
+  const strip = (await find(sheet, 'sheet-away').boundingBox())!;
+  assert(strip.y >= 60 && strip.y + strip.height <= 740, 'Полоса ушла с экрана: ' + strip.y);
+  await capture(sheet, '3-taken-360');
+  await until(() => JSON.stringify(master.latest().log ?? []).includes('Герой открыт на другом телефоне'), 'строка в журнале мастера');
+  await sheet.getByTestId(testId('sheet-take')).tap();
+  await closedMap(sheet);
+  await isTaken(spare.page);
+  assert.equal(heroes().filter(t => t.name === mira.name).length, 1);
+
+  // 4. Two heroes of one nickname. The player chooses his own from the list.
+  const friend = await phone();
+  await bringFile(friend.page, invitation, lev, 'сова');
+  await closedMap(friend.page);
+  const other = friend.latest().self!;
+  assert.notEqual(other, id);
+  const chooser = await phone();
+  await returnBy(chooser.page, 'СОВА', code);
+  const list = chooser.page.getByTestId(testId('return-access'));
+  await find(list, 'return-choice', { id }).waitFor();
+  assert.equal(await list.getByTestId(testId('return-choice')).count(), 2);
+  await capture(chooser.page, '4-two-heroes-360');
+  await find(list, 'return-choice', { id: other }).tap();
+  await closedMap(chooser.page);
+  assert.equal(chooser.latest().self, other);
+  assert.equal(chooser.latest().sheet?.characterId, lev.profile.characterId);
+  await isTaken(friend.page);
+  assert.equal(await find(sheet, 'sheet-away').count(), 0, 'Телефон Миры не тронут');
+
+  // The map comes back to everybody by itself.
+  await curtain(stand, false);
+  await figure(tv, { id }).waitFor();
+  await figure(first, { id }).waitFor();
+  await sheet.getByTestId(testId('sheet-closed')).first().waitFor({ state: 'detached' });
+
+  // 5. The GM closes a place, and the hero is free: for the first who takes him, and the second sees who is left.
+  async function create(name: string) {
+    await gm.getByTestId(testId('lobby-new-hero')).click();
+    await gm.getByTestId(testId('figure-form-name')).fill(name);
+    await gm.getByTestId(testId('figure-form-save')).click();
+    await until(() => heroes().some(t => t.name === name), 'герой ' + name);
+    const { id } = heroes().find(t => t.name === name)!;
+    await player(id, { seat: 'gm' }).waitFor();
+    return id;
   }
-  await phone.goto(origin + '/play');
-  await quick(old, 'Старый код');
-  await phone.getByRole('alert').filter({ hasText: /Проверьте код/ }).waitFor();
-  assert(guest.received.some(r => r.type === 'reject' && r.reason === 'code'));
-  await quick(code, 'Передумал');
-  await waiting(phone).waitFor();
-  await request('Передумал').waitFor();
-  await phone.getByTestId('lobby-withdraw').tap();
-  await request('Передумал').waitFor({ state: 'detached' });
-  await quick(code, 'Случайный гость');
-  await waiting(phone).waitFor();
-  await request('Случайный гость').getByTestId('lobby-reject').click();
-  await waiting(phone).waitFor({ state: 'detached' });
+  await players();
+  const lada = await create('Лада');
+  await player(ivar).getByTestId(testId('lobby-revoke')).click();
+  await player(ivar).getByTestId(testId('lobby-confirm')).click();
+  await player(ivar, { seat: 'gm' }).waitFor();
+  await find(first, 'entry', { status: 'guest' }).waitFor();
+  await shows(first, 'notice', /^Место больше недоступно\./).waitFor();
+  await first.getByTestId(testId('notice-close')).tap();
+  const second = await phone();
+  await second.page.goto(origin + '/play');
+  await second.page.getByTestId(testId('return-code')).fill(code);
+  for (const page of [first, second.page]) {
+    await page.getByTestId(testId('return-free')).tap();
+    await find(page, 'return-choice', { id: lada }).waitFor();
+    // A hero with a nickname waits for its own player, even without a phone.
+    assert.deepEqual(new Set(await page.getByTestId(testId('return-choice')).evaluateAll(rows => rows.map(row => row.getAttribute('data-id')))),
+      new Set([ivar, lada]));
+  }
+  await capture(second.page, '5-free-heroes-360');
+  await find(first, 'return-choice', { id: ivar }).tap();
+  await onMap(guest);
+  assert.equal(guest.latest().self, ivar);
+  await find(second.page, 'return-choice', { id: ivar }).tap();
+  const left = second.page.getByTestId(testId('return-access'));
+  await left.getByRole('status').filter({ hasText: 'Этого героя только что заняли. Выберите другого.' }).waitFor();
+  assert.equal(await find(left, 'return-choice', { id: ivar }).count(), 0);
+  await capture(second.page, '5-hero-already-taken-360');
+  await find(left, 'return-choice', { id: lada }).tap();
+  await onMap(second);
+  assert.equal(second.latest().self, lada);
+  await capture(gm, '5-players-1366');
+  // The GM can also move a phone to a free hero.
+  const grom = await create('Гром');
+  assert.equal(await player(id).getByTestId(testId('lobby-reseat')).count(), 0, 'Лист не пересаживают');
+  await player(lada).getByTestId(testId('lobby-reseat')).click();
+  await player(lada).getByTestId(testId('lobby-target')).selectOption(grom);
+  await player(lada).getByTestId(testId('lobby-assign')).click();
+  await heroBadge(battle(second.page), 'Гром').waitFor();
+  await player(lada, { seat: 'gm' }).waitFor();
 
-  await loadSheet(sheet, code);
-  await request(mage.name).locator('img').waitFor();
-  const session = sheet.getByTestId('sheet-session');
-  await session.getByTestId('lobby-withdraw').tap();
-  await request(mage.name).waitFor({ state: 'detached' });
-  await session.getByTestId('sheet-join').tap();
-  await session.getByTestId('lobby-waiting').waitFor();
-  await request(mage.name).getByTestId('lobby-reject').click();
-  await session.getByRole('alert').filter({ hasText: /Мастер отклонил заявку/ }).waitFor();
-  await session.getByTestId('sheet-join').tap();
-  await session.getByTestId('lobby-waiting').waitFor();
-  await request(mage.name).locator('img').waitFor();
-  await quick(code, 'Быстрый игрок');
-  await waiting(phone).waitFor();
-  const applicant = request('Быстрый игрок');
-  const previous = await applicant.getAttribute('data-request');
-  await phone.getByTestId('lobby-choice').selectOption(first.id);
-  await applicant.getByText(/Выбран герой/).waitFor();
-  assert.notEqual(await applicant.getAttribute('data-request'), previous);
-  assert.equal(master.latest().lobby?.requests.find(r => !r.sheet)?.hero, first.id);
-  assert.equal(master.latest().lobby?.requests.length, 2);
-  for (const page of [phone, sheet]) assert.equal(await page.locator('.board').count(), 0);
-  unseated(guest.received, free);
-  unseated(owner.received);
-  assert.equal(display.received.length, before, 'Unapproved requests reached the public display');
-  await capture(gm, 'gm-queue-1366');
-  await capture(sheet, 'sheet-waiting-360');
-  await capture(phone, 'phone-waiting-360');
-  await battlePhone(sheet);
-  await battlePhone(phone);
-
-  await applicant.getByTestId('lobby-accept').click();
-  const hero = phone.locator('.phone .portraitButton h2');
-  await hero.filter({ hasText: first.name }).waitFor();
-  assert.equal(guest.latest().self, first.id);
-  assert.equal(guest.latest().tokens.find(t => t.id === first.id)?.movement?.speed, 25);
-  assert(!JSON.stringify(guest.received).includes(mage.name));
-  unseated(owner.received);
-  await request(mage.name).getByTestId('lobby-accept').click();
-  await sheet.getByTestId('sheet-connected').waitFor();
-  await session.waitFor({ state: 'hidden' });
-  await assertBattleMap(sheet);
-  const id = owner.latest().self, character = owner.latest().sheet?.characterId;
-  assert(id && character);
-  assert.equal(owner.sent.find(c => c.type === 'join')?.profile?.characterId, character);
-  const mira = owner.latest().tokens.find(t => t.id === id)!;
-  await tv.getByTitle(mage.name + ' · ' + coord(mira)).waitFor();
-  assert.equal(master.latest().tokens.filter(t => t.kind === 'hero').length, 3);
-  assert.equal(await player(id).getByTestId('lobby-reseat').count(), 0);
-  await player(first.id).getByTestId('lobby-reseat').click();
-  const target = player(first.id).getByTestId('lobby-target');
-  assert.equal(await target.locator('option').count(), 2);
-  await target.selectOption(second.id);
-  await capture(gm, 'gm-reseat-1366');
-  await player(first.id).getByTestId('lobby-assign').click();
-  await hero.filter({ hasText: second.name }).waitFor();
-  await player(first.id).getByText(/У мастера/).waitFor();
-  assert.equal(guest.latest().self, second.id);
-  await dialog.getByRole('button', { name: 'Закрыть вход', exact: true }).click();
+  // 6. The QR leaves the TV. The code in the window of the GM lets a player in as before.
+  await find(gm, 'invite-toggle', { open: true }).click();
   await banner.waitFor({ state: 'detached' });
+  assert.equal(await gm.getByTestId(testId('invite-code')).innerText(), code);
+  await gm.getByTestId(testId('invite-qr')).waitFor();
+  const third = await phone();
+  await third.page.goto(origin + '/play');
+  await quick(third.page, 'Тихон', code);
+  await onMap(third);
+  const tikhon = third.latest().self!;
+  await player(tikhon, { seat: 'online' }).waitFor();
+  await capture(gm, '6-code-of-the-gm-1366');
+  await away();
 
-  // A seat survives reload even with closed invitations, without another join.
-  const beforeReload = [guest.sent.length, owner.sent.length];
-  await phone.reload();
-  await hero.filter({ hasText: second.name }).waitFor();
+  // 7. The program is closed in the middle of a turn and started again. Nobody touches a thing.
+  await handTurn(stand, 'Ивар');
+  await myTurn(first).waitFor();
+  const seated: [Screen, string][] = [[guest, ivar], [owner, id], [chooser, other], [second, grom], [third, tikhon]];
+  const everybody = [master, display, ...seated.map(([client]) => client)];
+  await until(() => everybody.every(client => client.latest().turn === ivar), 'ход Ивара на всех экранах');
+  const state = ({ locationId, turn, initiative, tokens }: View) => ({ locationId, turn, round: initiative?.round,
+    places: tokens.filter(t => t.kind === 'hero').map(t => [t.id, coord(t), t.movement, t.health]) });
+  const before = everybody.map(client => ({ sent: client.sent.length, received: client.received.length, state: state(client.latest()) }));
+  await app!.close();
+  await battle(first).and(first.locator('[data-offline]')).waitFor({ state: 'attached' });
+  await start(Number(new URL(origin).port));
+  const since = (client: Screen) => client.received.slice(before[everybody.indexOf(client)]!.received);
+  await until(() => everybody.every(client => since(client).some(f => f.type === 'view')), 'все экраны после запуска');
+  await battle(first).and(first.locator(':not([data-offline])')).waitFor({ state: 'attached' });
+  await myTurn(first).waitFor();
+  await until(() => seated.every(([, hero]) => master.latest().online?.includes(hero)), 'герои на связи у мастера');
+  for (const [i, client] of everybody.entries()) {
+    assert.deepEqual(state(client.latest()), before[i]!.state);
+    assert.deepEqual(new Set(client.sent.slice(before[i]!.sent).map(c => c.type)), new Set(['login']));
+    assert(!since(client).some(f => f.type === 'reject'));
+  }
+  for (const [client, hero] of seated) assert.equal(client.latest().self, hero);
+  // A phone that has lost the hero to another one does not take him back by itself.
+  await isTaken(friend.page);
+  await capture(first, '7-after-restart-800');
+  await capture(gm, '7-after-restart-1366');
+  await capture(tv, '7-after-restart-1920');
+  await capture(sheet, '7-after-restart-sheet-360');
+
+  // 8. A phone that knows its place opens the sheet while the table is silent. The list of the heroes
+  // does not make it forget the place, and the hero is back by himself.
+  let silent = true;
+  await sheet.routeWebSocket('**/api/table', socket => { if (silent) void socket.close(); else socket.connectToServer(); });
   await sheet.reload();
-  await sheet.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
-  await sheet.getByTestId('sheet-connected').waitFor();
-  assert.deepEqual(guest.sent.slice(beforeReload[0]).map(c => c.type), ['login']);
-  assert.deepEqual(owner.sent.slice(beforeReload[1]).map(c => c.type), ['login']);
-  assert.equal(guest.latest().self, second.id);
-  assert.equal(owner.latest().self, id);
-  assert.equal(owner.latest().sheet?.characterId, character);
-  assert.equal(await lobby.getByTestId('lobby-request').count(), 0);
+  const waits = sheet.getByTestId(testId('sheet-waiting'));
+  await waits.getByRole('alert').filter({ hasText: 'Нет связи со столом' }).waitFor();
+  await capture(sheet, '8-known-phone-offline-360');
+  await waits.getByTestId(testId('sheet-to-list')).tap();
+  await sheet.getByTestId(testId('sheet-to-seat')).tap();
+  await waits.waitFor();
+  silent = false;
+  // The fight goes on, and its map asks to turn the phone.
+  await sheet.getByRole('button', { name: 'Открыть лист', exact: true }).tap();
+  await tableStatus(sheet, 'connected');
 
-  async function revoke(actor: string) {
-    const row = player(actor);
-    await row.getByTestId('lobby-revoke').click();
-    await row.getByTestId('lobby-confirm').click();
-    await row.getByText(/У мастера/).waitFor();
-  }
-  const off = guest.received.length;
-  await revoke(second.id);
-  await phone.getByLabel('Код комнаты').waitFor();
-  assert(guest.received.slice(off).some(f => f.type === 'reject' && f.reason === 'login'));
-  await phone.reload();
-  await phone.getByLabel('Код комнаты').waitFor();
-  const lost = owner.received.length;
-  await revoke(id);
-  await sheet.getByTestId('sheet-connected').waitFor({ state: 'detached' });
-  assert(owner.received.slice(lost).some(f => f.type === 'reject' && f.reason === 'login'));
-  assert.equal(await sheet.getByTestId('table-map').count(), 0);
-  await sheet.getByTestId('sheet-open-session').tap();
-  await session.getByRole('alert').filter({ hasText: /Место больше недоступно/ }).waitFor();
-  assert(master.latest().tokens.some(t => t.id === id && coord(t) === coord(mira)));
-  unseated(guest.received.slice(off));
-
-  // No quick guest may choose the revoked sheet hero. A session restart
-  // invalidates the entire waiting room only after a second confirmation.
-  await start.click();
-  const reopened = await banner.filter({ hasNotText: code }).innerText();
-  await quick(reopened, 'Резервная заявка');
-  await waiting(phone).waitFor();
-  await request('Резервная заявка').waitFor();
-  assert.equal(await phone.getByTestId('lobby-choice').locator('option').count(), free.length + 1);
-  await start.click();
-  await lobby.getByTestId('lobby-confirm').waitFor();
-  assert.equal(await banner.innerText(), reopened);
-  await waiting(phone).waitFor();
-  await lobby.getByTestId('lobby-confirm').click();
-  const replacement = await banner.filter({ hasNotText: reopened }).innerText();
-  assert.match(replacement, /^\d{4}$/);
-  await waiting(phone).waitFor({ state: 'detached' });
-  await request('Резервная заявка').waitFor({ state: 'detached' });
-  assert(guest.received.slice(off).some(f => f.type === 'reject' && f.reason === 'code'));
-  await session.getByTestId('sheet-code').fill(replacement);
-  await session.getByTestId('sheet-join').tap();
-  await waiting(sheet).getByTestId('return-verification').waitFor();
-  await request(mage.name).getByTestId('lobby-accept').click();
-  const confirm = request(mage.name).getByTestId('lobby-confirm');
-  await confirm.waitFor();
-  await waiting(sheet).waitFor();
-  unseated(owner.received.slice(lost));
-  await confirm.click();
-  await sheet.getByTestId('sheet-connected').waitFor();
-  assert.equal(owner.latest().self, id);
-  assert.equal(owner.latest().sheet?.characterId, character);
-  assert.equal(owner.latest().tokens.filter(t => t.name === mage.name).length, 1);
-  await sheet.getByTitle(mage.name + ' · ' + coord(mira)).waitFor();
-  unseated(guest.received.slice(off), free);
-  assert.equal(await phone.locator('.board').count(), 0);
-
-  const resume = lobby.getByTestId('lobby-resume');
-  async function pausedLobby(name: string) {
-    await gm.getByRole('button', { name: /^Пригласить/ }).click();
-    await lobby.getByTestId('lobby-paused').waitFor();
-    await tv.getByTestId('intermission').waitFor();
-    assert.equal(await resume.textContent(), 'Открыть игрокам «' + name + '»');
-    assert.equal(await start.count(), 0);
-    assert.equal(await dialog.getByRole('button', { name: 'Открыть вход' }).count(), 0);
-    for (const page of [gm, tv]) assert.equal(await page.locator('.invitation').count(), 0);
-    assert.equal(display.latest().invite, undefined);
-    assert.equal(display.latest().locationId, undefined);
-  }
-
-  // The old room stays moderated. The GM may have a different scene selected:
-  // resuming the lobby must only reveal the live scene and keep the same code.
-  const active = master.latest().locationName!;
-  const draft = 'Закрытая башня';
-  await gm.keyboard.press('Escape');
-  await gm.getByTestId('broadcast-curtain').click();
-  await tv.getByTestId('intermission').waitFor();
-  await gm.getByTestId('locations-open').click();
-  await gm.getByTestId('location-new').click();
-  await gm.getByTestId('location-name-input').fill(draft);
-  await gm.getByTestId('location-save').click();
-  await gm.getByTestId('location-name').filter({ hasText: draft }).waitFor();
-  await gm.getByTestId('broadcast-preview').click();
-  const preview = gm.getByTestId('broadcast-preview-frame').contentFrame();
-  await preview.locator('.board').waitFor();
-  assert.equal(await preview.locator('.invitation').count(), 0);
-  await gm.keyboard.press('Escape');
-  await pausedLobby(active);
-  assert(!(await dialog.innerText()).includes(draft));
-  assert(!(await dialog.innerText()).includes(replacement));
-  await capture(gm, 'gm-paused-1366');
-  await resume.click();
-  await lobby.getByText('Вход с одобрением').waitFor();
-  assert.equal(await banner.innerText(), replacement);
-  assert.equal(display.latest().locationName, active);
-  assert.equal(master.latest().locationName, draft);
-  await sheet.getByTitle(mage.name + ' · ' + coord(mira)).waitFor();
-  assert.equal(owner.latest().self, id);
-
-  // A fresh campaign starts closed behind a curtain. Opening just the scene
-  // does not allow instant entry. Only the next explicit action creates a QR.
-  await gm.keyboard.press('Escape');
-  await gm.getByTestId('campaign-open').click();
-  await gm.getByTestId('campaign-create').click();
-  await gm.getByTestId('campaign-name').fill('Зимняя партия');
-  await gm.getByTestId('campaign-save').click();
-  await gm.getByTestId('campaign-open').filter({ hasText: 'Зимняя партия' }).waitFor();
-  const newLink = await gm.getByTestId('broadcast-open').getAttribute('href');
-  assert(newLink?.startsWith('/display#') && newLink !== link);
-  await tv.goto('about:blank');
-  await tv.goto(origin + newLink);
-  await pausedLobby('Первая сцена');
-  assert.equal(master.latest().invite, undefined);
-  assert.equal(await gm.getByText(/Игроки войдут по QR/).count(), 0);
-  await resume.click();
-  await lobby.getByText('Вход закрыт').waitFor();
-  await tv.locator('.board').waitFor();
-  assert.equal(await banner.count(), 0);
-  assert.equal(await dialog.locator('.invitation').count(), 0);
-  await start.click();
-  const fresh = await banner.innerText();
-  assert.match(fresh, /^\d{4}$/);
-  assert.equal(await dialog.locator('.invitation strong').innerText(), fresh);
-  await quick(fresh, 'Новый гость');
-  await waiting(phone).waitFor();
-  await request('Новый гость').getByTestId('lobby-accept').click();
-  await hero.filter({ hasText: 'Новый гость' }).waitFor();
-  await gm.keyboard.press('Escape');
-  await gm.getByTestId('broadcast-curtain').click();
-  await pausedLobby('Первая сцена');
-  await lobby.getByTestId('lobby-stop').click();
-  await lobby.getByTestId('lobby-stop').waitFor({ state: 'detached' });
-  assert(master.latest().curtain && !master.latest().invite);
-  await resume.click();
-  await lobby.getByText('Вход закрыт').waitFor();
-  await tv.locator('.board').waitFor();
-  assert.equal(await banner.count(), 0);
-  await hero.filter({ hasText: 'Новый гость' }).waitFor();
-
-  for (const client of [guest, owner, display]) {
+  // 9. What the players and the TV have heard, and what is written on every screen.
+  for (const page of pages) await plain(page);
+  for (const client of [display, guest, owner, spare, friend, chooser, second, third]) {
     const wire = JSON.stringify(client.received);
-    for (const secret of [key, leader.id, leader.name, draft, 'Случайный гость', 'Передумал', 'Быстрый игрок', 'Резервная заявка']) {
-      assert(!wire.includes(secret), 'Private GM or applicant data reached a public client');
+    for (const secret of [key, leader.id, leader.name]) assert(!wire.includes(secret), 'Секрет мастера ушёл игрокам');
+    assert(!/"lobby"|"gmHeroes"|"displayKey"|"sheetHeroes"|"nicknames"|"playUrl"/.test(wire));
+    if (client !== owner && client !== spare) assert(!wire.includes(JSON.stringify(mira.profile.characterId)));
+    if (client !== friend && client !== chooser) assert(!wire.includes(JSON.stringify(lev.profile.characterId)));
+    for (const frame of client.received) if (frame.type === 'ack' && frame.choices) {
+      assert(frame.choices.every(row => Object.keys(row).every(field => ['id', 'name', 'color', 'level'].includes(field))));
     }
-    assert(!/"lobby"|"requests"|"gmHeroes"|"displayKey"|"sheetHeroes"|"playUrl"/.test(wire));
-    if (client !== owner) assert(!wire.includes(character));
   }
-  assert(!JSON.stringify(owner.sent).includes(mage.notes));
+  assert(!/сова/i.test(JSON.stringify(display.received)), 'Ник ушёл на ТВ');
+  assert.equal(heroOf(owner).name, mira.name);
   assert.deepEqual(errors, []);
-  console.log('Вход, ожидание, допуск, передача, отзыв, приватная пауза и новая кампания проверены в четырёх окнах.');
+  console.log('Вход по QR, файлом, по нику и свободным героем, два телефона, закрытая карта и перезапуск стола проверены. Снимки в', screenshots);
+} catch (error) {
+  for (const [i, page] of pages.entries()) await page.screenshot({ path: resolve(screenshots, 'error-' + i + '.png') }).catch(() => {});
+  throw error;
 } finally {
   await browser.close();
-  await app.close();
+  await app!.close();
+  rmSync(folder, { recursive: true, force: true });
 }

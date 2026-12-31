@@ -948,7 +948,7 @@
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:23 opportunities"},
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:23 map"},
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:23 calibrate"},
-    {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:23 hide | dnd-sheet/src/table/abilityAim.ts:16 includes"},
+    {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:23 hide | dnd-sheet/src/rules/abilityAim.ts:16 includes"},
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:24 add"},
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:24 addHero"},
     {"status":"проверено","reviewer":"ui3_sol","basis":"Смысл русской реплики и её назначение по полю dnd-vtt/packages/server/src/undo.ts:24 edit"},

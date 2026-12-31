@@ -65,7 +65,7 @@ async function playerSocket() {
     for (const command of [
       { type: 'login' },
       { type: 'join', name: 'Проверка', color: '#68dcca', speed: 30 },
-      { type: 'invite', open: false },
+      { type: 'qr', show: false },
     ]) {
       const reply = wait('message');
       ws.send(JSON.stringify(command));
@@ -83,11 +83,15 @@ async function playerSocket() {
 }
 
 async function verify(local, pid) {
-  // Inspect only this process's listeners. No LAN adapter or remote probe is needed.
+  // The table listens in a child process of the program.
+  const pids = [String(pid), ...execFileSync(join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}').ProcessId`],
+    { windowsHide: true, encoding: 'utf8', timeout: 20_000 }).trim().split(/\s+/)];
+  // Inspect only their listeners. No LAN adapter or remote probe is needed.
   const output = execFileSync(join(process.env.SystemRoot, 'System32', 'netstat.exe'), ['-ano'],
     { windowsHide: true, encoding: 'utf8', timeout: 5000 });
   const listeners = output.split('\n').map(line => line.trim().split(/\s+/))
-    .filter(row => row[0] === 'TCP' && row.at(-1) === String(pid) && ['0.0.0.0:0', '[::]:0'].includes(row[2]))
+    .filter(row => row[0] === 'TCP' && pids.includes(row.at(-1)) && ['0.0.0.0:0', '[::]:0'].includes(row[2]))
     .map(row => row[1]);
   assert(listeners.includes(local.host), 'Нет локального HTTP для мастера');
   assert(listeners.every(endpoint => endpoint === local.host || endpoint.endsWith(':' + port)),

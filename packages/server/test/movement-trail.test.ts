@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { colors, defaultGrid, type Cell, type Command } from '@vtt/shared/table/protocol.ts';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, setup, shift } from './table-fixture.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
 const at = (x: number, y = 4) => ({ x, y });
@@ -60,15 +60,25 @@ it('sends the actual route once to the display and matching preview, never to pl
   ack(await master.send({ type: 'login', key }));
   expect(display.view.trail).toBeUndefined();
   expect(master.view.preview?.trail).toBeUndefined();
-  ack(await gm.send({ type: 'invite', open: false }));
+  ack(await gm.send({ type: 'qr', show: false }));
   expect(tv.view.trail).toBeUndefined();
   expect(trails(tv)).toEqual([trail]);
   await app.close();
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const saved = JSON.stringify(db.prepare('SELECT snapshot FROM journal').all());
-    expect(saved).not.toContain('trail');
-    expect(saved).not.toContain(trail.id);
+    for (const { snapshot } of db.prepare('SELECT snapshot FROM journal').all()) {
+      // В turn.trail — клетки для правил разбега. Временной дорожки для ТВ с номером,
+      // героем и маршрутом не должно быть ни в одном месте сохранения.
+      const state = JSON.parse(String(snapshot), function(key, value) {
+        if (key === 'trail') {
+          expect(Array.isArray(value)).toBe(true);
+          expect(this).toHaveProperty('moved');
+          expect(this).toHaveProperty('reaction');
+        }
+        return value;
+      });
+      expect(JSON.stringify(state)).not.toContain(trail.id);
+    }
   } finally { db.close(); }
   const restored = await setup(path);
   expect(restored.tv.view.trail).toBeUndefined();
@@ -95,6 +105,7 @@ it('shows only completed movement before and after an opportunity decision, skip
   const guard = ack(await gm.send({
     type: 'add', name: 'Страж', at: at(1), speed: 30, reach: 10, hp: 20, ac: null, note: '', hidden: false, color: colors[1],
   })).id!;
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   ack(await player.send(move(player, id, at(3))));
   const first = tv.view.trail!;
@@ -107,11 +118,13 @@ it('shows only completed movement before and after an opportunity decision, skip
   ack(await player.send(attempt));
   const request = gm.view.pendingMove!.request;
   expect(gm.view.preview?.trail).toBeUndefined();
-  ack(await player.send({ type: 'cancelMove', id, request }));
-  expect(await gm.send({ type: 'resolveMove', request, reactions: [] })).toMatchObject({ reason: 'stale' });
-  ack(await player.send(step()));
   expect(tv.traffic).toHaveLength(count);
-  const decision = { type: 'resolveMove', request: gm.view.pendingMove!.request, reactions: [guard] } satisfies Command;
+  await shift(gm, id, at(6));
+  expect(await gm.send({ type: 'answerPrompt' as const, id: 'gm', prompt: request, choice: 'choices', choices: [], context: gm.view.locationId })).toMatchObject({ reason: 'stale' });
+  const shifted = tv.traffic.length;
+  ack(await player.send(step()));
+  expect(tv.traffic).toHaveLength(shifted);
+  const decision = { type: 'answerPrompt' as const, id: 'gm', prompt: gm.view.pendingMove!.request, choice: 'choices', choices: [guard], context: gm.view.locationId } satisfies Command;
   ack(await gm.send(decision));
   expect(tv.view.trail?.path).toEqual([at(3), at(4, 3), at(5)]);
   expect(gm.view.preview).toEqual(tv.view);

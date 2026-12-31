@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import jsQR from 'jsqr';
 import { parseAddress } from '@vtt/shared/table/address.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import './table-address.css';
 
 type Props = {
@@ -143,22 +144,22 @@ export function TableAddress({ address, setAddress, setCode, disabled }: Props) 
   }
 
   return <div className="table-address">
-    <button type="button" data-testid="sheet-scan" disabled={disabled} onClick={scan} aria-haspopup="dialog">
+    <button type="button" data-testid={testId('sheet-scan')} disabled={disabled} onClick={scan} aria-haspopup="dialog">
       <ScanLine size={20} aria-hidden />{msg('Сканировать QR')}
     </button>
     <label>{msg('Адрес ПК мастера')}
       <input type="text" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
-        disabled={disabled} data-testid="sheet-address" placeholder="192.168.1.10:8080" value={address}
+        disabled={disabled} data-testid={testId('sheet-address')} placeholder="192.168.1.10:8080" value={address}
         aria-describedby={hint} aria-invalid={invalid} onBlur={() => setChecked(true)}
         onChange={e => fill(e.target.value)} />
     </label>
-    <small id={hint} role="status" data-testid="sheet-address-hint">
+    <small id={hint} role="status" data-testid={testId('sheet-address-hint')}>
       {invalid ? msg('Проверьте адрес ПК или вставьте ссылку с экрана стола.') : notice || msg('Для порта 8080 достаточно ввести IP.')}
     </small>
-    <dialog ref={modal} aria-label={msg("Сканирование QR")} onCancel={stop} onClose={e => { if (!e.currentTarget.open) stop(); }}>
+    <dialog ref={modal} data-testid={testId('sheet-scan-dialog')} aria-label={msg("Сканирование QR")} onCancel={stop} onClose={e => { if (!e.currentTarget.open) stop(); }}>
       <h2>{msg('Наведите камеру на QR стола')}</h2>
-      <video data-testid="sheet-camera" ref={camera} muted playsInline autoPlay />
-      <button type="button" data-testid="sheet-scan-stop" onClick={stop}>{msg('Закрыть камеру')}</button>
+      <video data-testid={testId('sheet-camera')} ref={camera} muted playsInline autoPlay />
+      <button type="button" data-testid={testId('sheet-scan-stop')} onClick={stop}>{msg('Закрыть камеру')}</button>
     </dialog>
   </div>;
 }

@@ -1,0 +1,139 @@
+/* The battle screen of the game master: the map takes the whole window, everything else lies over it. */
+/* The line about a restart lies outside the screen and keeps clear of the journal too. */
+body { --gm-side: 242px; }
+.gm-screen { position: fixed; inset: 0; overflow: hidden; background: var(--ui-map-void); color: var(--mobile-ink); color-scheme: dark; }
+.gm-shade {
+  position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(color-mix(in srgb, var(--ui-shade) 72%, transparent), transparent 120px),
+    linear-gradient(0deg, color-mix(in srgb, var(--ui-shade) 80%, transparent), transparent 150px);
+}
+.gm-screen .gm-aiming { cursor: crosshair; }
+.gm-queue.tb-queue { position: absolute; top: 4px; left: 50%; translate: -50% 0; max-width: calc(100% - 2 * (var(--gm-side) + 26px)); }
+
+/* Columns let the mouse through to the map between their parts. */
+.gm-left { position: absolute; left: 10px; top: 10px; bottom: 116px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 364px; pointer-events: none; }
+.gm-left > :not(.gm-lane), .gm-rail-side > *, .gm-stack > * { pointer-events: auto; }
+.gm-corner { flex: none; }
+.gm-corner-row { display: flex; align-items: center; gap: 8px; }
+/* «Сохранено» and the way to the preparation. Whatever stands below begins under the queue. */
+.gm-doors { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; }
+/* The rail, and beside it whatever comes and goes: it never moves the rail. */
+.gm-lane { display: flex; flex: 1; align-items: flex-start; gap: 10px; width: 100%; min-height: 0; }
+.gm-rail-side { display: flex; flex: none; flex-direction: column; align-self: stretch; align-items: flex-start; gap: 10px; }
+.gm-rail-side > * { flex: none; }
+/* «Игроки» under the rail always keeps its place, a longer rail goes on in the next column. */
+.gm-rail-side > .gm-rail { max-height: calc(100% - 10px - max(42px, var(--mobile-target))); }
+.gm-rail-side:has(> .gm-aside) > .gm-rail { max-height: calc(100% - 20px - 2 * max(42px, var(--mobile-target))); }
+.gm-stack { display: flex; flex: 1; flex-direction: column; align-self: stretch; align-items: flex-start; gap: 10px; min-width: 0; min-height: 0; }
+.gm-tool-panel { display: grid; flex: none; justify-items: start; gap: 8px; box-sizing: border-box; max-width: 100%; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: 14px; background: var(--ui-panel); }
+.gm-tool-panel > p { margin: 0; color: var(--mobile-secondary); font-size: 13px; }
+.gm-screen .gm-tool-panel > button { min-height: 34px; padding: 4px 14px; }
+.gm-area-form { display: grid; gap: 10px; width: 300px; }
+.gm-area-form > [data-segmented] { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-screen .gm-area-form > [data-segmented] > button { min-height: 34px; padding: 4px 12px; }
+.gm-screen .gm-area-form > [data-segmented] > button[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+.gm-area-form > div:not([data-segmented]) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gm-add { position: relative; }
+.gm-screen .gm-add > .tb-tool { width: 42px; height: 42px; border-color: var(--ui-edge); background: var(--ui-panel-glass); }
+.gm-add-list { display: grid; gap: 10px; width: 320px; }
+.gm-add-list > p { margin: 0; }
+.gm-screen .gm-prep-open { min-height: 36px; padding: 4px 14px; border-color: var(--ui-edge); background: var(--ui-panel-glass); }
+
+.gm-side { position: absolute; right: 10px; top: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 10px; width: var(--gm-side); pointer-events: none; }
+.gm-side > * { pointer-events: auto; }
+.gm-tv { position: relative; flex: none; width: 100%; }
+.gm-screen .gm-tv > .broadcast-screen { width: 100%; min-width: 0; border-color: var(--ui-edge); border-radius: 12px; background: var(--ui-map-void); }
+.gm-screen .gm-tv-switch { flex: none; width: 42px; height: 36px; border-color: var(--ui-edge); background: var(--ui-panel-glass); }
+.gm-journal { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.gm-journal > .tb-feed { flex: 1; height: auto; }
+/* Folded, it leaves the map above it free. */
+.gm-journal:not([data-open]) { flex: none; margin-top: auto; }
+.gm-journal:not([data-open]) > .tb-feed { flex: none; }
+/* An entry takes two lines at most. Under the mouse or a finger it is read to the end. */
+.gm-journal :is(.tb-entry-title, .tb-last-title) { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.gm-journal .tb-entry:hover .tb-entry-title { -webkit-line-clamp: none; }
+.gm-journal > [role="alert"] { margin: 6px 0 0; padding: 6px 10px; border-radius: 10px; background: var(--ui-danger-bg); color: var(--ui-danger-ink); font-size: 13px; }
+
+/* Lies on the map, so its line keeps the same width at any scale. */
+.gm-frame { position: absolute; border: calc(1.5px / var(--bf-scale, 1)) solid var(--mobile-ink); background: color-mix(in srgb, var(--mobile-ink) 10%, transparent); }
+
+/* The word over a figure stays as long as the numbers: life in outcomes.ts. */
+@media (prefers-reduced-motion: no-preference) { .gm-screen .ui-fx[data-fresh][data-fx="stamp"] { animation-duration: 2.6s; } }
+
+/* Whose dice the table waits for: below the bar of hit points, of one size on the screen at any scale. */
+.gm-screen .bf-sign { top: calc(100% + 10px); translate: var(--bf-sign-shift, -50%) 0; scale: calc(1 / var(--bf-scale, 1)); transform-origin: calc(0% - var(--bf-sign-shift, -50%)) 0; font-size: 13px; }
+/* Many throw at once: the glass alone, or the word of one would lie on the face of another. The questions beside the map name them all. */
+.gm-screen:has(.tb-decisions li:nth-child(4)) .bf-sign { top: calc(100% + 1px); padding: 3px; font-size: 0; }
+/* The states lie on the edge of their own figure and not on whoever stands above it. */
+.gm-screen .ui-token-statuses { bottom: calc(100% - 15px * var(--ui-tok, 1)); scale: .84; transform-origin: 50% 0; }
+.gm-screen .ui-token-tag { z-index: 3; }
+
+/* The panel of the turn stays beside the journal and never goes under it. */
+.gm-bench { position: absolute; left: 10px; right: calc(var(--gm-side) + 20px); bottom: 10px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; pointer-events: none; }
+.gm-bench > * { pointer-events: auto; }
+.gm-sight { display: grid; justify-items: center; gap: 6px; }
+/* What may follow the last hit lies beside the card of the next strike and not under it: the card would go up to the figures.
+ * The card names what is under the mouse, so its place has one width: the tiles would run away from the mouse and back. */
+.gm-above { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: end; column-gap: 10px; width: 100%; }
+.gm-bench > .gm-above { pointer-events: none; }
+.gm-above > .gm-sight { grid-area: 1 / 2; }
+/* The three modes of the d20 are one row at any width of the panel. */
+.gm-sight-tools > [data-segmented].seg { flex-wrap: nowrap; max-inline-size: none; white-space: nowrap; }
+/* Whom to take along: here the panel grows with the row, it is the phone that scrolls it. */
+.gm-sight-tools > .play-picks { max-inline-size: 560px; }
+.gm-sight-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; padding: 6px 10px; border: 1px solid var(--ui-edge); border-radius: 14px; background: var(--ui-panel); pointer-events: auto; }
+/* How many missiles fly to this one: on the corner of the figure, of one size at any scale. */
+.map-feet.gm-times { translate: -50% -50%; padding: .1em .45em; }
+/* The next strike of a series, two buttons side by side while it goes on. */
+.gm-screen :is(.gm-sight-tools) > .tb-tool[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+/* The bodies of a druid: a window over the panel, as high as the free part of the map. */
+.gm-screen .gm-move-fix { left: 50%; display: grid; justify-items: stretch; gap: 8px; translate: -50%; }
+.gm-move-fix > [data-part=ways] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.gm-move-fix > small { color: var(--mobile-secondary); font-size: 13px; text-align: center; }
+.gm-screen .gm-zone { min-height: 36px; padding: 4px 14px; border-color: var(--ui-edge); border-radius: 12px; background: var(--ui-panel); }
+.gm-screen .gm-zone[aria-pressed="true"] { border-color: var(--mobile-action); color: var(--mobile-action); }
+
+.gm-away, .gm-notice {
+  position: absolute; left: calc((100% - var(--gm-side)) / 2); translate: -50% 0; display: flex; align-items: center; gap: 12px; max-width: 520px; margin: 0; padding: 9px 16px;
+  border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); color: var(--mobile-ink);
+}
+/* In the middle of the map, but never over the ways to the other screens: those end at 307px. */
+.gm-away { top: 126px; max-width: min(620px, calc(100vw - var(--gm-side) - 338px)); translate: max(-50%, calc(318px - (100vw - var(--gm-side)) / 2)) 0; }
+.gm-away > button { flex: none; }
+.gm-away > span { min-width: 0; }
+/* The longest name takes two lines. */
+.gm-away b { display: -webkit-box; overflow: hidden; font: 700 15px/1.3 var(--mobile-font-title); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* On a narrower screen the line about the map keeps clear of whatever stands beside the rail: the questions, the question about the second disk. */
+@media (max-width: 1530px) {
+  .gm-screen:has(.gm-decide, .gm-save-offer) .gm-away { left: 446px; right: calc(var(--gm-side) + 20px); translate: none; width: fit-content; margin-inline: auto; }
+}
+/* Whom the fight waits for stands outside the screen: over the map, below the tools. */
+.gm-pause.gm-pause {
+  position: fixed; z-index: 8; top: 126px; left: 50%; translate: -50% 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px;
+  box-sizing: border-box; width: max-content; max-width: min(700px, calc(100vw - var(--gm-side) - 330px)); padding: 9px 16px; border: 1px solid var(--mobile-gold); border-radius: 14px; background: var(--ui-panel);
+  color: var(--mobile-ink); color-scheme: dark; overflow-wrap: anywhere;
+}
+[data-ui]:has(> .gm-screen .gm-away) ~ [data-ui] > .gm-pause { top: 192px; }
+/* The questions stand at the left, and it goes on beside them. */
+[data-ui]:has(> .gm-screen .gm-decide) ~ [data-ui] > .gm-pause { left: calc(min(434px, 35vw) + 24px); right: calc(var(--gm-side) + 20px); translate: none; width: fit-content; max-width: none; margin-inline: auto; }
+.gm-notice { bottom: 190px; pointer-events: none; }
+/* The screen itself tells about a refusal, in the line above. Only a lost connection stays: in the corner, where the time of the last save was. Nobody stands on the map there. */
+body:has(.gm-screen) .toast { left: 10px; top: 62px; bottom: auto; transform: none; min-height: 38px; padding: 6px 16px; }
+[data-offline] .gm-doors { visibility: hidden; }
+/* The panel of the turn says it already. */
+[data-ui]:has(> .gm-screen .gm-bench [data-offline]) ~ .link-notes:not([data-tv]) > [data-on="false"]:only-child { display: none; }
+/* Over the small frame of the television, not over the map. */
+[data-ui]:has(> .gm-screen .gm-tv[data-open]) ~ .link-notes:not([data-tv]) { left: auto; right: 16px; top: 16px; bottom: auto; max-width: calc(var(--gm-side) - 12px); font-size: 13px; }
+body:has(.gm-screen) .toast:has(button) { display: none; }
+/* With an action in hand its card stands there. */
+.gm-screen:has(.gm-sight) .gm-notice { bottom: 240px; }
+
+/* The end of a fight: the message over the map and the window with the word. */
+.gm-over.tb-over { position: absolute; left: calc((100% - var(--gm-side)) / 2); top: 42%; translate: -50% -50%; }
+.gm-end-about { margin: 0 0 14px; color: var(--mobile-secondary); }
+/* Two in a row. A list that is still longer ends in the middle of a line: there is more below. */
+.gm-end-mobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; max-height: min(38dvh, 268px); margin-top: 12px; padding: 12px 0 0 14px; border-top: 1px solid var(--ui-edge-soft); overflow-y: auto; }
+.gm-end-mobs > .tb-switch { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.gm-end-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+.gm-end-rest > b { font: 700 16px/1.25 var(--mobile-font-title); }
+.gm-end-mobs small { display: block; color: var(--mobile-secondary); font: 12px/1.3 var(--mobile-font-body); }

@@ -5,14 +5,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Page } from 'playwright';
 import { withOfflinePwa } from './pwa-fixture.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { shows } from './find.ts';
+import {
+  changeHitPoints, heroNameField, heroText, heroTitle, openMenu, openTable, sheetTab, tableButton, type Tab,
+} from './sheet-page.ts';
 
 const [before, after] = process.argv.slice(2, 4).map(path => resolve(path));
 const fromTable = process.argv.includes('--from-table');
 assert(before && after, 'Укажите каталоги предыдущей и обновлённой сборок листа.');
 const name = 'Элла';
 const note = 'Личная запись. Ключ от сада лежит у мельника.';
-const tab = (page: Page, label: string) => page.locator('.bottomnav').getByText(label, { exact: true }).tap();
-const joinTable = (page: Page) => page.getByText('Подключиться к столу', { exact: true });
+const tab = (page: Page, label: Tab) => sheetTab(page, label).tap();
+const joinTable = (page: Page) => page.getByTestId(testId('sheet-session-title'));
 const entry = (page: Page) => page.locator('script[type=module][src]').getAttribute('src');
 
 async function modulePath(build: string) {
@@ -33,19 +38,20 @@ const saved = (page: Page) => page.evaluate<{
 async function createHero(page: Page) {
   await page.getByRole('button', { name: /Новый персонаж/ }).tap();
   await page.getByRole('button', { name: /открыть обычный редактор/ }).tap();
-  await page.locator('label:has-text("Имя персонажа") + input').fill(name);
+  await heroNameField(page).fill(name);
   await page.getByRole('button', { name: 'Готово', exact: true }).first().tap();
   // The previous UI exposes the character's personal text in Lore, under History.
   await tab(page, 'Лор');
   await page.getByRole('button', { name: 'Заполнить', exact: true }).tap();
-  await page.getByPlaceholder('Откуда он и почему отправился в путь?').fill(note);
+  await page.getByRole('textbox', { name: 'История', exact: true }).fill(note);
   await page.getByRole('button', { name: 'Закрыть', exact: true }).tap();
-  await page.getByText(note, { exact: true }).waitFor();
+  await heroText(page, note).waitFor();
   await tab(page, 'Бой');
-  await page.getByLabel('Сколько хитов').fill('3');
-  await page.getByRole('button', { name: 'Урон', exact: true }).tap();
+  await changeHitPoints(page, 'Урон', 3);
   assert.equal(await joinTable(page).count(), 0);
-  assert.equal(await page.getByTestId('sheet-open-session').count(), fromTable ? 1 : 0);
+  await openMenu(page);
+  assert.equal(await tableButton(page).count(), fromTable ? 1 : 0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
   const { count, selected, hero } = await saved(page);
   assert(count === 1 && selected && selected === hero.id && hero.name === name && hero.story.history === note);
   // Human fighter 1, CON 11, 10 HP before damage (PHB 2014 pp. 31, 71, 196).
@@ -73,17 +79,17 @@ try {
       await page.waitForFunction("navigator.serviceWorker.controller?.state === 'activated'");
       assert(await page.evaluate(`navigator.serviceWorker.ready.then(r =>
         r.active === navigator.serviceWorker.controller && !r.waiting)`));
-      await page.locator('.topbar').getByText(name, { exact: true }).waitFor();
+      await heroTitle(page, name).waitFor();
       await tab(page, 'Лор');
-      await page.getByText(note, { exact: true }).waitFor();
+      await heroText(page, note).waitFor();
       await tab(page, 'Бой');
       assert.equal(await joinTable(page).count(), 0);
-      assert.equal(await page.getByTestId('sheet-code').count(), 0);
-      await page.getByTestId('sheet-open-session').tap();
-      await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
-      await page.getByTestId('sheet-address').waitFor();
-      await page.getByTestId('sheet-code').waitFor();
-      await page.locator('.session-profile').getByText('Хиты 7/10', { exact: true }).waitFor();
+      assert.equal(await page.getByTestId(testId('sheet-code')).count(), 0);
+      await openTable(page);
+      await page.getByTestId(testId('sheet-session')).waitFor();
+      await page.getByTestId(testId('sheet-address')).waitFor();
+      await page.getByTestId(testId('sheet-code')).waitFor();
+      await shows(page.getByTestId(testId('sheet-profile')), 'sheet-profile-hp', 'Хиты 7/10').waitFor();
       const { count, selected, hero } = await saved(page);
       assert(count === 1 && selected === original.id && hero.id === original.id);
       assert.equal(hero.name, name);
@@ -101,6 +107,9 @@ try {
     assert(await warm.evaluate("navigator.serviceWorker.getRegistration().then(r => r?.waiting?.state === 'installed')"));
     await Promise.all([warm.waitForEvent('load'), update.tap()]);
     await check(warm);
+    // Leave no tab to restore in this profile. Chromium can otherwise race the cold
+    // navigation with its own session restore. Keep the profile, including the worker.
+    await warm.close();
     // The fixture stops the HTTPS server and restarts the entire browser.
     await check(await cold());
   }, temp);

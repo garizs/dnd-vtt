@@ -17,7 +17,8 @@
   top: calc(env(safe-area-inset-top) + 2px);
   right: calc(env(safe-area-inset-right) + 3px);
 }
-.player-link[data-status=ready] { padding: 2px 4px; color: #adf8db; background: #143e37; border-color: #68c1a2; }
+/* All is well: a dot at the edge of the screen that fits above the buttons of the headers. */
+.player-link[data-status=ready] { width: 7px; height: 7px; padding: 0; border-color: #143e37; background: #68c1a2; box-shadow: none; }
 .player-link svg { width: 14px; height: 14px; }
 .player-next {
   top: calc(env(safe-area-inset-top) + 66px);
@@ -88,7 +89,6 @@ button.player-now {
 .legend-keys { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0 14px; font-size: 14px; }
 .legend-keys > span { display: inline-flex; align-items: center; gap: 5px; }
 .legend-keys > span svg { width: 18px; height: 18px; }
-/* The sheet's map lives in a shadow root, outside this panel. */
 .legend-keys i { width: 15px; height: 15px; flex: none; background: #f5eedc; }
 .legend-keys [data-side=party] i { background: #6be7ed; clip-path: polygon(0 0, 100% 0, 96% 66%, 50% 100%, 4% 66%); }
 .legend-keys [data-side=enemy] i { background: #ff8265; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }

@@ -1,0 +1,52 @@
+/** Мастер собирает легендарного моба с нуля и пробует его против двойника: реакция и легендарное действие идут в чужой ход. */
+import assert from 'node:assert/strict';
+import type { Locator } from 'playwright';
+import { find } from './find.ts';
+import { live, makeCampaign, shot, until } from './hero-live.ts';
+
+await live(async stand => {
+  const { page } = stand.gm, part = (at: Locator | typeof page, name: string) => at.locator(`[data-part=${name}]`);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await makeCampaign(stand, 'Свой моб');
+  await find(page, 'prep-open').click();
+  await page.getByRole('tab', { name: 'Мои мобы' }).or(page.getByRole('button', { name: 'Мои мобы' })).first().click();
+  await find(page, 'prep-new-mob').click();
+  const editor = find(page, 'prep-mob-editor'), acts = part(editor, 'acts').locator('> div').first(), compose = part(editor, 'composer'), trait = (id: string) => part(editor, 'traits').locator(`[data-id=${id}]`);
+  await trait('legendary').waitFor();
+  assert.equal(await compose.locator('[data-id=legendary]').count(), 0, 'Без легендарных действий цены нет');
+  await trait('legendary').getByRole('button', { name: 'Легендарные действия' }).first().click();
+  await trait('resist').getByRole('button', { name: 'Легендарное сопротивление' }).first().click();
+  await part(acts, 'add').click();
+  await acts.locator('[data-id=shot]').click();
+  await part(compose, 'name').fill('Залп');
+  await compose.locator('[data-id=legendary]').click();
+  await shot(stand, stand.gm, 'легендарность в конструкторе');
+  await part(acts, 'add').click();
+  await acts.locator('[data-id=shot]').last().click();
+  await compose.locator('[data-id=reaction]').click();
+  await part(compose, 'name').fill('Отмашка');
+  await until('правки сохранены', async () => await part(editor, 'saved').getAttribute('data-state') === 'ok');
+  await shot(stand, stand.gm, 'реакция в конструкторе');
+
+  await find(page, 'prep-try').click();
+  const frame = find(page, 'prep-trial').frameLocator('iframe'), figures = find(frame, 'next-field').locator('[data-token]');
+  await figures.first().waitFor();
+  await shot(stand, stand.gm, 'проба началась');
+  const acting = await frame.locator('[aria-current=step]').first().evaluate(e => e.closest('[data-id]')?.getAttribute('data-id')), ids = await figures.evaluateAll(list => list.map(e => e.getAttribute('data-token')!));
+  console.log('Ходит', acting, 'на поле', ids.join(', '));
+  const other = ids.find(id => id !== acting)!;
+  await figures.and(frame.locator(`[data-token="${other}"]`)).click();
+  const react = frame.locator('[data-part=react]');
+  await react.waitFor();
+  await shot(stand, stand.gm, 'реакция другого моба');
+  await react.click();
+  await frame.locator('[data-part=sight]').waitFor();
+  await figures.and(frame.locator(`[data-token="${acting}"]`)).hover();
+  await shot(stand, stand.gm, 'реакция в прицеле');
+  await figures.and(frame.locator(`[data-token="${acting}"]`)).click();
+  await frame.locator('[data-part=sight]').waitFor({ state: 'detached' });
+  await shot(stand, stand.gm, 'реакция сделана');
+  await find(page.frame({ url: /trial/ })!, 'next-gm').press(' ');
+  await find(frame, 'next-gm').filter({ hasText: 'Легендарное действие' }).waitFor();
+  await shot(stand, stand.gm, 'легендарное действие в конце чужого хода');
+}, { audit: true });

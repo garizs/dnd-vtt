@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
 import { MapTiles } from '../src/map-tiles.ts';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, mapClosed, setup, shift } from './table-fixture.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { colors, coord, defaultGrid, exampleSpeed } from '@vtt/shared/table/protocol.ts';
@@ -18,7 +18,6 @@ const corridor = paintFog(closed, defaultGrid, { kind: 'rect', radius: 0, points
 const fog = (gm: Client, mask: string | null) => ({
   type: 'fog' as const, context: gm.view.locationId!, revision: gm.view.fogRevision!, mapRevision: gm.view.mapRevision!, mask,
 });
-const paused = { paused: true, fogged: true, tokens: [], map: null, turn: null };
 
 async function table(path?: string) {
   const session = await setup(path);
@@ -97,7 +96,7 @@ it('separates full and public renders, revokes old URLs, and never serves a full
   expect(gm.view.art!.id).toBe(original);
   expect(gm.view.preview).toEqual(tv.view);
   expect(player.view.art!.id).toBe(partial);
-  expect(other.view).toEqual(paused);
+  mapClosed(other, { fogged: true });
   expect(await tile(app, second.key!, partial)).toBeUndefined();
   expect((await tile(app, key, original))!.equals(warm!)).toBe(true);
   const preview = await tile(app, key, partial);
@@ -114,7 +113,7 @@ it('separates full and public renders, revokes old URLs, and never serves a full
   }
   ack(await gm.send(fog(gm, closed)));
   const dark = tv.view.art!.id;
-  expect(player.view).toEqual(paused);
+  mapClosed(player, { fogged: true });
   expect(tv.view.tokens).toEqual([]);
   for (const token of [display, first.key!, second.key!, key]) {
     expect(await tile(app, token, partial)).toBeUndefined();
@@ -166,7 +165,7 @@ it('keeps a legacy JPEG off the wire during preparation, under fog, and on recon
     expect(traffic).not.toContain(jpeg);
     expect(client.view.map).toBeNull();
   }
-  expect(other.view).toEqual(paused);
+  mapClosed(other, { fogged: true });
   expect(again.view).toMatchObject({ grid: defaultGrid, art: { id: art }, fog: corridor });
   for (const token of [display, first.key!]) {
     expect(await tile(app, token, hash)).toBeUndefined();
@@ -206,7 +205,7 @@ it('restores fog from SQLite and closes the entire board when the same image shi
   const prior = tv.view.art!.id;
   const stale = fog(gm, null);
   ack(await reapply(1));
-  expect(player.view).toEqual(paused);
+  mapClosed(player, { fogged: true });
   expect(tv.view).toMatchObject({ fog: closed, tokens: [] });
   expect(await gm.send(stale)).toMatchObject({ reason: 'stale' });
   for (const old of [id, prior, tv.view.art!.id]) expect(await tile(app, gm.view.displayKey!, old)).toBeUndefined();
@@ -229,7 +228,7 @@ it('hides the occupant, portrait, turn and risk until the GM reveals the relevan
     expect(client.view.turn).toBeNull();
     expect(client.view.initiative!.order).toEqual([id]);
   }
-  expect(other.view).toEqual(paused);
+  mapClosed(other, { fogged: true });
   expect(await other.send({ type: 'move', id: second.id!, turn: null, from: { x: 2, y: 5 }, at: step }))
     .toMatchObject({ reason: 'paused' });
   ack(await gm.send({ type: 'turn', id }));
@@ -242,12 +241,12 @@ it('hides the occupant, portrait, turn and risk until the GM reveals the relevan
   for (const at of [enemy, { x: 1, y: 5 }]) {
     expect(await player.send(move(at))).toMatchObject({ reason: 'blocked' });
   }
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   // The GM's move can provoke a reaction from a guard the phone cannot see.
   ack(await gm.send(move(step)));
-  const { request } = gm.view.pendingMove!;
-  expect(player.view.pendingMove).toBeUndefined();
-  expect(await gm.send(fog(gm, null))).toMatchObject({ reason: 'pending' });
-  ack(await gm.send({ type: 'cancelMove', id, request }));
+  const { id: request } = gm.view.prompts![0]!;
+  expect(player.view.prompts).toBeUndefined();
+  await shift(gm, guard, { x: 1, y: 5 });
   for (const client of [player, tv, other]) {
     const traffic = JSON.stringify(client.traffic);
     for (const secret of [guard, name, portrait, jpeg, request]) expect(traffic).not.toContain(secret);

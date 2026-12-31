@@ -1,0 +1,81 @@
+import { Button } from '@garizs/dnd-ui/Button';
+import { MechanicPrice } from '@garizs/dnd-ui/Mechanics';
+import { Face } from '@garizs/dnd-ui/table/base';
+import { Stepper } from '@garizs/dnd-ui/table/controls';
+import type { Prompt } from '@vtt/shared/table/prompts.ts';
+import type { Cell, View } from '@vtt/shared/table/protocol.ts';
+import { useState } from 'react';
+import { faceOf, type Pictures } from './battle-model.ts';
+import type { Send } from './connection.ts';
+import { msg } from './i18n.ts';
+import { priceOf } from './prompt-words.ts';
+
+export interface PickedAnswer { prompt: string; point?: Cell; choices: string[] }
+export const needsMap = (p: Prompt) => !!p.input || p.to === 'gm';
+export const switchChoice = (picked: string[], id: string, repeat: boolean, limit: number) => {
+  if (!repeat && picked.includes(id)) return picked.filter(p => p !== id);
+  return picked.length >= limit ? picked : [...picked, id];
+};
+/** Новое обращение не наследует точку или список целей незаконченного вопроса. */
+export function useAnswerMap(view: View) {
+  const [last, set] = useState<PickedAnswer>();
+  const prompt = view.prompts?.find(needsMap);
+  const picked: PickedAnswer = last && last.prompt === prompt?.id ? last : { prompt: prompt?.id ?? '', choices: [] };
+  function toggle(key: string) {
+    const input = prompt?.input;
+    if (input?.kind !== 'choices') return;
+    set({ ...picked, choices: switchChoice(picked.choices, key, !!input.repeat, input.max) });
+  }
+  function point(p: { cell: Cell; token?: string }) {
+    if (prompt?.input?.kind === 'point') {
+      set({ ...picked, point: { x: p.cell.x, y: p.cell.y } });
+      return true;
+    }
+    const target = p.token && prompt?.choices.find(c => c.at === p.token);
+    if (target && prompt?.input?.kind === 'choices') { toggle(target.id); return true; }
+    return false;
+  }
+  const selected = new Set(prompt?.choices.flatMap(c => c.at && picked.choices.includes(c.id) ? [c.at] : []));
+  return { prompt, picked, point, toggle, selected, back() { set({ ...picked, point: undefined, choices: picked.choices.slice(0, -1) }); } };
+}
+export type AnswerMap = ReturnType<typeof useAnswerMap>;
+
+export function BattleInput({ view, prompt, send, images, disabled, map, phone }: {
+  view: View; prompt: Prompt; send: Send; images: Pictures; disabled: boolean; map: AnswerMap; phone?: boolean;
+}) {
+  const { input, to, id } = prompt;
+  const [n, set] = useState(input?.kind === 'number' ? input.min : 0);
+  const { point, choices } = map.picked;
+  const pass = prompt.choices.find(c => c.pass);
+  const base = { type: 'answerPrompt' as const, id: to, prompt: id };
+  function submit() {
+    if (disabled || !input) return;
+    switch (input.kind) {
+      case 'number': send({ ...base, choice: 'number', n }); break;
+      case 'point': if (point) send({ ...base, choice: 'point', point }); break;
+      case 'choices': send({ ...base, choice: 'choices', choices }); break;
+    }
+  }
+  const ok = input?.kind === 'point' ? !!point : input?.kind === 'choices' ? choices.length >= input.min && choices.length > 0 : true;
+  const owner = view.tokens.find(t => t.id === to);
+  return <section data-part="battle-input" className={phone ? 'play-plate play-table-note' : 'gm-sight'}>
+    <strong>{!phone && owner && owner.name + ' · '}{prompt.label}
+      {input?.kind === 'choices' && ' · ' + choices.length + '/' + input.max}
+      {input?.kind === 'point' && !point && ' · ' + msg('Куда?')}</strong>
+    <div className={phone ? 'play-line' : 'gm-sight-tools'}>
+      {input?.kind === 'number' && <Stepper own label={prompt.label} value={n} min={input.min} max={input.max} onChange={set} disabled={disabled} />}
+      {prompt.choices.filter(c => !c.pass).map(c => {
+        const token = c.at && view.tokens.find(t => t.id === c.at), count = choices.filter(k => k === c.id).length;
+        const price = priceOf(c);
+        return <Button key={c.id} disabled={disabled} aria-pressed={!!count}
+          onClick={() => input ? map.toggle(c.id) : send({ ...base, choice: c.id })}>
+          {token && <Face unit={faceOf(token, images)} size={32} />}
+          {c.label ?? (token ? token.name : msg('Выбрать'))}{!!count && ' ×' + count}{price && <MechanicPrice value={price} />}
+        </Button>;
+      })}
+      {(point || !!choices.length) && <Button onClick={map.back} disabled={disabled}>{msg('Назад')}</Button>}
+      {pass && <Button disabled={disabled} onClick={() => send({ ...base, choice: pass.id })}>{msg('Пропустить')}</Button>}
+      {input && <Button disabled={!ok || disabled} onClick={submit}>{msg('Применить')}</Button>}
+    </div>
+  </section>;
+}

@@ -35,11 +35,3 @@ export function panCamera(camera: Camera, viewport: Size, board: Size, dx = 0, d
   };
 }
 
-/** Keep the map point under the cursor fixed. Offsets start at the viewport centre. */
-export function zoomCamera(camera: Camera, viewport: Size, board: Size, factor: number, dx = 0, dy = 0): Camera {
-  const zoom = Math.min(maxZoom, Math.max(1, camera.zoom * factor));
-  if (zoom === 1) return fullMap;
-  const ratio = zoom / camera.zoom;
-  const enlarged = { width: board.width * ratio, height: board.height * ratio };
-  return panCamera({ ...camera, zoom }, viewport, enlarged, dx * (1 - ratio), dy * (1 - ratio));
-}

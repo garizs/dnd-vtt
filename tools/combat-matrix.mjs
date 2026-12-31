@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { activeWeapons } from '../packages/server/src/combat-creatures.ts';
 import { monsterDetails } from '../packages/server/src/srd/catalog.ts';
-import { monsters } from '../packages/server/src/srd/monsters.ts';
-const bestiary = monsters.flatMap(m => {
+import { bookCreatures } from '../../dnd-core/dist/book.js';
+const bestiary = bookCreatures.flatMap(m => {
   const { creature } = monsterDetails(m.id).mob;
   const linked = activeWeapons({ kind: 'mob', stats: { creature } });
   return creature.attacks.map(({ name }, index) => ({ id: m.id + '#' + index, name, page: m.page,

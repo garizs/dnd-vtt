@@ -1,6 +1,7 @@
 import { Axe, Music, Sun, Leaf, Swords, Hand, Shield, BowArrow, VenetianMask, Flame, Eye, BookOpen, Wrench } from 'lucide-react';
 import type { Token } from '@vtt/shared/table/protocol.ts';
 import type { ClassEmblem } from '@vtt/shared/table/footprint.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import { msg } from './i18n.ts';
 
 // Same motifs and primary class as the sheet portrait. No inference from
@@ -17,12 +18,12 @@ export function classNameOf(token: Token) {
   return token.figure?.emblem && emblems[token.figure.emblem][1];
 }
 
-export function HeroSymbol({ token, display }: { token: Token; display?: boolean }) {
+export function HeroSymbol({ token }: { token: Token }) {
   const id = token.figure?.emblem;
   if (!id) return null;
   const [Icon, name] = emblems[id];
   const facing = token.figure?.facing ?? 0;
-  return <Icon className={display ? 'display-symbol' : 'hero-symbol'} strokeWidth={2.6}
+  return <Icon className="hero-symbol" data-testid={testId('hero-emblem')} strokeWidth={2.6}
     data-emblem={id} data-flip={facing >= 20 && facing <= 75 || undefined} aria-hidden="true">
     <title>{name}</title>
   </Icon>;

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { Token } from './protocol.ts';
 
 // SRD 5.1 pp. 100–101, Spell Level, Spell Slots and Cantrips. Level 0 uses no slot.
 // https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=100
@@ -30,24 +29,3 @@ export function configureSlots(levels: SpellSlots['levels'], limits: number[]): 
   });
 }
 
-// SRD 5.1 p. 100. The player chooses the slot actually used, including when
-// upcasting. Restoring all expended slots is a manual long-rest operation.
-export function applySlots(token: Token, revision: number, change: SlotChange): 'access' | 'stale' | undefined {
-  if (token.kind !== 'hero') return 'access';
-  if (revision !== (token.slots?.revision ?? 0)) return 'stale';
-  let levels = token.slots?.levels ?? [];
-  if (change.kind === 'set') {
-    levels = configureSlots(levels, change.limits);
-  } else if (change.kind === 'restoreAll') {
-    if (!levels.some(row => row.current < row.max)) return 'access';
-    levels = levels.map(row => ({ ...row, current: row.max }));
-  } else {
-    const slot = levels.find(row => row.level === change.level);
-    if (!slot) return 'access';
-    const current = slot.current + (change.kind === 'spend' ? -1 : 1);
-    if (current < 0 || current > slot.max) return 'access';
-    levels = levels.map(row => row === slot ? { ...row, current } : row);
-  }
-  // Keep the revision even after clearing the last level to reject delayed edits.
-  token.slots = { revision: revision + 1, levels };
-}

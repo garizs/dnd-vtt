@@ -1,0 +1,194 @@
+diff --git a/src/state/store.ts b/src/state/store.ts
+index 9d14fe8..1f715de 100644
+--- a/src/state/store.ts
++++ b/src/state/store.ts
+@@ -21,6 +21,14 @@ export interface PhysicalPrompt {
+   min: number;
+   max: number;
+   submit: (value: number) => void;
++  /** Какие кости взять, по частям. flat — прибавка, её считает стол. */
++  groups?: { label: string; type?: string; flat: number; dice: { d: number; negative?: boolean }[] }[];
++  mode?: "normal" | "advantage" | "disadvantage";
++  crit?: boolean;
++  /** Значения всех костей подряд. byTable — их бросил стол по просьбе игрока. */
++  submitDice?: (values: number[], byTable?: boolean) => void;
++  /** Итог каждой части уже с прибавками. natural — 1 или 20 на к20. */
++  submitTotals?: (totals: number[], natural?: number) => void;
+ }
+ 
+ export type RollRider = {
+@@ -53,6 +61,8 @@ export interface RollResult {
+   id: string;
+   at: number;
+   label: string;
++  /** Бросок сделан руками: не анимируется, помечен в журнале. */
++  hand?: boolean;
+   /** individual dice for the animation */
+   faces?: DieFace[];
+   /** "к20: 14", "2к6: 3, 5" */
+diff --git a/src/ui/Rest.tsx b/src/ui/Rest.tsx
+index a49509d..cb1d896 100644
+--- a/src/ui/Rest.tsx
++++ b/src/ui/Rest.tsx
+@@ -28,6 +28,7 @@ import { RestAttune } from "./Attune";
+ import { MechanicCard, ApplyButton, EffectsPreview, Die, Facts, MechanicPrice } from "./library/Mechanics";
+ import { ChooseSlots, LongDice, RestChanges, ShortDice } from "./RestChoices";
+ import { RestPreparation } from "./tabs/SpellBook";
++import { SpellSets } from "./tabs/SpellSets";
+ import "./Rest.css";
+ 
+ interface Props {
+@@ -234,6 +235,7 @@ function RestContent({ c, sheet, kind, attune, onClose, prepare }: Props) {
+         <Button className="rest-die" expanded={!!d.prepare} onClick={() => edit({ prepare: d.prepare ? undefined : c.spells })}>
+           <SystemSymbol id="system:book" size={19}/>Подготовка<strong>{prep.count}/{prep.limit} · {prep.minutes} мин</strong>
+         </Button>
++        {d.prepare && <SpellSets c={c} sheet={sheet} spells={d.prepare} onPick={prepare => edit({ prepare })} />}
+         {d.prepare && <RestPreparation c={c} sheet={sheet} spells={d.prepare} onChange={prepare => edit({ prepare })} />}
+       </div>}
+       <LongDice c={c} sheet={bodyAfter} d={d} set={set}/>
+diff --git a/src/ui/library/Outcomes.tsx b/src/ui/library/Outcomes.tsx
+index 09ef55e..a215826 100644
+--- a/src/ui/library/Outcomes.tsx
++++ b/src/ui/library/Outcomes.tsx
+@@ -18,7 +18,7 @@ export function RollOutcome({roll, animate, landed, land}: {
+   const physical=roll.dice.startsWith("Физический");
+   const hasMany=(faces?.length ?? 0)>2;
+   const faceTotal=faces?.reduce((sum,f)=>f.dropped ? sum : sum+(f.negative ? -f.v : f.v),0);
+-  const bonus=isCheck && typeof parts[0]?.value==="number" ? total-parts[0].value :
++  const bonus=isCheck && typeof parts[0]?.value==="number" ? total-parts[0].value-(faces?.filter(f=>f.d!==20).reduce((sum,f)=>sum+f.v,0) ?? 0) :
+     faces?.length && faceTotal!==undefined && faceTotal!==total ? total-faceTotal : null;
+   const tones=groups?.flatMap(group=>Array<string | undefined>(group.count).fill(group.type ?? damageId(group.label)));
+   // The dialog already announces the name. The live region only announces the final values.
+diff --git a/src/ui/roll.ts b/src/ui/roll.ts
+index 2a859fc..04cf172 100644
+--- a/src/ui/roll.ts
++++ b/src/ui/roll.ts
+@@ -4,7 +4,7 @@
+ import { useStore, type RollPart, type RollResult } from "../state/store";
+ import { damageTypeById } from "../data/catalog";
+ import type { Calc } from "../rules/derive";
+-import { criticalDice, formatDice, rollD20, rollExpr, type D20Roll, type DiceExpr, type ExprRoll } from "../rules/dice";
++import { criticalDice, formatDice, rollDie, rollD20, rollExpr, type D20Roll, type DiceExpr, type ExprRoll } from "../rules/dice";
+ import { combineRollMode, maximum, minimum, formatMod } from "../rules/dice";
+ import { consumeRollResource } from "./Resources";
+ import { tableActs } from "../table/bridge";
+@@ -13,6 +13,7 @@ import { automaticDisadvantages, type RollContext } from "../rules/rollcontext";
+ import { warriorAdvantages } from "../rules/profiles/warrior";
+ import { gearAdvantages } from "../rules/profiles/artificer";
+ import { requestTableRoll } from "../table/rolls";
++import { rollBounds } from "../rules/rollBounds";
+ 
+ export { installTableRolls, type TableRollResult } from "../table/rolls";
+ export { replaceD20 } from "../state/adjustRoll";
+@@ -56,6 +57,7 @@ export function rollCheck(
+   const state = useStore.getState();
+   const hero = state.currentId ? state.chars[state.currentId] : undefined;
+   const blessed = hero?.vitals?.effects?.some(e => e.id === "bless" && e.target === "self");
++  const extra = blessed && (opts.context?.kind === "attack" || opts.context?.kind === "save") ? [{ label: "Благословение", d: 4 }] : [];
+   // Invalid and cancelled handwritten rolls cannot spend an attempt or a feature.
+   const special = !tableActs() && hero?.resourceEffects?.pending
+     ? consumePreparedRoll(structuredClone(hero)) : undefined;
+@@ -92,16 +94,17 @@ export function rollCheck(
+     }
+     return true;
+   };
+-  const finish = (r: D20Roll, keptIdx = r.rolls.indexOf(r.kept), physical = false) => {
++  const finish = (r: D20Roll, keptIdx = r.rolls.indexOf(r.kept), physical = false, hand = false, plus: number[] = extra.map(x => rollDie(x.d))) => {
++    r = { ...r, total: r.total + plus.reduce((a, b) => a + b, 0) };
+     if (opts.initiative && hero && !tableActs()) {
+       useStore.getState().update(hero.id, restoreInitiativeResources, "Начало боя · инициатива");
+     }
+-    const parts: RollPart[] = [{ label: physical || mode === "normal" ? "к20" : `к20 (${MODE_RU[mode]}: ${r.rolls.join(" и ")})`, value: r.kept }, ...bonus.parts];
+-    useStore.getState().pushRoll({
++    const parts: RollPart[] = [{ label: physical || mode === "normal" ? "к20" : `к20 (${MODE_RU[mode]}: ${r.rolls.join(" и ")})`, value: r.kept }, ...extra.map((x, i) => ({ label: x.label + " · к" + x.d, value: plus[i] })), ...bonus.parts];
++    useStore.getState().pushRoll({ hand,
+       label, ...presentation(opts, r.total), onMiss: opts.onMiss, contextKind: opts.context?.kind, skillId: opts.context?.skillId,
+       ability: opts.context?.ability, face: r.kept, critFrom: opts.critFrom, blessed,
+       purpose: opts.initiative ? "initiative" : opts.purpose, dc: opts.dc,
+-      faces: physical ? undefined : r.rolls.map((v, i) => ({ d: 20, v, dropped: r.rolls.length > 1 && i !== keptIdx })),
++      faces: physical ? undefined : [...r.rolls.map((v, i) => ({ d: 20, v, dropped: r.rolls.length > 1 && i !== keptIdx })), ...plus.map((v, i) => ({ d: extra[i].d, v }))],
+       dice: physical ? ["Физический бросок", MODE_RU[mode], `к20: ${r.kept}`].filter(Boolean).join(" · ")
+         : `к20: ${r.rolls.join(", ")}${mode !== "normal" ? ` → ${r.kept}` : ""}`,
+       parts,
+@@ -136,7 +139,12 @@ export function rollCheck(
+   if (state.physicalDice) {
+     useStore.setState({ physicalPrompt: {
+       label, art:opts.art, face: true, min: 1, max: 20, formula: ["к20", MODE_RU[mode], formatMod(bonus.value)].filter(Boolean).join(" "),
+-      submit: face => { known(face, true); },
++      submit: face => { known(face, true); }, mode, groups: [{ label, flat: bonus.value, dice: Array.from({ length: mode === "normal" ? 1 : 2 }, () => ({ d: 20 })) }, ...extra.map(x => ({ label: x.label, flat: 0, dice: [{ d: x.d }] }))],
++      submitDice: (values, byTable) => { if (!accept()) return; const rolls = values.slice(0, mode === "normal" ? 1 : 2), i = mode === "advantage" ? Number(rolls[1] > rolls[0]) : mode === "disadvantage" ? Number(rolls[1] < rolls[0]) : 0, kept = rolls[i];
++        finish({ rolls, kept, bonus: bonus.value, total: kept + bonus.value, mode, crit: kept >= (opts.critFrom ?? 20), fumble: kept === 1 }, i, false, !byTable, values.slice(rolls.length)); },
++      submitTotals: (totals, natural) => { const total = totals.reduce((a, b) => a + b, 0), [lo, hi] = rollBounds([{ d: 20 }, ...extra], bonus.value, true, natural); if (!Number.isInteger(total) || total < lo || total > hi) { state.notify({ text: `Так не бывает: от ${lo} до ${hi}` }); return; } if (!accept()) return; const r: D20Roll = { rolls: [], kept: natural ?? 0, bonus: bonus.value, total, mode, crit: natural === 20, fumble: natural === 1 };
++        useStore.getState().pushRoll({ hand: true, label, ...presentation(opts, total), onMiss: opts.onMiss, contextKind: opts.context?.kind, skillId: opts.context?.skillId, ability: opts.context?.ability, face: natural, critFrom: opts.critFrom, purpose: opts.initiative ? "initiative" : opts.purpose, dc: opts.dc,
++          dice: "Посчитано игроком", parts: [{ label: "Итог", value: "сам" }], total, crit: r.crit, fumble: r.fumble, followUp: opts.onHit, riders: opts.onHit && opts.riders?.length ? opts.riders : undefined }); opts.onResult?.(r); },
+     } });
+     return;
+   }
+@@ -171,7 +179,7 @@ export function rollDamage(label: string, expr: DiceExpr, opts: RollOptions & {
+   } : base;
+   const damageType = mixed ? undefined : opts.damageType;
+   const effectKind = opts.effectKind ?? (damageType === "healing" ? "heal" : undefined);
+-  const finish = (r: ExprRoll) => {
++  const finish = (r: ExprRoll, hand = false) => {
+     const sum = (t: ExprRoll["terms"][number]) => t.sign * t.rolls.reduce((a, b) => a + b, 0);
+     const details: string[] = [];
+     let offset = 0;
+@@ -183,7 +191,7 @@ export function rollDamage(label: string, expr: DiceExpr, opts: RollOptions & {
+       return { label: `${g.label} · ${formatDice(g.expr)}`, value: terms.reduce((s, t) => s + sum(t), g.expr.flat) };
+     }) : r.terms.map(t => ({ label: `${t.rolls.length}к${t.d}${opts.crit ? customCritical ? " (крит)" : " (крит, кубы ×2)" : ""}`, value: sum(t) }));
+     if (!mixed && r.flat) parts.push({ label: opts.partsText?.slice(1).join(" ") || "Модификаторы", value: r.flat });
+-    useStore.getState().pushRoll({
++    useStore.getState().pushRoll({ hand,
+       label, ...presentation(opts, r.total),
+       groups: mixed ? groups.map((g,i)=>({
+         label: g.label, type: g.type, flat:g.expr.flat, formula:formatDice(g.expr),
+@@ -221,7 +229,7 @@ export function rollDamage(label: string, expr: DiceExpr, opts: RollOptions & {
+   const current = useStore.getState();
+   if (current.physicalDice && !opts.maxDice && rolledExpr.dice.length) {
+     const formula = formatDice(rolledExpr);
+-    useStore.setState({ physicalPrompt: { label, art:opts.art, face:false, formula, min:minimum(rolledExpr), max:maximum(rolledExpr),
++    useStore.setState({ physicalPrompt: { label, art:opts.art, face:false, crit:opts.crit, formula, min:minimum(rolledExpr), max:maximum(rolledExpr),
+       effects: mixed ? groups.map(g => ({formula:formatDice(g.expr),type:g.type,label:g.label,kind:"damage"})) :
+         [{formula,type:damageType,kind:effectKind}],
+       submit: total => {
+@@ -231,6 +239,20 @@ export function rollDamage(label: string, expr: DiceExpr, opts: RollOptions & {
+           declared: mixed ? groups.map(g => ({formula:formatDice(g.expr),type:g.type,label:g.label})) : undefined,
+           note:opts.note });
+         opts.onResult?.({kind:"physical",total});
++      },
++      groups: groups.map(g => ({ label: g.label, type: g.type, flat: g.expr.flat, dice: g.expr.dice.flatMap(({ n, d }) => Array.from({ length: Math.abs(n) }, () => ({ d, negative: n < 0 }))) })),
++      submitDice: (values, byTable) => {
++        const all = rolledExpr.dice.flatMap(({ n, d }) => Array.from({ length: Math.abs(n) }, () => d)); if (values.length !== all.length || values.some((v, i) => !Number.isInteger(v) || v < 1 || v > all[i])) return;
++        if (useStore.getState().currentId !== current.currentId || opts.beforeRoll?.() === false) return;
++        let at = 0; const terms = rolledExpr.dice.map(({ n, d }) => ({ d, sign: (n < 0 ? -1 : 1) as 1 | -1, rolls: values.slice(at, at += Math.abs(n)) }));
++        finish({ terms, flat: rolledExpr.flat, total: terms.reduce((s, x) => s + x.sign * x.rolls.reduce((a, b) => a + b, 0), rolledExpr.flat) } as ExprRoll, !byTable);
++      },
++      submitTotals: totals => {
++        if (totals.length !== groups.length || totals.some((v, i) => { const [lo, hi] = rollBounds(groups[i].expr.dice.flatMap(({ n, d }) => Array.from({ length: Math.abs(n) }, () => ({ d, negative: n < 0 }))), groups[i].expr.flat); return !Number.isInteger(v) || v < lo || v > hi; })) { useStore.getState().notify({ text: "Такого урона на этих костях не бывает" }); return; }
++        if (useStore.getState().currentId !== current.currentId || opts.beforeRoll?.() === false) return; const total = totals.reduce((a, b) => a + b, 0);
++        useStore.getState().pushRoll({ hand: true, label, ...presentation(opts, total), total, dice: "Посчитано игроком", formula: mixed ? undefined : formula, crit: opts.crit, damageType, effectKind, note: opts.note,
++          parts: groups.map((g, i) => ({ label: g.label + " · " + formatDice(g.expr), value: totals[i] })), groups: mixed ? groups.map((g, i) => ({ label: g.label, type: g.type, flat: g.expr.flat, formula: formatDice(g.expr), count: 0, total: totals[i] })) : undefined });
++        opts.onResult?.({ kind: "physical", total });
+       } } });
+     return;
+   }
+diff --git a/src/ui/tabs/MagicTab.tsx b/src/ui/tabs/MagicTab.tsx
+index 7ddb646..6529423 100644
+--- a/src/ui/tabs/MagicTab.tsx
++++ b/src/ui/tabs/MagicTab.tsx
+@@ -22,6 +22,7 @@ import { listedSpells, type ListedSpell } from "../../rules/listedSpells";
+ import { PendingAction, SpellCard, SpellRead } from "./SpellCard";
+ import { OriginSpellExchange } from "./SpellOrigins";
+ import { SpellBook } from "./SpellBook";
++import { SpellSets } from "./SpellSets";
+ import { MagicStats, SlotBank, SpellRow } from "./SpellRows";
+ import { useTable } from "../../table/bridge";
+ import type { Hero, ReadRequest } from "./SpellView";
+@@ -62,6 +63,7 @@ export function MagicTab({ c, sheet }: Hero) {
+         {!!secrets?.bonus && <span>+ {secrets.bonus} {secrets.bonus === 1 ? "дополнительная тайна" : "дополнительные тайны"}</span>}</div>;
+     })}
+     {!bridge?.Spell && <PendingAction c={c} sheet={sheet} read={read} />}
++    <SpellSets c={c} sheet={sheet} />
+     <SpellBook c={c} sheet={sheet} onRead={read} />
+     <div className={styles.caption}><h2 className="game-heading">{hasSlots ? "Ячейки" : "Показатели"}</h2>
+       <MagicStats c={c} sheet={sheet} /></div>

@@ -1,7 +1,7 @@
 import { planMove, type MovePlan } from '@vtt/shared/table/movement.ts';
 import { sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
 
-export type Portion = { at: Cell; cells: Cell[]; cost: number; waypoints: Cell[] };
+export type Portion = { at: Cell; cells: Cell[]; cost: number; waypoints: Cell[]; hazards: MovePlan['hazards'] };
 const computed = new WeakMap<MovePlan, Portion | undefined>();
 
 /** The price belongs to a node in the route, not to a number of squares.
@@ -23,12 +23,12 @@ export function routePortion(plan: MovePlan, view: View, actor: Token): Portion 
     }
     const used = waypoints.slice(0, count);
     const replay = planMove(view.tokens, actor, view.turn, part.at, false, view.grid, view.fog, {
-      ground: view.ground, strictness: view.strictness, alternating: view.alternating, waypoints: used,
+      ground: view.ground, strictness: view.strictness, alternating: view.alternating, field: view.field, enters: view.enters, waypoints: used,
     });
     if (replay.reason || replay.path?.cost !== part.cost) continue;
     const path = replay.path.cells;
     if (path.length !== cells.length || !path.every((p, i) => sameCell(p, cells[i]!))) continue;
-    const result = { at: part.at, cost: part.cost, cells, waypoints: used };
+    const result = { at: part.at, cost: part.cost, cells, waypoints: used, hazards: replay.hazards };
     computed.set(plan, result);
     return result;
   }

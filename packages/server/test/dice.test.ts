@@ -6,14 +6,14 @@ import { PlayerRolls } from '../src/dice.ts';
 
 const digital = (formula: string, mode: RollMode = 'normal') => ({ kind: 'digital', formula, mode } as const);
 const open = (roll: RollCommand['roll']): RollCommand => ({ type: 'roll', visibility: 'public', roll });
-const secret = (total: number): RollCommand => ({ type: 'roll', visibility: 'gm', roll: { kind: 'physical', total } });
+const secret = (total: number): RollCommand => ({ type: 'roll', visibility: 'gm', roll: { kind: 'physical', total, formula: '9d1000', mode: 'normal' } });
 
 it('rejects a hidden target and removes its ID from public roll history when it disappears', async () => {
   const { player, code, tv, gm } = await setup();
   ack(await player.send({ type: 'join', name: 'Кира', code, speed: 30, color: colors[0] }));
   const visible = gm.view.tokens.find(t => t.kind === 'mob' && !t.hidden)!;
   const hidden = gm.view.tokens.find(t => t.hidden)!;
-  const request = open({ kind: 'physical', total: 11 });
+  const request = open({ kind: 'physical', total: 11, formula: '1d20', mode: 'normal' });
   expect(await player.send({ ...request, targetId: hidden.id })).toEqual({ type: 'reject', reason: 'access' });
   expect(gm.view.rolls).toBeUndefined();
   ack(await player.send({ ...request, targetId: visible.id }));
@@ -79,6 +79,23 @@ it('derives the author and digital outcome on the server and labels manual total
   ack(await gm.send(open({ kind: 'physical', total: 0 })));
   expect(tv.view.rolls).toMatchObject([{ author: 'ГМ', total: 0, kind: 'physical' }]);
   expect(player.view.rolls).toHaveLength(2);
+});
+
+// PHB RU, с. 7 и 173. Игрок называет кости, и итог обязан на них выпасть. ГМ вписывает любое число.
+it('takes a total from a player only together with the dice that can give it', async () => {
+  const { player, gm, code } = await setup();
+  ack(await player.send({ type: 'join', name: 'Кира', code, speed: 30, color: colors[0] }));
+  const own = (total: number, formula?: string, mode?: RollMode) => player.send(open({ kind: 'physical', total, formula, mode }));
+  for (const answer of [await own(12), await own(12, '1d20'), await own(12, '12', 'normal'), await own(12, '2d6', 'advantage')]) {
+    expect(answer).toEqual({ type: 'reject', reason: 'invalid' });
+  }
+  for (const [formula, mode, min, max] of [['1d20+5', 'normal', 6, 25], ['1d20+5', 'advantage', 6, 25], ['1к20+1к4−2', 'normal', 0, 22], ['2d6-1d4', 'normal', -2, 11]] as const) {
+    for (const total of [min - 1, max + 1, 999]) expect(await own(total, formula, mode)).toEqual({ type: 'reject', reason: 'roll', bad: { min, max } });
+    for (const total of [min, max]) ack(await own(total, formula, mode));
+  }
+  expect(gm.view.rolls).toHaveLength(8);
+  expect(gm.view.rolls![0]).toMatchObject({ kind: 'physical', total: 11, formula: '2d6-1d4' });
+  ack(await gm.send(open({ kind: 'physical', total: 999 })));
 });
 
 it('keeps each private feed off the wire for all other seats, including at capacity and after reconnect', async () => {

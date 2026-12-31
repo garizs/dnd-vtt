@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { revealedCells } from '@vtt/shared/table/fog.ts';
 import { fullyVisible } from '@vtt/shared/table/footprint.ts';
 import { coord, defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import { msg } from './i18n.ts';
 import './move-trail.css';
 
@@ -40,7 +41,7 @@ export function MoveTrail({ view, trail, center }: Props) {
     const { x, y } = center(actor, p);
     return x + ',' + y;
   }).join(' ');
-  return <svg className="move-trail" data-testid="move-trail" role="img"
+  return <svg className="move-trail" data-testid={testId('move-trail')} role="img"
     aria-label={msg`Путь · ${actor.name} · ${coord(path[0]!)} → ${coord(actor)}`}
     viewBox={`0 0 ${grid.cols} ${grid.rows}`} preserveAspectRatio="none"
     style={{ color: actor.color, animationDuration: fadeMs + 'ms', animationDelay: expiresAt - mounted - fadeMs + 'ms' }}>

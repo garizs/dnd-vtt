@@ -1,0 +1,130 @@
+/* The map of every screen: the GM, the phone, the television. */
+.bf-stage.scroller {
+  position: absolute; inset: 0; width: auto; max-width: none; max-height: none; border-radius: 0;
+  /* Not hidden: a hidden frame is scrolled by the browser to a figure that takes the focus. */
+  overflow: clip; background: var(--ui-map-void); isolation: isolate;
+}
+.bf-stage:not([data-gestures="none"]) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.bf-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bf-stage[data-gliding] .bf-world { transition: transform .6s cubic-bezier(.4, 0, .2, 1); }
+}
+
+/* Sizes of the layers count from the map before it is scaled. */
+.bf-field { container-type: size; background: var(--ui-panel-deep); }
+.bf-map, .bf-map > :is(img, canvas, svg, .tile-layer), .bf-over, .bf-field > :is(.fog-layer, .signal-layer, .relief-ink) {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+/* The field lets the pointer through to the frame. What is put over it can still be pressed. */
+.bf-stage:not([data-gestures="none"]) .bf-field :is(button, a, input) { pointer-events: auto; }
+.bf-map > :is(img, canvas) { object-fit: contain; }
+.bf-map > svg, .bf-field > :is(.fog-layer, .relief-ink) { overflow: hidden; }
+.bf-map > .grid { box-shadow: inset 0 0 min(5cqw, 9cqh) color-mix(in srgb, var(--ui-shade) 63%, transparent); }
+.bf-map > .tile-layer { overflow: clip; }
+.bf-map > .tile-layer img { position: absolute; display: block; max-width: none; }
+
+/* Figures lie in between: the GM sees under the fog, so it shades the figures too. */
+.bf-field > .fog-layer.master { z-index: 5; }
+.bf-over, .bf-field > .signal-layer { z-index: 6; }
+/* Feet over the end of the ruler and what waits on a way over the end of it, of one size at any scale. */
+.map-feet {
+  position: absolute; translate: -50% calc(-100% - 6px / var(--bf-scale, 1)); padding: .2em .6em; border: 1px solid var(--mobile-gold); border-radius: .5em;
+  background: var(--ui-panel-deep); color: var(--mobile-ink); font: 700 calc(16px / var(--bf-scale, 1))/1.2 var(--mobile-font-body); white-space: nowrap;
+}
+.map-feet[data-beside=left] { translate: -100% -50%; }
+.map-feet[data-beside=right] { translate: 0 -50%; }
+
+.bf-map .terrain-ink { --ink: 3px; fill: none; }
+.bf-map .terrain-ink path { vector-effect: non-scaling-stroke; }
+.bf-map .terrain-ink .edge { stroke: var(--ui-shade); stroke-width: calc(1.8 * var(--ink)); }
+.bf-map .terrain-ink .stone { stroke: var(--ui-map-wall); stroke-width: var(--ink); }
+.bf-map .terrain-ink :is(.stone, .edge:not(.gap)) { stroke-linecap: round; }
+.bf-map .terrain-ink .frame { stroke: var(--ui-shade); stroke-width: calc(2.8 * var(--ink)); }
+.bf-map .terrain-ink .glass { stroke: var(--mobile-slot); stroke-width: calc(2 * var(--ink)); }
+.bf-map .terrain-ink .pane { stroke: var(--ui-shade); stroke-width: calc(.8 * var(--ink)); }
+.bf-map .terrain-ink .closed { stroke: var(--ui-map-door); stroke-width: calc(2 * var(--ink)); }
+.bf-map .terrain-ink .post { stroke: var(--ui-map-door); stroke-width: var(--ink); }
+.bf-map .terrain-ink .open { stroke: var(--mobile-action); stroke-width: var(--ink); }
+.bf-map .terrain-ink .gap { stroke-dasharray: calc(1.5 * var(--ink)) calc(1.2 * var(--ink)); }
+
+/* The heights as the GM draws them: the lines and the height plaques of relief-ink.css, over the map and under the figures. */
+.bf-field > .relief-ink.editing { --rim: clamp(1px, 3.1cqw / var(--cols), 2.4px); --mark: clamp(.9px, 2.7cqw / var(--cols), 2px); }
+.bf-map .relief-seams { fill: none; stroke: var(--ui-map-area); stroke-width: .065; stroke-linecap: round; stroke-linejoin: round; }
+.bf-map .relief-seams [data-edge="cliff"] { stroke: var(--ui-danger-ink); }
+.bf-map .relief-seams [data-edge="ask"] { stroke: var(--mobile-reaction); }
+.bf-map .relief-seams [data-edge="steep"] { stroke: var(--ui-map-aura); }
+.bf-map .relief-seams :is([data-edge="forward"], [data-edge="back"], [data-edge="pass"], [data-edge="gentle"]) { stroke: var(--mobile-action); }
+.bf-map .relief-seams [data-edge="stairs"] { stroke: var(--mobile-slot); }
+.bf-map .relief-seams .backing { stroke: var(--ui-shade); stroke-width: .135; }
+.bf-map .relief-seams .hit { stroke: var(--mobile-ink); stroke-width: .28; }
+
+.bf-field > .map-mark {
+  position: absolute; z-index: 1; display: grid; place-items: center; grid-template: 100% / 100%; container-type: inline-size;
+  width: calc(100% / var(--cols)); height: calc(100% / var(--rows)); pointer-events: none; color: var(--mobile-action);
+}
+.bf-field > .fog-layer.master ~ .map-mark { z-index: 5; }
+.bf-field > .map-mark.secret { color: var(--mobile-gold); }
+.bf-field > .map-mark svg {
+  width: 54%; height: 54%; padding: 6%; margin-bottom: 18%; border: 1px solid currentColor; border-radius: 50%;
+  background: var(--ui-panel-deep); box-shadow: 0 2px 4px var(--ui-shade);
+}
+.bf-field > .map-mark.secret svg { border-style: dashed; }
+.bf-field > .map-mark.occupied svg { place-self: start end; width: 40%; height: 40%; padding: 3%; }
+.bf-field > .map-mark span {
+  position: absolute; bottom: 0; max-width: min(290cqw, 220px); padding: .12em .4em; border-radius: 4px; overflow: hidden;
+  background: color-mix(in srgb, var(--ui-panel-deep) 96%, transparent); font: 600 12px/1.2 var(--mobile-font-body); text-overflow: ellipsis; white-space: nowrap;
+}
+.bf-field > .map-mark.occupied span { bottom: 100%; }
+.bf-field > .map-mark.occupied.top-row span { bottom: auto; top: 100%; }
+
+.bf-field > .signal-layer { overflow: hidden; }
+.bf-field > .signal-layer > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linejoin: round; }
+.bf-field > .signal-layer polyline { vector-effect: non-scaling-stroke; stroke-width: 7.6px; }
+.bf-field > .signal-layer polyline:last-of-type { stroke-width: 4.1px; }
+.bf-field .signal-ring, .bf-field .signal-ring.pulse::after {
+  position: absolute; border: 3px solid; border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ui-shade), inset 0 0 0 1px var(--ui-shade), 0 0 12px currentColor;
+}
+.bf-field .signal-ring { width: calc(90% / var(--cols)); aspect-ratio: 1; transform: translate(-50%, -50%); }
+.bf-field .signal-ring.pulse::after { content: ''; inset: -3px; animation: bf-pulse 1.1s ease-out infinite; }
+@keyframes bf-pulse { to { transform: scale(2.1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bf-field .signal-ring.pulse::after { animation: none; transform: scale(1.4); } }
+/* The words keep their size on the screen at any scale. --bf-label is set by a screen seen from afar. */
+.bf-field .signal-label {
+  position: absolute; display: flex; gap: .25em; width: max-content; box-sizing: border-box; overflow: hidden;
+  margin-block: calc(55cqw / var(--cols)); padding: .18em .55em; border: 1px solid; border-radius: .5em;
+  color: inherit; background: color-mix(in srgb, var(--ui-panel-deep) 96%, transparent);
+  font: 650 calc(var(--bf-label, 15px) / var(--bf-scale, 1))/1.2 var(--mobile-font-body); white-space: nowrap;
+}
+/* A long name is cut, the feet and the cell are read whole. */
+.bf-field .signal-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bf-field .signal-anchor { --offset: calc(31.82cqw / var(--cols)); --arrow: calc(55cqw / var(--cols)); --sx: 1; --sy: 1; position: absolute; width: 0; height: 0; }
+.bf-field .signal-anchor[data-west="true"] { --sx: -1; }
+.bf-field .signal-anchor[data-north="true"] { --sy: -1; }
+.bf-field .signal-anchor .signal-arrow {
+  width: var(--arrow); height: var(--arrow); transform-origin: 0 0; transform: scale(var(--sx), var(--sy)) translate(var(--offset), var(--offset));
+  filter: drop-shadow(0 1px 2px var(--ui-shade));
+}
+.bf-field .signal-anchor .signal-label {
+  left: 0; top: 0; margin-block: calc(var(--offset) + var(--arrow) + 3px);
+}
+.bf-field .signal-anchor[data-west="true"] .signal-label { left: auto; right: 0; }
+.bf-field .signal-anchor[data-north="true"] .signal-label { top: auto; bottom: 0; }
+
+/* A sign over a figure is never smaller than on a map of the usual size, however small the map is drawn. */
+:where(.bf-stage) .ui-token-fx { --ui-fx-scale: max(1, calc(1 / var(--bf-scale, 1))); }
+
+/* The edge of a place is as thick, and its words are as large, at any scale. */
+:where(.bf-field) { --ui-patch-line: max(1, calc(1 / var(--bf-scale, 1))); }
+.bf-field .ui-patch-edge { stroke: currentColor; }
+.bf-field .ui-patch-under { stroke: color-mix(in srgb, var(--ui-shade) 40%, transparent); }
+.bf-field .ui-secret { font-size: calc(12px / var(--bf-scale, 1)); }
+
+/* Under a figure the table waits for. It lies in the scale of the map. */
+.bf-sign {
+  position: absolute; left: 50%; top: calc(100% + 20px); z-index: 6; display: flex; align-items: center; gap: 4px; translate: var(--bf-sign-shift, -50%) -50%;
+  padding: 2px 8px; border: 1px solid var(--mobile-gold); border-radius: 9px; background: var(--ui-panel-deep); color: var(--mobile-ink);
+  font: 650 12px/1.3 var(--mobile-font-body); white-space: nowrap; pointer-events: none;
+}
+.bf-sign[data-side="left"] { --bf-sign-shift: 0%; left: 0; }
+.bf-sign[data-side="right"] { --bf-sign-shift: -100%; left: 100%; }

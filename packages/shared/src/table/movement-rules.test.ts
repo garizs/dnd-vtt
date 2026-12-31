@@ -1,5 +1,6 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { expect, it } from 'vitest';
-import { actionsOf } from './actions.ts';
+import { actionsOf, movementBudget } from './actions.ts';
 import { compileWalls } from './barriers.ts';
 import { distance } from './distance.ts';
 import { paintFog } from './fog.ts';
@@ -53,7 +54,7 @@ it('keeps ruler distance separate from movement debits for the same diagonal pat
 // 15 ft to 10 ft under alternating diagonals, even after a prior diagonal.
 it('measures fear with the current distance rule independently of movement parity', () => {
   const source = { ...hero, id: 'source' };
-  const actor = { ...hero, ...cell(2, 2), fearSource: source.id, movement: { speed: 30, spent: 5, odd: true } };
+  const actor = { ...hero, ...cell(2, 2), effects: fromFlags(hero.id, {}, source.id), movement: { speed: 30, spent: 5, odd: true } };
   const route = (alternating: boolean) =>
     planMove([actor, source], actor, actor.id, cell(2, 1), false, grid, undefined, { alternating });
   expect(route(false).reachable.get('C2')?.cost).toBe(5);
@@ -67,7 +68,7 @@ it('uses both footprints for fear and excludes an unseen source from the player 
   const board = { cols: 5, rows: 5 };
   const figure = { size: 'large', facing: 0, side: 'neutral' } as const;
   const source = { ...hero, id: 'source', figure };
-  const actor = { ...hero, ...cell(3, 3), fearSource: source.id, figure };
+  const actor = { ...hero, ...cell(3, 3), effects: fromFlags(hero.id, {}, source.id), figure };
   const target = cell(3, 2);
   const fog = paintFog(undefined, board, { kind: 'brush', points: [cell(1, 1)], radius: 0 }, false);
   const plan = (tokens: Token[], mask?: string) =>
@@ -112,10 +113,56 @@ it('charges difficult terrain once, adds crawling and allows passing but not sto
   expect(walk.path?.cost).toBe(20);
   expect(walk.paths.has('B1')).toBe(false);
   expect(planMove([hero, ally], hero, hero.id, cell(1), false, row, undefined, options).reason).toBe('occupied');
-  const prone = { ...hero, actions: { ...actionsOf(hero), prone: true } };
+  const prone = { ...hero, effects: fromFlags(hero.id, { prone: true }) };
   expect(move(prone, ally).path?.cost).toBe(30);
   expect(move(hero, { ...ally, kind: 'mob' }).reason).toBe('blocked');
   expect(move(hero, { ...ally, kind: 'mob', hidden: true }).path?.cells).toEqual(walk.path?.cells);
+});
+
+it('Преследование · XGE RU, с. 59. Предмет стоит как трудная клетка, силовая стена преграждает путь', () => {
+  const row = { cols: 5, rows: 1 }, prey: Token = { ...hero, kind: 'mob', id: 'prey', x: 4 };
+  const hunter: Token = { ...hero, id: 'hunter', master: { id: 'owner', rule: 'hunt', own: true, pursuit: { target: prey.id, saveFeet: 5 } },
+    movement: { ...hero.movement!, incorporeal: true, objects: true } };
+  const plan = (material: boolean) => planMove([hunter, prey], hunter, hunter.id, cell(3), false, row, undefined,
+    { field: [{ uid: 'object', name: 'Предмет', kind: 'thing', at: cell(2), art: '', cells: [cell(2)], closed: true, material: material || undefined }] });
+  expect(plan(true).path?.cost).toBe(20);
+  expect(plan(false).reason).toBe('blocked');
+  const leaves = (who: string) => {
+    const guard = { ...hunter, x: 2 }, from = { ...prey, id: who, x: 1 };
+    return planMove([guard, from], from, who, cell(0), false, row).exits.map(exit => exit.id);
+  };
+  expect(leaves('other')).toEqual([]);
+  expect(leaves('prey')).toEqual(['hunter']);
+});
+
+it('Бестелесное перемещение · TCE RU, с. 112. Стена и враг вместе стоят как одна трудная клетка, удар вслед остаётся', () => {
+  const row = { cols: 4, rows: 1 }, blocked = compileWalls([{ kind: 'wall', from: cell(1), to: cell(1, 1) }], row);
+  const spirit: Token = { ...hero, movement: { ...hero.movement!, incorporeal: true } };
+  const enemy: Token = { ...hero, id: 'guard', kind: 'mob', x: 1 };
+  const plan = (actor: Token, other: Token, dest = cell(3), field?: RouteOptions['field']) =>
+    planMove([actor, other], actor, actor.id, dest, false, row, undefined, { ground: { blocked, difficult: '4' }, field });
+  expect(plan(hero, enemy).reason).toBe('blocked');
+  expect(plan(spirit, enemy, cell(1)).reason).toBe('occupied');
+  expect(plan(spirit, { ...enemy, defeated: true }).reason).toBe('blocked');
+  const path = plan(spirit, enemy);
+  expect(path.path?.cost).toBe(20);
+  expect(path.exits).toEqual([{ id: enemy.id, from: cell(2), to: cell(3) }]);
+  const force = { uid: 'wall', kind: 'wall' as const, name: 'Силовая стена', art: '', cells: [cell(2)], at: cell(2), closed: true as const, ethereal: true as const };
+  expect(plan(spirit, enemy, cell(3), [force]).reason).toBe('blocked');
+});
+
+it('Полёт · PHB RU, с. 190–191. Смотрим на выбранный способ и высоту области, а не на наличие крыльев', () => {
+  const flyer: Token = { ...hero, movement: { ...hero.movement!, speeds: { fly: 30 } } };
+  const row = { cols: 4, rows: 1 }, ground = { difficult: 'f' };
+  const path = (mode: 'walk' | 'fly', height: number) => planMove([flyer], flyer, flyer.id, cell(3), false, row, undefined,
+    { ground, mode, field: [{ uid: 'cloud', kind: 'zone', name: 'Облако', art: '', cells: [cell(2)], at: cell(2), height, difficult: true, hurts: true }] });
+  expect(path('walk', 5).path?.cost).toBe(30);
+  expect(path('fly', 5).path?.cost).toBe(15);
+  expect(path('fly', 5).hazards).toEqual([]);
+  expect(path('fly', 10).path?.cost).toBe(20);
+  expect(path('fly', 10).hazards).toMatchObject([{ uid: 'cloud', count: 1 }]);
+  const blocked = compileWalls([{ kind: 'wall', from: cell(1), to: cell(1, 1) }], row);
+  expect(planMove([flyer], flyer, flyer.id, cell(3), false, row, undefined, { mode: 'fly', ground: { blocked } }).reason).toBe('blocked');
 });
 
 // DMG 2014 pp. 251–252. C2, B3 and C3 are difficult. B2 costs 5 via
@@ -224,7 +271,7 @@ it('keeps both parities across twelve long legs on a 200 × 200 board', () => {
 it('charges 20 ft for a second diagonal while crawling and rejects a one-foot shortfall', () => {
   const target = cell(1, 1);
   for (const remaining of [20, 19]) {
-    const actor = { ...hero, actions: { ...actionsOf(hero), prone: true },
+    const actor = { ...hero, effects: fromFlags(hero.id, { prone: true }),
       movement: { speed: 30, spent: 30 - remaining, odd: true } };
     const plan = planMove([actor], actor, actor.id, target, false, grid, undefined, { alternating: true });
     expect(plan.path?.cells).toEqual([cell(0), target]);
@@ -233,4 +280,14 @@ it('charges 20 ft for a second diagonal while crawling and rejects a one-foot sh
     expect(plan.reason).toBe(remaining === 20 ? undefined : 'range');
     expect(plan.reachable.has('B2')).toBe(remaining === 20);
   }
+});
+
+// PHB RU pp. 191, 193, 224: crawling on difficult ground costs three feet for one, and Dash adds the speed
+// as it is after every change, halved by «Духовные стражи».
+it('crawls through difficult ground for 15 ft a square and dashes for the speed of the moment', () => {
+  const lying: Token = { ...hero, effects: fromFlags(hero.id, { prone: true }) };
+  expect(planMove([lying], lying, hero.id, cell(1), false, grid, undefined, { ground: { difficult: '400' } }).path?.cost).toBe(15);
+  const slowed: Token = { ...hero, effects: [{ ...fromFlags(hero.id, { prone: true })[0]!, key: 'spirit-guardians', conditions: [], mods: [{ stat: 'speed', times: .5 }] }] };
+  expect(movementBudget(slowed)).toBe(15);
+  expect(movementBudget({ ...slowed, actions: { ...actionsOf(slowed), action: 'dash' } })).toBe(30);
 });

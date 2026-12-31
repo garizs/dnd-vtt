@@ -1,10 +1,11 @@
 import { scratch } from './scratch.mjs';
 // node tools/windows/crash.mjs <path-to-trusted-EXE> [--ctrl-c]
 // A private campaign, one owned player and only the test's loopback listener.
-// No process lookup by name or PID. Only the locally spawned copy can be stopped.
+// Two falls: the table alone, which its watchman raises at the same address, and then the whole program.
+// Only the locally spawned copy and its own table process can be stopped.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import {
   constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync,
@@ -75,6 +76,17 @@ function verify(state, spent = 1) {
   assert.deepEqual(me.slots.levels, [{ level: 1, max: 3, current: 3 - spent }]);
 }
 
+/** The table works in a child process of the program. Nobody else's child and no other file will do. */
+function tableOf(pid) {
+  const found = execFileSync(join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}'`
+      + ` | Where-Object { $_.ExecutablePath -eq $env:DND_VTT_TESTED -and $_.CommandLine -like '* --table *' }).ProcessId`],
+    { windowsHide: true, encoding: 'utf8', timeout: 20_000, env: { ...process.env, DND_VTT_TESTED: exe } }).trim();
+  assert.match(found, /^\d+$/, 'Не найден процесс стола.');
+  assert(Number(found) !== pid && Number(found) !== process.pid);
+  return Number(found);
+}
+
 async function run(mode) {
   const seed = mode === 'seed';
   const args = ['--local', '--no-browser', '--port', '0'];
@@ -86,7 +98,12 @@ async function run(mode) {
     windowsHide: true, stdio: ['pipe', 'pipe', consoleRun ? 'inherit' : 'ignore', seed ? 'ipc' : 'ignore'],
   });
   const exit = once(child, 'exit');
-  const lines = createInterface({ input: child.stdout });
+  const lines = createInterface({ input: child.stdout }), spoken = [];
+  lines.on('line', line => spoken.push(line));
+  const until = async text => {
+    const signal = AbortSignal.timeout(60_000);
+    while (!spoken.some(line => line.includes(text))) await once(lines, 'line', { signal });
+  };
   let player, gm, forced = false;
   try {
     const timeout = { signal: AbortSignal.timeout(30000) };
@@ -109,12 +126,6 @@ async function run(mode) {
     const me = actor(view);
     if (consoleRun) {
       verify(view);
-      const spoken = [];
-      lines.on('line', line => spoken.push(line));
-      const until = async text => {
-        const signal = AbortSignal.timeout(30_000);
-        while (!spoken.some(line => line.includes(text))) await once(lines, 'line', { signal });
-      };
       child.stdin.write('\r\n \r\n\r\n?\r\n');
       await until('Неизвестная команда');
       const second = await player.send({ ...spend, revision: 2 });
@@ -140,8 +151,20 @@ async function run(mode) {
       assert(child.spawnfile === exe && child.pid > 0 && child.pid !== process.pid);
       assert.deepEqual(child.spawnargs, [exe, '--local', '--no-browser', '--port', '0']);
       assert(env.LOCALAPPDATA === root && lstatSync(save).isFile() && lstatSync(save + '-wal').isFile());
+      const table = tableOf(child.pid);
       const ack = await player.send(spend, true);
       assert(ack.type === 'ack' && child.exitCode === null && child.signalCode === null && !child.killed);
+      process.kill(table, 'SIGKILL');
+      player.close();
+      // Nobody presses anything: the same address, the same turn, and the spend is not repeated.
+      await until('Стол снова работает.');
+      assert(child.exitCode === null && child.signalCode === null, 'Сторож остановился вместе со столом.');
+      assert.notEqual(tableOf(child.pid), table);
+      player = await connect(ticket.origin);
+      verify((await player.send(login)).view);
+      const retry = await player.send(spend, true);
+      assert(retry.type === 'reject' && retry.reason === 'stale');
+      // Now the whole program. The table left alone closes by itself, and the next launch waits for it.
       forced = child.kill('SIGKILL');
       assert(forced, 'Не удалось остановить тестовую копию.');
     } else {
@@ -174,8 +197,7 @@ assert(profile && !existsSync(save));
 const fixture = new DatabaseSync(join(home, profile, 'test.sqlite'), { readOnly: true });
 try { await backup(fixture, save); } finally { fixture.close(); }
 await run('crash');
-// Leave WAL recovery to the EXE. Do not open SQLite between these launches.
-assert(lstatSync(save + '-wal').size > 32);
+// Do not open SQLite between these launches: whatever the table has left behind is for the EXE.
 await run('restore');
 if (consoleTest) {
   await run('console');
@@ -190,7 +212,8 @@ try {
   const last = db.prepare('SELECT action, snapshot FROM journal ORDER BY id DESC LIMIT 1').get();
   assert.equal(last.action, 'slots');
   const campaign = JSON.parse(last.snapshot);
-  assert(campaign.owners[owner.key] === owner.id);
+  // The save holds the print of the key.
+  assert(campaign.owners[createHash('sha256').update(owner.key).digest('hex')] === owner.id);
   verify(campaign.scenes.find(s => s.id === campaign.activeId), consoleTest ? 2 : 1);
 } finally { db.close(); }
 if (consoleTest) {
@@ -217,4 +240,4 @@ if (consoleTest) {
   console.log('OK: EXE --recover, complete turn from a verified separate point, original database unchanged');
 }
 if (lstatSync(exe, { bigint: true }).ino === fileId) unlinkSync(exe);
-console.log('OK: isolated EXE, crash on ACK, WAL recovery, player rejoin, turn, movement, no duplicate spend, stale retry, SQLite integrity');
+console.log('OK: isolated EXE, crash on ACK, table raised at the same address, crash of the whole program, player rejoin, turn, movement, no duplicate spend, stale retry, SQLite integrity');

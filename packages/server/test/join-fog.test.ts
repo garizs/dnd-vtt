@@ -3,13 +3,12 @@ import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
 import { colors, defaultGrid, type Cell, type Token } from '@vtt/shared/table/protocol.ts';
 import { currentScene, loadCampaign, spawnCell, syncParty } from '../src/locations.ts';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, mapClosed, setup } from './table-fixture.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
 const cell = (x: number, y: number) => ({ x, y });
 const start = cell(2, 4);
 const closed = fillFog(defaultGrid, false);
-const paused = { fogged: true, paused: true, tokens: [], map: null, turn: null };
 const open = (a: Cell, b = a, mask = closed) =>
   paintFog(mask, defaultGrid, { kind: 'rect', radius: 0, points: [a, b] }, true);
 const join = (code: string, name = 'Ада') => ({ type: 'join', name, code, speed: 30, color: colors[0] } as const);
@@ -41,8 +40,8 @@ it.each([false, true])('keeps a hidden arrival private until revealed when all o
   const id = ack(await player.send(join(code))).id!;
   expect(token(gm, id)).toMatchObject(start);
   expect(gm.view.online).toContain(id);
-  expect(player.view).toEqual(paused);
-  expect(player.traffic.filter(m => m.type === 'view')).toEqual([{ type: 'view', view: paused }]);
+  mapClosed(player, { fogged: true });
+  expect(player.traffic.filter(m => m.type === 'view')).toHaveLength(1);
   expect(tv.traffic).toHaveLength(before);
   expect(await player.send({ type: 'move', id, from: start, at: cell(2, 5), turn: null }))
     .toMatchObject({ reason: 'paused' });
@@ -52,33 +51,26 @@ it.each([false, true])('keeps a hidden arrival private until revealed when all o
   expect(tv.view.online).toContain(id);
 });
 
-it('uses the mask at approval, then keeps a saved position on a reconnect even when another cell is open', async () => {
+it('enters by the current mask, then keeps a saved position on a reconnect even when another cell is open', async () => {
   const path = database();
-  const { app, gm, player } = await setup(path);
-  ack(await gm.send({ type: 'startSession' }));
-  const code = gm.view.invite!.slice(-4);
+  const { app, gm, player, code } = await setup(path);
   await fog(gm, open(start));
-  expect(ack(await player.send(join(code))).waiting).toBeDefined();
-  const request = gm.view.lobby!.requests[0]!.request;
   const spot = cell(8, 6);
   await fog(gm, open(spot));
-  expect(player.traffic.some(m => m.type === 'view')).toBe(false);
-  const offset = player.traffic.length;
-  ack(await gm.send({ type: 'decide', request, accept: true }));
-  const { id, key } = ack(player.traffic[offset]!);
+  const { id, key } = ack(await player.send(join(code)));
   expect(token(player)).toMatchObject({ ...spot, id });
   await fog(gm, open(start));
-  expect(player.view).toEqual(paused);
+  mapClosed(player, { fogged: true });
   await app.close();
   const restored = await setup(path);
   ack(await restored.player.send({ type: 'login', key: key! }));
-  expect(restored.player.view).toEqual(paused);
+  mapClosed(restored.player, { fogged: true });
   expect(token(restored.gm, id)).toMatchObject(spot);
   await fog(restored.gm, open(spot));
   expect(token(restored.player)).toMatchObject({ ...spot, id });
 });
 
-it('places a small sheet once and preserves a manually enlarged hero on approved character recovery', async () => {
+it('places a small sheet once and preserves a manually enlarged hero when the character returns', async () => {
   const { app, gm, player, code } = await setup();
   const stats = { str: 0, dex: 1, con: 2, int: 4, wis: 0, cha: 1 };
   const profile: HeroProfile = {
@@ -98,12 +90,10 @@ it('places a small sheet once and preserves a manually enlarged hero on approved
   const figure = { size: 'large', side: 'party', facing: 90 } as const;
   ack(await gm.send({ type: 'figure', id, revision: 0, figure }));
   await fog(gm, open(start, cell(3, 5), open(spot)));
-  ack(await gm.send({ type: 'startSession' }));
   const replacement = await connect(app);
-  const claim = { ...join(gm.view.invite!.slice(-4)), profile };
-  expect(ack(await replacement.send(claim)).waiting?.recovery).toBe(true);
-  ack(await gm.send({ type: 'decide', request: gm.view.lobby!.requests[0]!.request, accept: true }));
-  expect(replacement.view).toEqual(paused);
+  expect(ack(await replacement.send({ ...join(code), profile })).id).toBe(id);
+  mapClosed(replacement, { fogged: true });
+  expect(replacement.view.sheet?.characterId).toBe(profile.characterId);
   expect(token(gm, id)).toMatchObject({ ...spot, figure });
   await fog(gm, open(spot, cell(7, 3)));
   expect(token(replacement)).toMatchObject({ ...spot, figure, id });

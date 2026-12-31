@@ -1,0 +1,68 @@
+/* The way in, and the phone of a hero without a sheet while the map is closed. */
+.entry-page { box-sizing: border-box; min-height: 100dvh; padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: var(--ui-map-void); color: var(--mobile-ink); color-scheme: dark; }
+.entry-page :is(h1, h2, p) { margin: 0; }
+.entry-page p, .entry-page small { color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.entry-page .entry { display: grid; gap: 12px; max-width: 460px; margin: 0 auto; padding: 0; }
+.entry-page .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0; }
+.entry-page .brand > svg { width: 26px; height: 26px; color: var(--mobile-gold); }
+.entry-page h1 { font: 700 24px/1.2 var(--mobile-font-title); }
+.entry-page h2 { font: 700 19px/1.25 var(--mobile-font-title); }
+.entry-ways, .entry-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.entry-card { padding: 14px; border: 1px solid var(--ui-edge); border-radius: 16px; background: var(--ui-panel); }
+.entry-card[data-tone=note] { border-color: var(--mobile-gold); }
+.entry-card button:not(.way-row) { min-height: 48px; }
+.entry-other { padding-top: 6px; }
+.entry-page [data-field-label] { display: grid; gap: 5px; margin: 0; font-size: 14px; }
+.entry-page input:not([type=checkbox], [type=range], [type=file]) { box-sizing: border-box; width: 100%; min-height: 48px; font-size: 16px; }
+.entry-page [data-field-note] { margin: -6px 0 0; }
+
+/* The code comes with the QR, so it takes one line. */
+.entry-code { gap: 6px; padding-block: 8px; }
+.entry-page .entry-code [data-field-note][role=alert] { margin-top: 4px; }
+.entry-code [data-field-label] { grid-template-columns: minmax(0, 1fr) 112px; align-items: center; }
+.entry-page .entry-code input { color: var(--mobile-gold); font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: .14em; text-align: center; }
+.entry-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.entry-line [data-field-note] { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+.entry-back > a { display: flex; align-items: center; min-height: 44px; margin-block: -6px; color: var(--mobile-gold); font-size: 14px; font-weight: 600; }
+.entry-new .editor { grid-template-columns: minmax(0, 1fr); min-width: 0; padding-bottom: 6px; }
+.entry-new .editor > * { min-width: 0; }
+.entry-new .editor label:not(.button) { display: grid; gap: 5px; margin: 0; font-size: 14px; }
+.entry-new .colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0; margin-inline: -9px; }
+.entry-new .colors button { display: grid; place-items: center; width: auto; min-width: 0; padding: 0; }
+.entry-new .crop { width: 72px; font-size: 34px; }
+.entry-new .button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 550; }
+.entry-new .button > svg { flex: none; width: 19px; height: 19px; }
+
+.entry-heroes { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.entry-heroes button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; text-align: left; }
+.entry-heroes i { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+.entry-heroes strong { min-width: 0; overflow-wrap: anywhere; }
+.entry-heroes small { flex: none; margin-left: auto; }
+/* The answer stays in sight of any of the forms and does not cover the end of the page. */
+.entry-page + .toast { position: sticky; bottom: 12px; left: auto; transform: none; margin: 0 auto 12px; }
+/* A wrong code is told beside the code. */
+.entry-page:has(.entry-code[data-wrong]) + .toast { display: none; }
+
+.entry-covered { display: grid; justify-items: center; align-content: center; gap: 14px; min-height: calc(100dvh - 40px); text-align: center; }
+.entry-covered .avatar { width: 112px; font-size: 52px; border-width: 4px; }
+.entry-page .entry-covered p { max-width: 26em; color: var(--mobile-ink); font-size: 17px; }
+.entry-covered h1 { max-width: 100%; overflow-wrap: anywhere; }
+
+.tv-pause > .entry { display: grid; justify-items: center; gap: calc(26 * var(--tv-u)); }
+.tv-pause > .entry .brand { display: grid; justify-items: center; gap: calc(26 * var(--tv-u)); margin: 0; }
+.tv-pause > .entry .brand > svg { width: calc(110 * var(--tv-u)); height: calc(110 * var(--tv-u)); color: var(--mobile-gold); }
+.tv-pause > .entry p { max-width: 28em; color: var(--mobile-secondary); font: 600 max(16px, calc(44 * var(--tv-u)))/1.3 var(--mobile-font-body); text-wrap: balance; }
+
+/* A phone lying on its side: the way back at the left, the new hero beside it, and the main button in sight. */
+@media (max-height: 480px) and (min-width: 600px) {
+  .entry-page { padding-top: 8px; }
+  .entry-page .entry { gap: 8px; max-width: 900px; }
+  .entry-page h1 { font-size: 19px; }
+  .entry-ways { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: start; }
+  .entry-new { grid-area: 1 / 2 / span 3; gap: 8px; }
+  .entry-new > p { display: none; }
+  .entry-new .editor { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-items: start; }
+  .entry-page .entry-new .editor > .portraitRow { grid-area: 1 / 1; }
+  .entry-page .entry-new .editor > div:has(> .colors) { grid-area: 2 / 1; }
+  .entry-new .colors { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

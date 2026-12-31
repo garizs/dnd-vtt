@@ -7,6 +7,10 @@ import Fastify from 'fastify';
 import { chromium, type Browser, type Page } from 'playwright';
 import { createApp } from '@vtt/server/app.ts';
 import { ensureDir } from './paths.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { openSpell, sheetId, sheetTab } from './sheet-page.ts';
+import { hands, tvPath } from './master.ts';
+import { atTable, hud } from './hud.ts';
 
 const [personalPath, tablePath, output] = process.argv.slice(2);
 assert(personalPath && tablePath && output, 'Укажите пути к сборкам личного листа и стола и к каталогу результатов.');
@@ -29,30 +33,22 @@ const file = (name: string, data: unknown) => ({
 });
 
 async function magic(page: Page, mode: string) {
-  await page.locator('.bottomnav').getByText('Магия', { exact: true }).tap();
-  await page.locator('.li.tap').filter({ hasText: 'Волшебная стрела' }).first().tap();
+  await sheetTab(page, 'Магия').tap();
+  await openSpell(page, 'I уровень', 'Волшебная стрела');
   const card = page.getByRole('dialog').last();
-  await card.getByText('Волшебная стрела', { exact: true }).first().waitFor();
-  const description = card.locator('summary').filter({ hasText: 'Описание заклинания' });
-  if (await description.isVisible()) await description.tap();
-  await card.getByRole('radio', { name: /Обычная · 1 уровень/ }).check();
-  const first = await card.innerText();
-  assert.match(first, /три светящихся дротика/i);
-  assert.match(first, /одновременно/i);
-  assert.match(first, /силовым полем/i);
-  assert.match(first, /3\s*×\s*\(1?к4\s*\+\s*1\)/);
-  assert.doesNotMatch(first, /Magic Missile|no translation/i);
-  await card.getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
-  const second = await card.innerText();
-  assert.match(second, /4\s*×\s*\(1?к4\s*\+\s*1\)/);
+  await card.getByRole('heading', { name: 'Волшебная стрела' }).waitFor();
+  // The card is for reading: the rules lie open, the slot is chosen in the aim.
+  const text = await card.innerText();
+  for (const part of [/три светящихся дротика/i, /одновременно/i, /силовым полем/i, /1?к4\s*\+\s*1/, /На больших уровнях/, /ячейк[^.]*выше 1\./i]) assert.match(text, part);
+  assert.doesNotMatch(text, /Magic Missile|no translation/i);
   await page.screenshot({ path: resolve(out, mode + '.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'hidden' });
-  return { first, second };
+  return text;
 }
 
 async function backpack(page: Page) {
-  await page.locator('.bottomnav').getByText('Вещи', { exact: true }).tap();
+  await sheetTab(page, 'Вещи').tap();
   await page.getByRole('button', { name: 'Рюкзак', exact: true }).tap();
   const card = page.getByRole('dialog').last();
   const text = await card.innerText();
@@ -73,7 +69,10 @@ async function deck(page: Page) {
   assert.match(text, /Звезда\.[\s\S]*24\.[\s\S]*Солнце\.[\s\S]*50 000 опыта[\s\S]*Пустота\./);
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'hidden' });
-  return text;
+  // Below the description the two editions offer different controls.
+  const own = text.indexOf('Личная заметка');
+  assert(own > 0);
+  return text.slice(0, own);
 }
 
 function spellRules(card: string) {
@@ -109,33 +108,31 @@ async function run() {
       Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true });
       URL.createObjectURL = () => { throw new DOMException('Native error while saving', 'NotAllowedError'); };
     });
-    await home.getByRole('button', { name: /^Сохранить героя/ }).tap();
-    const saveError = home.getByRole('status').getByText('Не удалось сохранить героя. Не удалось скачать файл. Проверьте, разрешены ли загрузки в браузере.');
+    const save = home.getByTestId(sheetId('hero-save'));
+    await save.tap();
+    const saveError = home.getByRole('alert').filter({ hasText: 'Не удалось скачать файл. Проверьте, разрешены ли загрузки в браузере.' });
     await saveError.waitFor();
     const saveMessage = await saveError.innerText();
     await home.evaluate(original => { URL.createObjectURL = original; }, downloadAttempt);
     await downloadAttempt.dispose();
     const wait = home.waitForEvent('download');
-    await home.getByTestId('game-export').tap();
+    await save.tap();
     const downloaded = await wait;
     const saved = JSON.parse(await readFile(await downloaded.path(), 'utf8'));
     assert.equal(saved.character.id, hero.id);
-    assert(!JSON.stringify(saved).includes(hero.notes));
-    await home.getByTestId('game-export').tap();
+    // The file carries the hero whole, with the diary.
+    assert.equal(saved.character.notes, hero.notes);
     await home.evaluate(() => {
       Reflect.get(globalThis, 'HTMLAnchorElement').prototype.click = () => {
         throw new DOMException('Native error while starting download', 'NotAllowedError');
       };
-      File.prototype.text = async () => { throw new DOMException('Native error while reading', 'NotReadableError'); };
+      File.prototype.arrayBuffer = async () => { throw new DOMException('Native error while reading', 'NotReadableError'); };
     });
-    await home.getByRole('button', { name: 'Заменить файл', exact: true }).tap();
-    const replacementError = home.getByRole('alert').getByText('Не удалось скачать файл. Проверьте, разрешены ли загрузки в браузере.');
-    await replacementError.waitFor();
-    const replacementMessage = await replacementError.innerText();
-    const receipt = await home.evaluate(id => JSON.parse(localStorage.getItem('dnd-sheet-v1')!).state.transfers[id], hero.id);
-    assert.equal(receipt.transferId, saved.transferId);
-    await home.getByTestId('result-input').setInputFiles(file('Мира.json', hero));
-    const readError = home.getByRole('alert').getByText('Импорт не выполнен. Не удалось прочитать файл. Сохраните его на устройстве и выберите снова.');
+    await save.tap();
+    await saveError.waitFor();
+    const replacementMessage = await saveError.innerText();
+    await home.getByTestId(sheetId('hero-file')).setInputFiles(file('Мира.json', hero));
+    const readError = home.getByRole('alert').filter({ hasText: 'Файл не открыт. Не удалось прочитать файл. Сохраните его на устройстве и выберите снова.' });
     await readError.waitFor();
     const readMessage = await readError.innerText();
     const gm = await browser.newPage();
@@ -145,31 +142,29 @@ async function run() {
       page.setDefaultTimeout(10_000);
       await page.route('**/*', route => new URL(route.request().url()).origin === host.origin ? route.continue() : route.abort());
     }
+    const heard: string[] = [];
+    game.on('websocket', socket => socket.on('framesent', ({ payload }) => heard.push(String(payload))));
+    const table = hands(gm, { origin: host.origin });
     await gm.goto(host.launch());
-    const displayLink = await gm.getByTestId('broadcast-open').getAttribute('href');
-    assert(displayLink?.startsWith('/display#'));
-    await tv.goto(host.origin + displayLink);
-    const code = await tv.locator('.invitation strong').innerText();
-    await gm.getByRole('button', { name: /^Пригласить/ }).click();
+    await tv.goto(host.origin + await tvPath(table));
+    const code = await tv.getByTestId(testId('invite-code')).innerText();
     await game.goto(host.origin + '/sheet/?code=' + encodeURIComponent(code));
-    await game.getByTestId('game-file').setInputFiles(file('Мира-игра.dnd.json', saved));
-    await game.getByTestId('game-preview').waitFor();
+    await game.getByTestId(testId('game-file')).setInputFiles(file('Мира-игра.dnd.json', saved));
+    await game.getByTestId(testId('game-preview')).waitFor();
     await game.setViewportSize({ width: 820, height: 390 });
-    await game.getByTestId('sheet-join').tap();
-    await gm.getByTestId('lobby-accept').click();
-    await game.getByTestId('sheet-connected').waitFor();
-    await game.getByTestId('hud-sheet').tap();
+    await game.getByTestId(testId('sheet-join')).tap();
+    await atTable(game);
+    assert(heard.length && !heard.some(frame => frame.includes(hero.notes)));
+    await hud(game, 'sheet');
     const after = await magic(game, 'after-transfer');
     const itemAfter = await backpack(game);
     const deckAfter = await deck(game);
-    const rules = spellRules(before.first);
+    const rules = spellRules(before);
     assert(rules);
-    assert.equal(spellRules(before.second), rules);
-    assert.equal(spellRules(after.first), rules);
-    assert.equal(spellRules(after.second), rules);
+    assert.equal(spellRules(after), rules);
     assert.equal(deckAfter, deckBefore);
     return { before, after, itemBefore, itemAfter, deck: deckAfter, saveMessage, replacementMessage, readMessage,
-      previousExportRetained: true, hero: saved.character.id, url: new URL(game.url()).pathname };
+      hero: saved.character.id, url: new URL(game.url()).pathname };
   } finally {
     await browser?.close();
     await Promise.all([server?.app.close(), site.close()]);

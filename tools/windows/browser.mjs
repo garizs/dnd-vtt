@@ -8,10 +8,16 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { tapCell } from '../../spikes/server/actions-e2e.ts';
 import { cols, coord, rows } from '../../packages/shared/src/table/protocol.ts';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { figure, find, shows } from '../../spikes/server/find.ts';
+import { until } from '../../spikes/server/hero-live.ts';
+import { beginFight, callFight, handTurn, hands, openCampaigns, openTv, showCode, slotsLeft, turnAt } from '../../spikes/server/master.ts';
+import { closePrep, newScene, openPrep, openScene, pickMob, putMob, wall } from '../../spikes/server/prep-hand.ts';
+import { openTable, sheetTab } from '../../spikes/server/sheet-page.ts';
+import { aimedAt, atTable, battle, doIt, holdField, hud, myTurn, rollInitiative, tapField, takeSpell } from '../../spikes/server/hud.ts';
 
-// Synthetic legacy save as in spikes/server/sheet-e2e.ts. PHB 2014 pp. 29, 112–114.
+// Synthetic legacy save. PHB 2014 pp. 29, 112–114.
 const hero = {
   v: 1, id: 'wizard', name: 'Мира', created: true, raceId: 'human',
   classes: [{ classId: 'wizard', level: 3, subclassId: 'evocation' }],
@@ -22,7 +28,8 @@ const hero = {
   notes: 'Только для владельца',
 };
 
-async function checkGridDetection(gm) {
+async function checkGridDetection(stand) {
+  const { page: gm, ear } = stand.gm;
   // Coprime dimensions, off-centre lines and no filename hint. Neither
   // the filename nor a common divisor can explain a correct result.
   const png = await gm.evaluate(() => {
@@ -37,106 +44,76 @@ async function checkGridDetection(gm) {
     for (let y = 23; y < canvas.height; y += 64) ctx.fillRect(0, y - 1, canvas.width, 2);
     return canvas.toDataURL('image/png').split(',')[1];
   });
+  await openPrep(stand);
   await Promise.all([
     gm.waitForEvent('worker', worker => worker.url().startsWith(new URL('/assets/grid-worker-', gm.url()).href)),
-    gm.getByTestId('map-file').setInputFiles({ name: 'Зал.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }),
+    newScene(stand, 'Зал', { name: 'Зал.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }),
   ]);
-  const ready = gm.locator('[data-testid=calibration][aria-busy=false]');
-  const result = ready.getByRole('status');
-  assert.equal(await result.locator('small').innerText(), 'Сетка найдена на изображении');
-  // No stated scale. Check both the 10 ft default and a one-to-one map.
-  assert.equal(await ready.getByTestId('calibration-scale-10').getAttribute('aria-pressed'), 'true');
-  assert.equal(await result.locator('strong').innerText(), 'Поле 36 × 24');
-  await ready.getByTestId('calibration-scale-5').click();
-  assert.equal(await result.locator('strong').innerText(), 'Поле 18 × 12');
-  for (const [field, value] of [['cell', 64], ['x', 17], ['y', 23]]) {
-    const measured = Number(await ready.getByTestId('calibration-' + field).inputValue());
-    assert(Math.abs(measured - value) < 0.5, 'Ошибка измерения сетки ' + field + ' = ' + measured);
+  const { grid } = ear.view;
+  for (const [field, value] of [['cellPx', 64], ['originX', 17], ['originY', 23]]) {
+    assert(Math.abs(grid[field] - value) < 0.5, 'Ошибка измерения сетки ' + field + ' = ' + grid[field]);
   }
-  await gm.keyboard.press('Escape');
-  await gm.getByTestId('calibration').waitFor({ state: 'detached' });
+  assert.deepEqual([grid.cols, grid.rows], [18, 12]);
+  await closePrep(stand);
 }
 
-async function checkPassage(gm, tv, player, map) {
-  const tool = id => gm.getByTestId('terrain-' + id);
-  await tool('open').click();
-  await tool('wall').click();
-  const aim = tool('aim');
-  const box = await aim.boundingBox();
-  assert(box);
-  const mark = y => aim.click({ position: { x: 5 * box.width / cols, y: y * box.height / rows } });
-  // Draw just inside each edge so snapping extends the wall to both borders.
-  await mark(.2);
-  await mark(rows - .2);
-  await gm.locator('.terrain-layer[data-walls="1"]').waitFor();
-  await tool('door').click();
-  await mark(4);
-  await mark(5);
-  await map.locator('.terrain-layer[data-walls="3"] .closed').waitFor({ state: 'attached' });
-  await tool('select').click();
-  await mark(4.5);
-  await tool('toggle').filter({ hasText: 'Открыть дверь' }).waitFor();
+/** «Карта» → «Дверь»: щелчок открывает дверь или закрывает. */
+async function pressDoor(stand, x, y) {
+  const { page, ear } = stand.gm, before = JSON.stringify(ear.view.terrain);
+  await page.keyboard.press('m');
+  await page.locator('[data-part=map] [data-id=door]').click();
+  const box = await find(find(page, 'next-gm'), 'next-field').locator('> div').first().boundingBox();
+  await page.mouse.click(box.x + x * box.width / cols, box.y + y * box.height / rows);
+  await until('дверь', () => JSON.stringify(ear.view.terrain) !== before);
+  await page.keyboard.press('Escape');
+}
+async function checkPassage(stand, tv, player) {
+  await openScene(stand, stand.gm.ear.view.locationName);
+  await wall(stand, [{ x: 5, y: 0 }, { x: 5, y: rows }]);
+  await wall(stand, [{ x: 5, y: 4 }, { x: 5, y: 5 }], 'door');
+  await closePrep(stand);
+  await find(player, 'terrain-layer', { walls: 3 }).getByTestId(testId('terrain-door-closed')).waitFor({ state: 'attached' });
 
-  // PHB 2014 p. 192. The D4 detour adds one step. No diagonal may cut
-  // through the jamb, so the only shortest route passes through E5.
-  const choose = async (x, y) => {
-    await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
-    await tapCell(player, x, y);
-  };
-  await choose(3, 3);
-  await map.getByTestId('waypoint-add').tap();
-  await map.getByText('Переместить · D4').waitFor();
-  await choose(5, 4);
-  await map.getByText('Нет прохода к этой клетке.').waitFor();
-  assert.equal(await map.getByTestId('move-confirm').count(), 0);
-  await tool('toggle').click();
-  await tv.locator('.terrain-ink .open').waitFor({ state: 'attached' });
-  await map.getByText('Останется 10 фт').waitFor();
-  await tv.getByTitle('Мира · D5').waitFor();
-  await map.getByText('Переместить · F5').tap();
-  await map.getByText('10 / 30 фт', { exact: true }).waitFor();
-  await tv.getByTitle('Мира · F5').waitFor();
-  await tool('close').click();
+  // PHB 2014 p. 192. No diagonal may cut through the jamb, so the only shortest
+  // route from D4 passes through E5. The hero walks piece by piece.
+  const walk = (x, y) => tapField(player, { x, y }, { cols, rows });
+  await walk(5, 4);
+  await battle(player).getByRole('status').filter({ hasText: 'Нет прохода к этой клетке.' }).waitFor();
+  await figure(tv, 'Мира · D5').waitFor();
+  await pressDoor(stand, 5, 4.5);
+  await tv.getByTestId(testId('terrain-door-open')).waitFor({ state: 'attached' });
+  await walk(3, 3);
+  await figure(tv, 'Мира · D4').waitFor();
+  await walk(5, 4);
+  await battle(player).getByRole('img', { name: 'Осталось 10 футов движения' }).waitFor();
+  await figure(tv, 'Мира · F5').waitFor();
 }
 
 // SRD 5.1 (2014) pp. 261–357, 366–403. Goblin, p. 315.
-async function checkBestiary(gm) {
-  const catalog = id => gm.getByTestId('bestiary-' + id);
-  await catalog('open').click();
-  await gm.getByTestId('bestiary').getByText('Найдено 317', { exact: true }).waitFor();
-  assert.equal(await catalog('row').count(), 317);
-  await catalog('search').fill('Гоблин');
-  await catalog('row').first().getByText('Гоблин', { exact: true }).click();
-  const source = catalog('card').getByTestId('srd-stat-block');
-  await source.getByText('Действия', { exact: true }).waitFor();
-  const card = await source.innerText();
-  assert.match(card, /Маленький гуманоид[\s\S]*Класс Доспеха 15\b[\s\S]*Хиты 7\b/);
-  assert.doesNotMatch(card, /[a-z]{3}/i);
-  const board = gm.locator('.board');
-  const box = await board.boundingBox();
-  assert(box);
-  await board.click({ position: { x: box.width * 10.5 / cols, y: box.height * 7.5 / rows } });
-  await catalog('choose').click();
-  const editor = gm.locator('form.editor');
-  assert(await editor.getByLabel('Скрыть от игроков').isChecked());
-  await editor.locator('summary').click();
-  assert.equal(await editor.getByLabel('Максимум хитов').inputValue(), '7');
-  assert.equal(await editor.getByLabel('КД', { exact: true }).inputValue(), '15');
-  await editor.getByText('Поставить на карту · K8').click();
-  await gm.locator('.piece.hidden[title^="Гоблин · K8 · "]').waitFor();
-  const figure = id => gm.getByTestId('figure-' + id);
-  await figure('toggle').click();
-  assert.equal(await figure('size').inputValue(), 'small');
-  await figure('size').selectOption('large');
-  await figure('side').selectOption('neutral');
-  await figure('facing').fill('135');
-  await figure('save').click();
-  await gm.locator('.piece.hidden[data-span="2"][data-side="neutral"][data-facing="135"]').waitFor();
-  await gm.getByTestId('reveal-toggle').click();
-  await gm.getByTestId('reveal-name').click();
-  await gm.locator('[data-testid=reveal-name][aria-pressed=false]').waitFor();
-  await gm.getByTestId('reveal-health-bar').click();
-  await gm.locator('[data-testid=reveal-health-bar][aria-pressed=true]').waitFor();
+async function checkBestiary(stand) {
+  const { page: gm, ear } = stand.gm, card = find(gm, 'prep-card');
+  await openPrep(stand, 'bestiary');
+  await find(gm, 'prep-screen').getByRole('status').filter({ hasText: /: 317$/ }).waitFor();
+  await find(gm, 'prep-search').fill('Гоблин');
+  await find(gm, 'prep-screen').locator('[data-id=goblin]').first().getByRole('button').first().click();
+  await card.getByRole('heading', { name: 'Действия', exact: true }).waitFor();
+  const text = await card.innerText();
+  assert.match(text, /Маленький гуманоид/);
+  for (const value of [/Класс Доспеха\s*15\b/i, /Хиты\s*7\b/i]) assert.match(text, value);
+  assert.doesNotMatch(text, /[a-z]{3}/i);
+  await openScene(stand, ear.view.locationName);
+  const [id] = await putMob(stand, 'goblin', { x: 10, y: 7 }, { hidden: true, unknown: true });
+  await pickMob(stand, id);
+  await gm.locator('[data-part=tune]').first().click();
+  const panel = gm.locator('[data-part=figure]'), goblin = () => ear.view.tokens.find(t => t.id === id);
+  await panel.waitFor();
+  assert.deepEqual([goblin().health.max, goblin().stats.ac, goblin().figure.size], [7, 15, 'small']);
+  await panel.locator('[data-part=side] button').nth(2).click();
+  await until('сторона', () => goblin().figure.side === 'neutral');
+  await panel.locator('[data-part=wounds] button').nth(2).click();
+  await until('полоска хитов', () => goblin().reveal.health === 'bar');
+  await closePrep(stand);
+  await figure(gm, { id }).and(gm.locator('[data-hidden]')).waitFor();
 }
 
 const dir = resolve(import.meta.dirname, '../../../work/windows');
@@ -193,6 +170,7 @@ try {
   // Use the same ticket as the OS URL handler. A bare URL and a second
   // redemption must never grant access, even on the local machine.
   assert(launch.startsWith(origin + '/gm/open/') && !launch.includes(key));
+  const stand = hands(gm, { origin, key });
   const receipt = gm.waitForResponse(r => r.url() === origin + '/api/table/desktop-ready');
   await gm.goto(launch);
   assert.equal((await receipt).status(), 204);
@@ -200,109 +178,84 @@ try {
   const guest = await open({ viewport: { width: 1100, height: 800 } });
   for (const url of [origin, origin + '/gm', launch]) {
     await guest.goto(url);
-    await guest.getByText(/Для входа откройте окно приложения/).waitFor();
-    assert.equal(await guest.getByTestId('broadcast-open').count(), 0);
+    await shows(guest, 'entry-hint', /Для входа откройте окно приложения/).waitFor();
+    assert.equal(await guest.getByTestId(testId('next-gm')).count(), 0);
   }
   await guest.close();
   await gm.reload();
-  await gm.getByTestId('broadcast-open').waitFor();
-  const opened = gm.context().waitForEvent('page');
-  await gm.getByTestId('broadcast-open').click();
-  const tv = await opened;
-  await tv.setViewportSize({ width: 1920, height: 1080 });
-  const beforeSession = await tv.locator('.invitation strong').innerText();
-  await gm.getByRole('button', { name: /^Пригласить/ }).click();
-  await gm.getByTestId('lobby-start').click();
-  const code = await tv.locator('.invitation strong').filter({ hasNotText: beforeSession }).innerText();
+  await gm.getByTestId(testId('next-gm')).waitFor();
+  const tv = await openTv(stand);
+  const code = await tv.getByTestId(testId('invite-code')).innerText();
   assert.match(code, /^\d{4}$/);
+  await gm.getByTestId(testId('invite-open')).click();
+  assert.equal(await gm.getByTestId(testId('invite-code')).innerText(), code);
   await player.goto(origin + '/sheet/?code=' + code);
   const picker = player.waitForEvent('filechooser');
-  await player.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await player.getByRole('button', { name: /Открыть файл/ }).tap();
   await (await picker).setFiles({ name: 'wizard.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
-  await player.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
   await player.getByRole('button', { name: 'Скрыть', exact: true }).tap();
-  await player.getByRole('button', { name: 'Открыть стол' }).tap();
-  await player.locator('.session-profile').getByText('Хиты 17/20 +2').waitFor();
-  assert.equal(await player.getByTestId('sheet-code').inputValue(), code);
+  await openTable(player);
+  await shows(player.getByTestId(testId('sheet-profile')), 'sheet-profile-hp', 'Хиты 17/20 +2').waitFor();
+  assert.equal(await player.getByTestId(testId('sheet-code')).inputValue(), code);
   await battlePhone(player);
-  await player.getByTestId('sheet-join').tap();
-  await player.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
-  await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
-  assert.equal(await tv.getByTitle('Мира · C5').count(), 0);
-  await gm.getByTestId('lobby-accept').click();
-  await player.getByTestId('sheet-connected').waitFor();
-  await player.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+  assert.equal(await figure(tv, 'Мира · C5').count(), 0);
+  // Nobody lets the player in.
+  await player.getByTestId(testId('sheet-join')).tap();
+  await atTable(player);
+  await player.getByTestId(testId('sheet-session')).waitFor({ state: 'hidden' });
+  await gm.getByTestId(testId('lobby-player')).filter({ hasText: hero.name }).waitFor();
   await gm.keyboard.press('Escape');
-  await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
-  await tv.getByTitle('Мира · C5').waitFor();
-  await player.getByTestId('hud-sheet').tap();
-  await player.locator('.bottomnav').getByText('Магия').tap();
-  const row = gm.locator('.list .row').filter({ hasText: hero.name });
-  const slots = row.getByTestId('slots-button');
-  await slots.filter({ hasText: '5/6' }).waitFor();
-  await gm.getByTestId('camera-in').click();
-  await gm.getByTestId('camera-send').click();
-  await tv.waitForFunction(() => document.querySelector('.camera-stage')?.style.getPropertyValue('--camera-zoom') === '1.5');
-  await gm.getByTestId('camera-reset').click();
-  await tv.waitForFunction(() => document.querySelector('.camera-stage')?.style.getPropertyValue('--camera-zoom') === '1');
-  await gm.getByTestId('camera-fit').click();
-  await gm.getByTestId('collect-open').click();
-  await player.getByTestId('sheet-score-enter').tap();
-  await player.getByTestId('player-score-roll').tap();
-  const total = await player.getByTestId('player-score-value').innerText();
-  await gm.getByTestId('collect-result').filter({ hasText: total }).waitFor();
-  await player.getByTestId('hud-sheet').tap();
-  await player.locator('.bottomnav').getByText('Магия').tap();
-  await gm.getByTestId('collect-start').click();
-  await gm.getByTestId('collect-confirm').click();
-  await tv.locator('[data-initiative-role=current]').getByText(hero.name).waitFor();
-  const map = player.getByTestId('table-map');
-  await player.getByTestId('hud-sheet').waitFor();
-  await map.getByText('Ваш ход').waitFor();
-  await player.getByTestId('hud-sheet').tap();
-  await player.locator('.bottomnav').getByText('Магия').tap();
-  await player.getByTestId('sheet-enter').tap();
-  await map.getByText('Ваш ход').waitFor();
-  await map.getByRole('button', { name: 'Вся карта' }).tap();
-  await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
-  await map.getByTestId('ruler-open').tap();
-  await tapCell(player, 2, 4);
-  await tapCell(player, 5, 4);
-  assert.equal(await map.getByTestId('ruler-distance').innerText(), '15 фт');
-  await map.getByTestId('ruler-send').tap();
-  await tv.getByTestId('signal-route').waitFor();
-  await tv.getByTitle('Мира · C5').waitFor();
-  await tapCell(player, 3, 4);
-  await map.getByText('Переместить · D5').tap();
-  await tv.getByTitle('Мира · D5').waitFor();
+  await showCode(stand, false);
+  await figure(tv, 'Мира · C5').waitFor();
+  await hud(player, 'sheet');
+  await sheetTab(player, 'Магия').tap();
+  const slots = left => until('ячейки ' + left, () => slotsLeft(stand, hero.name) === left);
+  await slots('5/6');
+  // «Мой вид» shows the television what the GM sees, «Вся карта» gives everything back.
+  const camera = part => gm.locator(`[data-part=${part}]`).click(), shown = () => stand.tv.ear.view.camera;
+  for (let i = 0; i < 6; i++) await gm.mouse.wheel(0, -240);
+  await camera('show-menu');
+  await camera('my-look');
+  await until('вид мастера на ТВ', () => shown()?.zoom > 1);
+  await camera('whole-map');
+  await until('вся карта на ТВ', () => (shown()?.zoom ?? 1) === 1);
+  await gm.keyboard.press('Escape');
+  await callFight(stand);
+  // The call takes the phone from the open sheet to the fight by itself.
+  const total = await rollInitiative(player);
+  await until('бросок у мастера', () => Object.values(stand.gm.ear.view.initiativeCall.entries).some(roll => roll.total === total));
+  await hud(player, 'sheet');
+  await sheetTab(player, 'Магия').tap();
+  await beginFight(stand);
+  await handTurn(stand, hero.name);
+  await turnAt(tv, stand.gm.ear.view.turn).waitFor();
+  await myTurn(player).waitFor();
+  await hud(player, 'sheet');
+  await sheetTab(player, 'Магия').tap();
+  await player.getByTestId(testId('sheet-enter')).tap();
+  await myTurn(player).waitFor();
+  await holdField(player, { x: 2, y: 5 }, { cols, rows }, { x: 5, y: 5 }, () =>
+    player.locator('[data-part=feet]').filter({ hasText: '15 фт' }).waitFor());
+  await tv.getByTestId(testId('signal-route')).waitFor();
+  await figure(tv, 'Мира · C5').waitFor();
+  await tapField(player, { x: 3, y: 4 }, { cols, rows });
+  await figure(tv, 'Мира · D5').waitFor();
   const start = frames.length;
-  await checkPassage(gm, tv, player, map);
+  await checkPassage(stand, tv, player);
   const passage = frames.slice(start).map(frame => JSON.parse(frame));
-  const check = passage.findLast(command => command.type === 'checkRoute');
-  const move = passage.findLast(command => command.type === 'move');
-  assert.deepEqual(check.preview.path, move.preview.path);
-  assert.deepEqual(move.waypoints.map(coord), ['D4']);
-  assert.deepEqual(move.preview.path.map(coord), ['D5', 'D4', 'E5', 'F5']);
+  const moves = passage.filter(command => command.type === 'move').slice(-2);
+  assert.deepEqual(moves.map(move => coord(move.at)), ['D4', 'F5']);
+  assert.deepEqual(moves[1].preview.path.map(coord), ['D4', 'E5', 'F5']);
   // PHB 2014 p. 257, Magic Missile. Choose the higher-level slot and a public target.
-  await player.getByTestId('hud-spells').tap();
-  await player.locator('[data-spell=magic-missile]').tap();
-  const spell = player.getByRole('dialog');
-  await spell.getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
-  await spell.locator('.stat.hl .vl').filter({ hasText: '4 ×' }).waitFor();
-  const targets = player.getByTestId('spell-map');
-  assert.equal(await targets.getByText(/Вожак/).count(), 0);
-  await targets.getByRole('button', { name: /Волк/ }).tap();
-  await player.getByTestId('aim-resolve').uncheck();
-  await player.getByTestId('sheet-cast').tap();
-  await slots.filter({ hasText: '4/6' }).waitFor();
-  await gm.getByTestId('gm-casts').click();
-  const missile = gm.getByRole('dialog', { name: 'Волшебная стрела' });
-  await missile.getByText('Мира · Уровень 2').waitFor();
-  await missile.getByText('Волк · M6').waitFor();
-  await missile.getByRole('button', { name: 'Принято' }).click();
-  await checkBestiary(gm);
-  const panel = id => gm.getByTestId('campaign-' + id);
-  await panel('open').click();
+  await takeSpell(player, 2, 'Волшебная стрела');
+  await tapField(player, { x: 12, y: 5 }, { cols, rows });
+  await aimedAt(player, 'Волк').waitFor();
+  assert.equal(await battle(player).locator('[aria-label^="Вожак"]').count(), 0);
+  await doIt(player);
+  await slots('4/6');
+  await checkBestiary(stand);
+  const panel = id => gm.getByTestId(testId(`campaign-${id}`));
+  await openCampaigns(stand);
   const downloading = gm.waitForEvent('download');
   await panel('export').click();
   const bytes = readFileSync(await (await downloading).path());
@@ -311,11 +264,11 @@ try {
   await panel('select').filter({ hasText: 'копия' }).click();
   const resume = frames.length;
   await panel('confirm').click();
-  await panel('open').filter({ hasText: 'копия' }).waitFor();
-  await gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('slots-button').filter({ hasText: '4/6' }).waitFor();
-  await gm.getByTitle('Мира · F5').waitFor();
-  await gm.locator('.terrain-layer[data-walls="3"] .open').waitFor({ state: 'attached' });
-  await gm.locator('.piece.hidden[title^="Гоблин · K8 · "]').waitFor();
+  await until('копия на столе', () => stand.gm.ear.view.campaign.name.includes('копия'));
+  await slots('4/6');
+  await figure(gm, 'Мира · F5').waitFor();
+  await find(gm, 'terrain-layer', { walls: 3 }).getByTestId(testId('terrain-door-open')).waitFor({ state: 'attached' });
+  await figure(gm, 'Гоблин · K8').and(gm.locator('[data-hidden]')).waitFor();
   const restored = frames.slice(resume).map(frame => JSON.parse(frame))
     .findLast(msg => msg.view?.campaign?.name.includes('копия'))?.view;
   assert(restored, 'No new GM view of the imported campaign');
@@ -323,14 +276,14 @@ try {
   assert(goblin?.hidden && goblin.stats?.creature?.srd === 'goblin');
   assert.equal(goblin.health?.current, 7);
   assert.equal(goblin.stats.ac, 15);
-  assert.deepEqual(goblin.figure, { size: 'large', side: 'neutral', facing: 135 });
+  assert.deepEqual([goblin.figure.size, goblin.figure.side], ['small', 'neutral']);
   assert.equal(goblin.reveal.name, false);
   assert.equal(goblin.reveal.health, 'bar');
   assert(!audience.some(s => /Гоблин|Goblin|Nimble Escape/i.test(s) || s.includes(goblin.id)));
   assert(!frames.some(s => s.includes(hero.notes)));
-  await checkGridDetection(gm);
+  await checkGridDetection(stand);
   assert.deepEqual(issues, []);
-  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, waypoint, 317 SRD creatures, hidden token, PNG grid worker');
+  console.log('OK: Chromium, offline assets, GM + TV camera, JSON import, code, initiative, ruler, move, upcast, target, slot, GM approval, ZIP restore, wall, door, 317 SRD creatures, hidden token, PNG grid worker');
 } catch (error) {
   throw Error(error.message.replace(/[a-f0-9]{48}/gi, '[скрыто]'));
 } finally {

@@ -59,7 +59,7 @@ it('allows only player seats from the HTTPS sheet, including after a reconnect',
   expect(first.traffic).toHaveLength(2);
   const seat = ack(await first.send({ type: 'join', code, name: 'Тест', color: colors[0], speed: exampleSpeed }));
   expect(first.traffic.at(-1)).toMatchObject({ type: 'view', view: { self: seat.id } });
-  expect(await first.send({ type: 'invite', open: false })).toMatchObject({ type: 'reject', reason: 'access' });
+  expect(await first.send({ type: 'qr', show: false })).toMatchObject({ type: 'reject', reason: 'access' });
   await first.close();
   const again = await client();
   ack(await again.send({ type: 'login', key: seat.key! }));
@@ -67,10 +67,22 @@ it('allows only player seats from the HTTPS sheet, including after a reconnect',
   for (const client of [first, again]) {
     expect(JSON.stringify(client.traffic)).not.toMatch(/"invite"|"displayKey"|"gmHeroes"|"playUrl"/);
   }
+  // Another campaign and back. The seat waits for its own, the key of a TV has nothing to wait for here.
+  const display = gm.view.displayKey!;
+  const change = (payload: object) => app.inject({ method: 'POST', url: path + '/campaigns', payload,
+    headers: { ...auth(key), 'if-match': String(gm.view.campaign!.version) } });
+  expect((await change({ kind: 'create', name: 'Вторая', rules: '' })).statusCode).toBe(204);
+  expect(again.traffic.at(-1)).toEqual({ type: 'reject', reason: 'campaign' });
+  const other = await client();
+  expect(await other.send({ type: 'login', key: display })).toEqual({ type: 'reject', reason: 'login' });
+  expect((await change({ kind: 'select', id: 'home' })).statusCode).toBe(204);
+  expect(again.traffic.at(-1)).toMatchObject({ type: 'view', view: { self: seat.id } });
+  expect(other.traffic).toHaveLength(1);
+  await other.close();
   await again.close();
 });
 
-it('permits the authorization preflight only on tile reads, without credentials or wildcard access', async () => {
+it('permits the preflight only on tiles and on the own hero, without credentials or wildcard access', async () => {
   const { app, key } = await setup();
   const url = tile('a'.repeat(64));
   const headers = {
@@ -95,7 +107,17 @@ it('permits the authorization preflight only on tile reads, without credentials 
     expect(denied.statusCode).toBe(403);
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
   }
-  for (const endpoint of ['', '/maps/current', '/campaigns/export', '/library', '/library/srd/monsters', '/readiness']) {
+  for (const [endpoint, method, names] of [['/hero', 'GET', 'authorization'], ['/hero/texts', 'PUT', 'authorization,content-type,x-hero-root'], ['/hero/books', 'PUT', 'authorization, content-type, x-hero-root']] as const) {
+    const ask = { 'access-control-request-method': method, 'access-control-request-headers': names };
+    expect((await request(path + endpoint, ask)).headers).toMatchObject({ 'access-control-allow-origin': sheet, 'access-control-allow-methods': method });
+    for (const change of [{ ...ask, origin: foreign[0]! }, { ...ask, 'access-control-request-method': 'DELETE' }, { ...ask, 'access-control-request-headers': 'cookie' }]) {
+      expect((await request(path + endpoint, change)).statusCode).toBe(403);
+    }
+    // The origin opens nothing without the key of the seat, and the sheet can read why.
+    const denied = await app.inject({ method, url: path + endpoint, headers: { origin: sheet, host }, payload: method === 'PUT' ? {} : undefined });
+    expect([denied.statusCode, denied.headers['access-control-allow-origin']]).toEqual([401, sheet]);
+  }
+  for (const endpoint of ['/hero/files', '', '/maps/current', '/campaigns/export', '/library', '/library/srd/monsters', '/readiness']) {
     for (const method of ['GET', 'OPTIONS', 'POST'] as const) {
       const denied = await app.inject({ method, url: path + endpoint, headers: { ...headers, ...auth(key) } });
       expect(denied.statusCode).toBe(403);

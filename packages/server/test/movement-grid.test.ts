@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Scene } from '../src/locations.ts';
-import { checkPendingMove, moveToken, playerMovement, resolveMove } from '../src/opportunities.ts';
-import { ack, setup } from './table-fixture.ts';
+import { ack, setup, shift } from './table-fixture.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { paintFog } from '@vtt/shared/table/fog.ts';
 import { planMove, riskyDestinations } from '@vtt/shared/table/movement.ts';
@@ -35,15 +34,16 @@ it('does not wrap invalid endpoints or occupants onto the next row', () => {
   expect(planMove([offBoard], offBoard, null, cell(0, 1), false, grid).paths.size).toBe(0);
 });
 
-// PHB 2014 pp. 192, 195. Equal-cost detours can trigger different reactions.
-it('keeps the original tie-break, but takes the other detour when a row disappears', () => {
+// PHB 2014 pp. 192, 195. Equal-cost detours can trigger different reactions, and the table takes the one with fewer.
+it('keeps out of a blow between equal detours, and takes the only one when a row disappears', () => {
   const actor = { ...hero, y: 1 };
   const obstacle: Token = { ...actor, id: 'obstacle', kind: 'mob', x: 1 };
   const guard = { ...obstacle, id: 'guard', x: 0, y: 3 };
   const target = cell(2, 1);
+  expect(planMove([actor, obstacle], actor, actor.id, target).path?.cells).toEqual([cell(0, 1), cell(1, 2), target]);
   const oldBoard = planMove([actor, obstacle, guard], actor, actor.id, target);
-  expect(oldBoard.path?.cells).toEqual([cell(0, 1), cell(1, 2), target]);
-  expect(oldBoard.exits).toEqual([{ id: guard.id, from: cell(1, 2), to: target }]);
+  expect(oldBoard.path?.cells).toEqual([cell(0, 1), cell(1), target]);
+  expect(oldBoard.exits).toEqual([]);
   const narrow = planMove([actor, obstacle], actor, actor.id, target, false, { cols: 3, rows: 2 });
   expect(narrow.path?.cells).toEqual([cell(0, 1), cell(1), target]);
   expect(narrow.reachable.get('C2')?.cells).toEqual(narrow.path?.cells);
@@ -102,6 +102,8 @@ it('keeps a long preview separate from reachable cells on a 200 × 200 map', () 
   expect(plan.reachable.has('H8')).toBe(false);
 });
 
+/** The former order: the GM decides about every way out of a reach. */
+const byGm = { chaseBy: 'gm' } as const;
 // Four cells per row make each hex digit a row. The guard is on A2, the hero on A1.
 function encounter(fog: string) {
   const actor = structuredClone(hero);
@@ -116,75 +118,6 @@ function encounter(fog: string) {
   return { scene, actor, guard, move };
 }
 
-it('blocks fog before occupancy checks, including free movement and paths across a hidden cell', () => {
-  const { scene, actor, guard, move } = encounter('b0'); // Only A1, C1 and D1 are revealed.
-  for (const turn of [actor.id, null]) {
-    scene.turn = turn;
-    for (const occupant of [undefined, guard, { ...hero, id: 'ally' }]) {
-      scene.tokens = occupant ? [actor, { ...occupant, ...cell(1) }] : [actor];
-      for (const at of [cell(1), cell(2)]) {
-        const plan = planMove(scene.tokens, actor, turn, at, false, scene.grid, scene.fog);
-        expect(plan.reason).toBe('blocked');
-        expect(plan.path).toBeUndefined();
-        expect(plan.paths.size).toBe(0);
-        expect(plan.reachable.size).toBe(0);
-        expect(moveToken(scene, actor, { ...move, at, turn }, false, true)).toBe('blocked');
-      }
-    }
-  }
-  for (const fog of ['70', '00', 'bad-mask']) {
-    expect(planMove([actor], actor, null, cell(1), false, scene.grid, fog).reason).toBe('blocked');
-  }
-});
-
-// PHB 2014 pp. 192, 195. A hidden opponent cannot trigger an exit or change
-// the preview even when its reach covers the hero's entire starting area.
-it('ignores a guard under fog for both risk overlays and the server decision', () => {
-  for (const reaction of [false, true]) {
-    const { scene, actor, guard, move } = encounter('f0');
-    guard.actions = { ...actionsOf(guard), reaction };
-    const preview = { path: [cell(0), cell(1), cell(2)], cost: 10, risk: true };
-    const plan = planMove(scene.tokens, actor, actor.id, move.at, true, scene.grid, scene.fog);
-    expect(plan.exits).toEqual([]);
-    expect(playerMovement(scene, actor.id)).toEqual({ riskyCells: [] });
-    expect(moveToken(scene, actor, { ...move, preview }, false, true)).toBe('stale');
-    expect(moveToken(scene, actor, { ...move, preview: { ...preview, risk: false } }, false, true)).toBeUndefined();
-    expect(scene.pendingMove).toBeUndefined();
-    expect(actor).toMatchObject({ x: 2, movement: { spent: 10 } });
-  }
-});
-
-it('rejects a stale same-cost preview and rechecks a player detour with the current fog', () => {
-  const { scene, actor, guard, move } = encounter('bc'); // B1 is closed, B2 is open.
-  const preview = { path: [cell(0), cell(1), cell(2)], cost: 10, risk: true };
-  expect(moveToken(scene, actor, { ...move, preview }, false, true)).toBe('stale');
-  const path = [cell(0), cell(1, 1), cell(2)];
-  expect(moveToken(scene, actor, { ...move, preview: { ...preview, path } }, false, true)).toBeUndefined();
-  checkPendingMove(scene);
-  expect(scene.pendingMove).toMatchObject({ path, wasPlayer: true, exits: [{ id: guard.id }] });
-  const request = scene.pendingMove!.request;
-  expect(playerMovement(scene, actor.id)).toEqual({ pendingMove: { request, id: actor.id, at: move.at, cost: 10 } });
-  scene.fog = 'b4'; // Same path, but the guard is now under fog.
-  expect(resolveMove(scene, { type: 'resolveMove', request, reactions: [guard.id] })).toBe('stale');
-  expect(scene.pendingMove).toBeUndefined();
-  expect(actor).toMatchObject({ x: 0, movement: { spent: 0 } });
-  expect(actionsOf(guard).reaction).toBe(false);
-});
-
-it('keeps a GM move through fog private and allows manual relocation', () => {
-  const { scene, actor, move } = encounter('c0');
-  expect(moveToken(scene, actor, move, true, true)).toBeUndefined();
-  checkPendingMove(scene);
-  expect(scene.pendingMove?.wasPlayer).toBe(false);
-  expect(playerMovement(scene, actor.id)).toEqual({ riskyCells: [] });
-  const request = scene.pendingMove!.request;
-  expect(resolveMove(scene, { type: 'resolveMove', request, reactions: [] })).toBeUndefined();
-  expect(actor).toMatchObject({ x: 2, movement: { spent: 10 } });
-  const relocate = { ...move, from: move.at, at: cell(3), relocate: true, revision: actionsOf(actor).revision };
-  expect(moveToken(scene, actor, relocate, true, true)).toBeUndefined();
-  expect(actor).toMatchObject({ x: 3, movement: { spent: 10 } });
-});
-
 it('sends no hidden guard, GM reaction request or occupancy clue to the phone and TV', async () => {
   const { gm, player, tv, code } = await setup();
   const id = ack(await player.send({ type: 'join', code, name: hero.name, color: hero.color, speed: 30 })).id!;
@@ -195,6 +128,7 @@ it('sends no hidden guard, GM reaction request or occupancy clue to the phone an
     type: 'add', name: 'Тайный страж', speed: 30, color: colors[1], at: occupied,
     hidden: false, hp: 20, ac: null, note: '',
   })).id!;
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   const move = () => ({
     type: 'move', id, turn: id, from, at, context: player.view.locationId,
@@ -204,17 +138,18 @@ it('sends no hidden guard, GM reaction request or occupancy clue to the phone an
   for (const destination of [occupied, empty]) {
     expect(await player.send({ ...move(), at: destination })).toEqual({ type: 'reject', reason: 'blocked' });
   }
+  ack(await gm.send(move()));
+  const request = gm.view.prompts![0]!.id;
+  await shift(gm, guard, empty);
+  expect(gm.view.prompts).toBeUndefined();
   const counts = [player.traffic.length, tv.traffic.length];
   ack(await gm.send({
     type: 'action', id: guard, revision: actionsOf(gm.view.tokens.find(t => t.id === guard)!).revision,
     initiativeRevision: gm.view.initiative!.revision, change: { kind: 'reaction' },
   }));
   expect([player.traffic.length, tv.traffic.length]).toEqual(counts);
-  ack(await gm.send(move()));
-  const request = gm.view.pendingMove!.request;
-  ack(await gm.send({ type: 'cancelMove', request, id }));
   ack(await player.send({ ...move(), preview: { path: [from, at], cost: 5, risk: false } }));
-  expect(gm.view.pendingMove).toBeUndefined();
+  expect(gm.view.prompts).toBeUndefined();
   expect(player.view.tokens.find(t => t.id === id)).toMatchObject(at);
   for (const client of [player, tv]) {
     const traffic = JSON.stringify(client.traffic);

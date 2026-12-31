@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { initiativeInput, initiativeResult } from '@vtt/shared/table/collection.ts';
 import { collect } from '../src/collection.ts';
-import { currentScene, loadCampaign } from '../src/locations.ts';
+import { currentScene, loadCampaign, type Scene } from '../src/locations.ts';
+
+const begin = (scene: Scene): NonNullable<Scene['initiativeCall']> => scene.initiativeCall = { id: randomUUID(), revision: 0, entries: {}, muster: { from: scene.id, stay: true } };
 
 // PHB 2014 p. 189. The GM can apply one check to identical creatures
 // while preserving separate turns and reactions for each of them.
@@ -14,8 +17,7 @@ it('uses an unmodified initiative check once and accepts the same total for its 
   scene.tokens = [first, second];
   const send = (cmd: Parameters<typeof collect>[3]) => collect(campaign, scene, { role: 'gm' }, cmd);
   const context = scene.id;
-  expect(send({ type: 'collectInitiative', context, revision: scene.revision })).toBeUndefined();
-  const call = scene.initiativeCall!;
+  const call = begin(scene);
   const base = { type: 'initiativeRoll', context, previous: null, call: call.id } as const;
   expect(send({ ...base, id: first.id, roll: { kind: 'digital', mode: 'normal' } })).toBeUndefined();
   const check = call.entries[first.id]!;
@@ -42,8 +44,7 @@ it('accepts a digital initiative of 999 and rejects an overflow without recordin
 
   const send = (cmd: Parameters<typeof collect>[3]) => collect(campaign, scene, { role: 'gm' }, cmd);
   const context = scene.id;
-  expect(send({ type: 'collectInitiative', context, revision: scene.revision })).toBeUndefined();
-  const call = scene.initiativeCall!;
+  const call = begin(scene);
   // A legal +999 modifier overflows with every possible face.
   const roll = initiativeInput.parse({ kind: 'digital', mode: 'normal', bonus: 999 });
   expect(send({ type: 'initiativeRoll', context, id, call: call.id, previous: null, roll })).toBe('invalid');

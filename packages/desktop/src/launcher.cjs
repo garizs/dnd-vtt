@@ -1,4 +1,5 @@
 'use strict';
+const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { createServer } = require('node:net');
@@ -11,13 +12,19 @@ const unpack = require('./runtime.cjs');
 
 const lock = createServer(socket => socket.destroy());
 async function start() {
+  const args = process.argv.slice(2);
+  // The table process of a running program. The first process holds the lock and has unpacked the files.
+  if (args[0] === '--table') {
+    createRequire(join(args[1], 'bootstrap.cjs'))('./table.mjs');
+    return;
+  }
   const home = resolve(process.env.LOCALAPPDATA, 'DndVtt');
   // A second process must never load a stale snapshot and then save over a live party.
   const pipe = String.raw`\\.\pipe\DndVtt-` + hash(home.toLowerCase());
   await new Promise((ok, fail) => lock.once('error', fail).listen(pipe, ok));
   const dir = unpack(home, Buffer.from(getRawAsset('runtime')));
   const { run } = createRequire(join(dir, 'bootstrap.cjs'))('./server.mjs');
-  await run(home, process.argv.slice(2));
+  await run(home, args, options => spawn(process.execPath, ['--table', dir], options));
 }
 
 start().catch(error => {

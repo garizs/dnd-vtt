@@ -11,6 +11,8 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import cp from 'node:child_process';
 import { scratch } from './scratch.mjs';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { shows } from '../../spikes/server/find.ts';
 
 const output = resolve(import.meta.dirname, '../../../work/windows');
 const tmp = scratch(output, 'reopen-', true);
@@ -51,7 +53,7 @@ try {
     const page = await context.newPage();
     const ack = page.waitForResponse(r => r.url() === origin + '/api/table/desktop-ready');
     const [receipt] = await Promise.all([ack, page.goto(url)]);
-    await page.getByTestId('broadcast-open').waitFor();
+    await page.getByTestId(testId('next-gm')).waitFor();
     assert.equal(receipt.status(), 204);
     assert.equal(page.url(), origin + '/gm');
     console.log('Authorized disposable GM tab', index, 'ready (204)');
@@ -69,8 +71,8 @@ try {
   for (const address of [initial, repeat, origin, origin + '/gm']) {
     const guest = await browser.newPage();
     await guest.goto(address);
-    await guest.getByText(/Для входа откройте окно приложения/).waitFor();
-    assert.equal(await guest.getByTestId('broadcast-open').count(), 0);
+    await shows(guest, 'entry-hint', /Для входа откройте окно приложения/).waitFor();
+    assert.equal(await guest.getByTestId(testId('next-gm')).count(), 0);
     await guest.close();
   }
   console.log('OK: M and Enter after closing, both tickets single-use, public URLs have no control.', versions[0]);

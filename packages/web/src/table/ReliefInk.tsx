@@ -1,7 +1,9 @@
 import { memo, useId, useMemo } from 'react';
 import { defaultGrid, inBounds, type Cell, type Grid, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { span } from '@vtt/shared/table/footprint.ts';
+import { visibleCell } from '@vtt/shared/table/fog.ts';
 import { edgeKey, heightKey, spansExcluded, type Relief, type ReliefKind } from '@vtt/shared/table/relief.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import { msg } from './i18n.ts';
 import { atHeight, edgeCells, neighbours, obstacle } from './relief-draft.ts';
 import './relief-ink.css';
@@ -13,8 +15,9 @@ export const edgeNames = {
 } satisfies Record<ReliefKind, string>;
 export const signedFeet = (height: number) => msg`${height > 0 ? '+' : ''}${height} фт`;
 
-export function routeNote(value: Relief, start: Cell, at: Cell, side: number, grid: Grid, fog?: string, path?: Cell[]) {
-  if (spansExcluded(value, at, side)) return msg('Здесь нет места для фигуры в границах поля.');
+/** The edge that stands in the way, or what the way leads over. */
+function edgeNote(value: Relief, start: Cell, at: Cell, side: number, grid: Grid, fog?: string, path?: Cell[]) {
+  if (spansExcluded(value, at, side)) return msg('Здесь не поместиться');
   const hit = obstacle(value, start, at, side, grid, fog);
   const transitions = new Set<ReliefKind>();
   for (let i = 1; path && i < path.length; i++) {
@@ -27,22 +30,30 @@ export function routeNote(value: Relief, start: Cell, at: Cell, side: number, gr
   }
   if (hit) {
     const name = edgeNames[hit.kind];
-    const edge = hit.difference ? msg`${name} · перепад ${hit.difference} фт` : name;
-    if (transitions.has('stairs')) return msg`${edge}. Путь по лестнице.`;
-    return path ? msg`${edge}. Путь в обход.` : msg`${edge}. Прямой шаг закрыт.`;
+    const edge = hit.difference ? msg`${name} ${hit.difference} фт` : name;
+    if (transitions.has('stairs')) return msg`${edge}, по лестнице`;
+    return path ? msg`${edge}, в обход` : edge;
   }
-  const height = atHeight(value, at);
-  if (transitions.has('steep')) return msg('Крутой склон · трудная местность');
-  if (transitions.has('stairs')) return msg`Лестница · высота у цели ${signedFeet(height)}`;
-  if (height || atHeight(value, start)) return msg`Высота у цели ${signedFeet(height)}`;
+  if (transitions.has('steep')) return msg('Крутой склон');
+  if (transitions.has('stairs')) return msg`Лестница ${signedFeet(atHeight(value, at))}`;
+}
+/** The same for reading, before anything is refused: then the height of the place is told too, unless the fog hides it. */
+export function routeNote(value: Relief, start: Cell, at: Cell, side: number, grid: Grid, fog?: string, path?: Cell[]) {
+  const height = atHeight(value, at), known = !fog || visibleCell(fog, grid, at);
+  return edgeNote(value, start, at, side, grid, fog, path) ?? (known && (height || atHeight(value, start)) ? msg`Высота ${signedFeet(height)}` : undefined);
 }
 
-export function ReliefNote({ actor, view, at, path }: { actor: Token; view: View; at: Cell; path?: Cell[] }) {
-  const relief = view.ground?.relief ?? view.terrain?.relief;
-  if (!relief) return null;
-  const note = routeNote(relief, actor, at, span(actor), view.grid ?? defaultGrid, view.self ? view.fog : undefined, path);
-  return note ? <small className="relief-note" data-testid="relief-note">{note}</small> : null;
+const reliefOf = (view: View) => view.ground?.relief ?? view.terrain?.relief;
+const told = (note: typeof edgeNote, view: View, actor: Token, at: Cell, path?: Cell[]) => {
+  const relief = reliefOf(view);
+  return relief && note(relief, actor, at, span(actor), view.grid ?? defaultGrid, view.self ? view.fog : undefined, path);
+};
+/** What of the relief is to blame for the refusal, in words. A height alone closes no way. The player hears only of what is open to him. */
+export function reliefWords(view: View, actor: Token, at: Cell, path?: Cell[]): string | undefined {
+  return told(edgeNote, view, actor, at, path);
 }
+/** A refusal and then the edge that stands in the way. */
+export const withRelief = (refusal: string, words: string | undefined) => words ? refusal.replace(/\.?$/, '. ') + words : refusal;
 
 function seam(key: string, kind: ReliefKind, value: Relief, editing?: boolean) {
   const [a, b] = edgeCells(key);
@@ -257,10 +268,10 @@ export const ReliefInk = memo(function ReliefInk({ value, grid, editing, highlig
     return path;
   }, [value, grid]);
   return <svg className={'relief-ink' + (editing ? ' editing' : '')} viewBox={'0 0 ' + grid.cols + ' ' + grid.rows}
-    preserveAspectRatio="none" aria-hidden="true" data-testid="relief-ink">
+    preserveAspectRatio="none" aria-hidden="true" data-testid={testId('relief-ink')} data-editing={editing || undefined}>
     {above && <path d={above} fill={editing ? '#ffc13e' : '#ffc14b'} opacity={editing ? .44 : .18} />}
     {below && <path d={below} fill={editing ? '#4799fb' : '#5294ff'} opacity={editing ? .45 : .22} />}
-    {lowerRim && <path d={lowerRim} className="zone-rim low" />}
+    {lowerRim && <path d={lowerRim} className="zone-rim low" data-testid={testId('relief-low-rim')} />}
     {outline && (editing ? <path d={outline} className="zone-rim" /> :
       <path d={outline} stroke="#ffedb1" strokeWidth=".03" opacity=".85" />)}
     {holes && <>
@@ -268,7 +279,7 @@ export const ReliefInk = memo(function ReliefInk({ value, grid, editing, highlig
         <rect width=".6" height=".6" fill="#081114" fillOpacity=".63" />
         <path d="M0 .6L.6 0" stroke="#f7cdae" strokeOpacity=".55" strokeWidth=".05" />
       </pattern></defs>
-      <path d={holes} fill={'url(#' + stripes + ')'} data-testid="relief-excluded" />
+      <path d={holes} fill={'url(#' + stripes + ')'} data-testid={testId('relief-excluded')} />
     </>}
     {value.bounds && <rect {...value.bounds} stroke="#95fcdc" strokeWidth=".07" fill="none" />}
     <g className="relief-seams">
@@ -290,3 +301,14 @@ export const ReliefInk = memo(function ReliefInk({ value, grid, editing, highlig
     })}
   </svg>;
 });
+
+/** Somebody is led to this cell. */
+export type ReliefWay = { actor: Token; at: Cell };
+/** The relief of a map in play. Everybody sees it while a way is chosen, the television when the GM has said so. */
+export function ReliefView({ view, way }: { view: View; way?: ReliefWay }) {
+  const relief = reliefOf(view), grid = view.grid ?? defaultGrid, own = !!way && way.actor.id === view.self;
+  if (!relief || !way && !(relief.show && !view.self && view.terrainRevision == null)) return null;
+  const hit = way && obstacle(relief, way.actor, way.at, span(way.actor), grid, view.self ? view.fog : undefined);
+  // Under the mouse of the GM the cell changes all the time, and the heights do not jump out of its way.
+  return <ReliefInk value={relief} grid={grid} highlight={hit?.key} {...(own && { avoid: way.at, side: span(way.actor) })} />;
+}

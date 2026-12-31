@@ -23,4 +23,3 @@
 .signal-anchor .signal-label > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
 .display .signal-label { font-size: var(--tv-text); }
 .display .signal-anchor { --arrow: clamp(1.35em, 55cqw / var(--cols), 2em); }
-.phone .signal-label { font-size: clamp(14px, 1.8cqw, 18px); }

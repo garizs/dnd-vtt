@@ -6,11 +6,14 @@ export function listenForCommands(reopen, done, input = process.stdin, signals =
   const stop = () => lines.close();
   signals.on('SIGINT', stop);
   signals.on('SIGTERM', stop);
+  // The window was closed. Windows gives a few seconds after this signal.
+  signals.on('SIGHUP', stop);
   lines.on('SIGINT', stop);
   lines.once('close', () => {
     input.unref?.();
     signals.off('SIGINT', stop);
     signals.off('SIGTERM', stop);
+    signals.off('SIGHUP', stop);
     done();
   });
   lines.on('line', line => {

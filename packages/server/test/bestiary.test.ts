@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { monsterDetails, searchMonsters } from '../src/srd/catalog.ts';
-import { monsters } from '../src/srd/monsters.ts';
-import { monsterAliases, monsterNames, monsterTypes } from '../src/srd/russian.ts';
+import { bookCreatures } from '@garizs/dnd-core/book';
+import { creatureCards, creatureTypeNames } from '@garizs/dnd-core/data/creatureCards';
+import { creatures } from '@garizs/dnd-core/data/creatures';
 import { creature, monsterId, sizeNames } from '@vtt/shared/table/bestiary.ts';
 import { libraryInput } from '@vtt/shared/table/library.ts';
 import { command, defaultReach } from '@vtt/shared/table/protocol.ts';
@@ -10,16 +11,22 @@ it('offers every Russian SRD 5.1 card as a valid local template', () => {
   // SRD 5.1, pp. 261–357, 366–403. Alternate forms belong to their base creature.
   const rows = searchMonsters('');
   expect(new Set(rows.map(row => row.id)).size).toBe(317);
-  expect(rows).toHaveLength(monsters.length);
+  expect(rows).toHaveLength(bookCreatures.length);
   expect(new Set(rows.map(row => row.name)).size).toBe(rows.length);
-  expect(Object.keys(monsterNames).sort()).toEqual(rows.map(row => row.english).sort());
-  expect(Object.keys(monsterAliases).every(key => Object.hasOwn(monsterNames, key))).toBe(true);
-  expect(new Set(rows.map(row => row.type))).toEqual(new Set(Object.values(monsterTypes)));
+  // Числа и карточки лежат в Core один раз: у каждой записи ровно одна карточка, и русское имя у них одно.
+  expect(Object.keys(creatureCards)).toEqual(Object.keys(creatures));
+  for (const { id, english, name } of rows) expect([creatureCards[id]!.english, creatureCards[id]!.text.split('\n')[0]], id).toEqual([english, name]);
+  expect(new Set(rows.map(row => row.type))).toEqual(new Set(Object.values(creatureTypeNames)));
   expect(new Set(rows.map(row => row.size))).toEqual(new Set(Object.values(sizeNames)));
   for (const row of rows) {
     expect(monsterId.parse(row.id)).toBe(row.id);
     expect(row.name).toMatch(/[А-ЯЁ]/);
-    const { mob, summary, text } = monsterDetails(row.id)!;
+    const { mob, summary, text, record, traits } = monsterDetails(row.id)!;
+    expect(record.id).toBe(row.id);
+    expect(row.family === 'swarm' || row.family === record.type, row.id).toBe(true);
+    // Every trait of the record has its words, in the same order, and none is left over.
+    expect(traits.map(trait => trait.name.replace(/ \(.*$/, '')), row.id).toEqual((record.traits ?? []).map(trait => trait.name.replace(/ \(.*$/, '')));
+    expect(traits.every(trait => trait.text), row.id).toBe(true);
     expect(summary).toEqual(row);
     expect(text.length).toBeGreaterThan(100);
     expect(text).toMatch(/\nКласс Доспеха \d+[^\n]*\nХиты \d+/);
@@ -30,7 +37,7 @@ it('offers every Russian SRD 5.1 card as a valid local template', () => {
     const placement = command.parse({ ...mob, type: 'add', at: { x: 1, y: 1 }, count: 12, hidden: true });
     expect(placement.type === 'add' && placement.creature?.srd).toBe(row.id);
     expect(mob.name.length).toBeLessThanOrEqual(29);
-    expect(mob.creature?.initiative).toBe(Math.floor((monsters.find(m => m.id === row.id)!.stats[1]! - 10) / 2));
+    expect(mob.creature?.initiative).toBe(Math.floor((bookCreatures.find(m => m.id === row.id)!.stats[1]! - 10) / 2));
   }
 });
 
@@ -39,7 +46,7 @@ it('offers every Russian SRD 5.1 card as a valid local template', () => {
 it('matches the actual playable values to all 317 printed blocks and 514 attacks', () => {
   let rolls = 0;
   expect(defaultReach).toBe(5);
-  for (const entry of monsters) {
+  for (const entry of bookCreatures) {
     const { summary, mob, text } = monsterDetails(entry.id)!;
     const printed = entry.text.split('Variant:')[0]!;
     const at = entry.id + ', SRD 5.1 p. ' + entry.page;

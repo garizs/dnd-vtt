@@ -25,7 +25,7 @@ it('пустая строка, пробелы и неизвестные кома
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
-it.each(['SIGINT', 'SIGTERM', 'readline'])('штатное завершение ровно один раз · %s', event => {
+it.each(['SIGINT', 'SIGTERM', 'SIGHUP', 'readline'])('штатное завершение ровно один раз · %s', event => {
   const { input, signals, open, stop, lines } = prompt();
   if (event === 'readline') lines.emit('SIGINT');
   else signals.emit(event);
@@ -35,4 +35,5 @@ it.each(['SIGINT', 'SIGTERM', 'readline'])('штатное завершение 
   expect(stop).toHaveBeenCalledTimes(1);
   expect(signals.listenerCount('SIGINT')).toBe(0);
   expect(signals.listenerCount('SIGTERM')).toBe(0);
+  expect(signals.listenerCount('SIGHUP')).toBe(0);
 });

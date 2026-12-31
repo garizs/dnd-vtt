@@ -1,6 +1,12 @@
+import { excludedCell, heightKey, spansRelief } from '@garizs/dnd-core/geometry/relief';
 import { z } from 'zod';
 import { revealedCells } from './fog.ts';
-import type { Cell, Grid } from './protocol.ts';
+import { span } from './footprint.ts';
+import type { Cell, Grid, Token } from './protocol.ts';
+// Which transitions let a figure through is explained in docs/terrain.md.
+export {
+  compileRelief, edgeKey, excludedCell, heightKey, reliefFits, reliefStep, spansExcluded, spansRelief,
+} from '@garizs/dnd-core/geometry/relief';
 
 type Board = Pick<Grid, 'cols' | 'rows'>;
 // Editor limits, independent of rulebook distances. Only one canonical key
@@ -35,37 +41,9 @@ export const reliefSchema = z.strictObject({
 }).refine(r => !r.quick || Object.keys(r.quick).every(k => Object.hasOwn(r.edges, k)));
 export type Relief = z.infer<typeof reliefSchema>;
 
-export const heightKey = ({ x, y }: Cell) => `${x},${y}`;
-export const edgeKey = (a: Cell, b: Cell) => a.x === b.x
-  ? `${a.x},${Math.min(a.y, b.y)},S` : `${Math.min(a.x, b.x)},${a.y},E`;
-
 export function hasRelief(layer: Relief): boolean {
   return !!(layer.bounds || Object.keys(layer.heights).length || Object.keys(layer.edges).length
     || layer.excluded && Object.keys(layer.excluded).length);
-}
-
-export function spansExcluded(layer: Relief | undefined, at: Cell, side = 1): boolean {
-  const bounds = layer?.bounds;
-  if (bounds && (at.x < bounds.x || at.y < bounds.y
-      || at.x + side > bounds.x + bounds.width || at.y + side > bounds.y + bounds.height)) return true;
-  if (layer?.excluded) {
-    for (let y = at.y; y < at.y + side; y++) for (let x = at.x; x < at.x + side; x++) {
-      if (layer.excluded[`${x},${y}`]) return true;
-    }
-  }
-  return false;
-}
-export const excludedCell = (layer: Relief | undefined, at: Cell) => spansExcluded(layer, at);
-
-export function reliefFits(relief: Relief, board: Board) {
-  function fits(key: string) {
-    const [x, y, direction] = key.split(',');
-    return Number(x) + Number(direction === 'E') < board.cols && Number(y) + Number(direction === 'S') < board.rows;
-  }
-  const { bounds, excluded } = relief;
-  if (bounds && (bounds.x + bounds.width > board.cols || bounds.y + bounds.height > board.rows)) return false;
-  if (excluded && !Object.keys(excluded).every(fits)) return false;
-  return Object.keys(relief.heights).every(fits) && Object.keys(relief.edges).every(fits);
 }
 
 /** No owner metadata, no empty layer revealing a hidden edit, no transition
@@ -95,105 +73,41 @@ export function visibleRelief(source: Relief | undefined, board: Board, fog?: st
   if (hasRelief(result)) return result;
 }
 
-// Transition policy is defined by the GM in docs/terrain.md. Elevation alone
-// does not block movement. A one-way pass can be straddled while crossing it.
-function closed(kind: ReliefKind | undefined) {
-  return kind === 'ledge' || kind === 'cliff' || kind === 'ask';
+/** The two cells an edge lies between. */
+export function edgeCells(key: string): [Cell, Cell] {
+  const [x, y, side] = key.split(','), a = { x: Number(x), y: Number(y) };
+  return [a, side === 'E' ? { x: a.x + 1, y: a.y } : { x: a.x, y: a.y + 1 }];
 }
-export function spansRelief(relief: Relief, at: Cell, side: number) {
-  if (spansExcluded(relief, at, side)) return true;
-  if (side === 1) return false;
-  const { edges } = relief;
-  const right = at.x + side - 1, bottom = at.y + side - 1;
-  for (let y = at.y; y <= bottom; y++) for (let x = at.x; x <= right; x++) {
-    if (x < right && closed(edges[`${x},${y},E`])) return true;
-    if (y < bottom && closed(edges[`${x},${y},S`])) return true;
-  }
-  return false;
-}
-
-// Low four bits are blocked directions. High four bits are steep crossings.
-// Each footprint translates as a whole. The same edge may be seen by several
-// cells of the mover, but bitwise union charges the crossing only once.
-const east = 1, south = 2, west = 4, north = 8;
-const outside = 1 << 8, straddles = 1 << 9;
-const both = (directions: number) => directions | (directions << 4);
-function flag(kind: ReliefKind | undefined, direction: number, reverse: boolean) {
-  if (!kind) return 0;
-  if (closed(kind) || kind === (reverse ? 'forward' : 'back')) return direction;
-  return kind === 'steep' ? direction << 4 : 0;
-}
-function anchor(edges: Relief['edges'], x: number, y: number, side: number) {
-  let bits = 0;
-  for (let j = y; j < y + side; j++) for (let i = x; i < x + side; i++) {
-    bits |= flag(edges[`${i},${j},E`], east, false) | flag(edges[`${i - 1},${j},E`], west, true)
-      | flag(edges[`${i},${j},S`], south, false) | flag(edges[`${i},${j - 1},S`], north, true);
-  }
-  return bits;
-}
-type Step = 'open' | 'blocked' | 'difficult';
-function step(mask: (x: number, y: number) => number, from: Cell, to: Cell): Step {
-  const dx = to.x - from.x, dy = to.y - from.y;
-  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return 'blocked';
-  const h = dx > 0 ? east : dx < 0 ? west : 0;
-  const v = dy > 0 ? south : dy < 0 ? north : 0;
-  let bits = mask(from.x, from.y) & both(h | v);
-  // At a corner require both possible orders of crossing the two axes.
-  // Otherwise an oblique step could avoid the end of a cliff or a steep edge.
-  if (h && v) {
-    const across = mask(to.x, from.y), along = mask(from.x, to.y);
-    if ((across | along) & outside) return 'blocked';
-    bits |= (across & both(v)) | (along & both(h));
-  }
-  return bits & 15 ? 'blocked' : bits ? 'difficult' : 'open';
-}
-
-// Direct single-step preview for the GM's cursor and the obstacle hint.
-export function reliefStep(relief: Relief | undefined, from: Cell, to: Cell, side = 1): Step {
-  if (!relief) return 'open';
-  if (spansRelief(relief, to, side)) return 'blocked';
-  return step((x, y) => spansExcluded(relief, { x, y }, side) ? outside : anchor(relief.edges, x, y, side), from, to);
-}
-
-/** Apply each marked feature to the top-left positions of figures touching
- * it. The search can then check the entire footprint in constant time even
- * for an 8 × 8 mover on a 200 × 200 board. */
-export function compileRelief(relief: Relief | undefined, grid: Board, side: number) {
-  if (!relief) return;
-  const { edges, bounds, excluded } = relief;
-  const keys = Object.keys(edges);
-  if (!keys.length && !bounds && !excluded) return;
-  const { cols, rows } = grid;
-  const flags = new Uint16Array(cols * rows);
-  function cover(x: number, y: number, bits: number, dx = 0, dy = 0) {
-    if (!bits) return;
-    const left = Math.max(0, x + dx + 1 - side), right = Math.min(x, cols - side);
-    const top = Math.max(0, y + dy + 1 - side), bottom = Math.min(y, rows - side);
-    for (let j = top; j <= bottom; j++) for (let i = left; i <= right; i++) flags[j * cols + i]! |= bits;
-  }
-  for (const key of keys) {
-    const kind = edges[key];
-    const [col, row, direction] = key.split(',');
-    const x = Number(col), y = Number(row);
-    const dx = direction === 'E' ? 1 : 0, dy = 1 - dx;
-    cover(x, y, flag(kind, dx ? east : south, false));
-    cover(x + dx, y + dy, flag(kind, dx ? west : north, true));
-    // The intersection of the two sets of anchors spans a closed edge.
-    if (side > 1 && closed(kind)) cover(x, y, straddles, dx, dy);
-  }
-  if (bounds) {
-    const right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      if (x < bounds.x || x + side > right || y < bounds.y || y + side > bottom) flags[y * cols + x]! |= outside;
-    }
-  }
-  if (excluded) for (const key of Object.keys(excluded)) {
-    const [x, y] = key.split(',');
-    cover(Number(x), Number(y), outside);
-  }
-  const mask = (x: number, y: number) => flags[y * cols + x]!;
-  return {
-    blocked: (key: number) => !!(flags[key]! & (outside | straddles)),
-    step: (from: Cell, to: Cell) => step(mask, from, to),
+/** Cells back at height 0, with every edge around them that divides nothing any more. */
+export function levelled(value: Relief, cells: readonly Cell[]): Relief {
+  const gone = new Set(cells.map(heightKey));
+  const heights = Object.fromEntries(Object.entries(value.heights).filter(([key]) => !gone.has(key)));
+  const at = (p: Cell) => heights[heightKey(p)] ?? 0;
+  const stays = (key: string) => {
+    const [a, b] = edgeCells(key);
+    return !gone.has(heightKey(a)) && !gone.has(heightKey(b)) || at(a) !== at(b);
   };
+  const { quick, ...rest } = value;
+  return { ...rest, heights, edges: Object.fromEntries(Object.entries(value.edges).filter(([key]) => stays(key))),
+    ...(quick && { quick: Object.fromEntries(Object.entries(quick).filter(([key]) => stays(key))) }) };
+}
+/** Only what lies on a smaller board. */
+export function croppedRelief(value: Relief, { cols, rows }: Board): Relief {
+  const on = ({ x, y }: Cell) => x < cols && y < rows, inside = (key: string) => key.split(',').length === 3 ? edgeCells(key).every(on) : on(edgeCells(key)[0]);
+  const keep = <T>(rows: Record<string, T>) => Object.fromEntries(Object.entries(rows).filter(([key]) => inside(key)));
+  const { bounds, quick, excluded, ...rest } = value;
+  const width = bounds ? Math.min(bounds.width, cols - bounds.x) : 0, height = bounds ? Math.min(bounds.height, rows - bounds.y) : 0;
+  return { ...rest, heights: keep(value.heights), edges: keep(value.edges), ...(quick && { quick: keep(quick) }), ...(excluded && { excluded: keep(excluded) }),
+    ...(bounds && width > 0 && height > 0 && { bounds: { ...bounds, width, height } }) };
+}
+
+/** Under whom a ledge or the end of the field would run. A mob of a wave stands on its cells already, though nobody sees it on the map.
+ * wave: the number of that wave. */
+export function reliefUnder(relief: Relief, { tokens, waves = [] }: { tokens: readonly Token[]; waves?: readonly { number: number; tokens: readonly Token[] }[] }): { token: Token; wave?: number } | undefined {
+  const under = (list: readonly Token[]) => list.find(t => !t.away && spansRelief(relief, t, span(t))), token = under(tokens);
+  if (token) return { token };
+  for (const { number: wave, tokens } of waves) {
+    const token = under(tokens);
+    if (token) return { token, wave };
+  }
 }

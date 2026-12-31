@@ -40,7 +40,7 @@ function roles(repo, file, section) {
   if (/^tools\/windows\/showcase\.(?:mjs|html)$/.test(file)) return ['показ 1.0'];
   if (file.startsWith('packages/desktop/') || file.startsWith('tools/windows/')) return [gm];
   if (/\/Display[A-Z][\w-]*\.[tj]sx?$/.test(file) || (file.endsWith('/App.tsx') && section === 'Display')) return [display];
-  if (/\/(?:About|Bestiary|Broadcast|Campaigns|CampaignBackups|Calibration|CreatureFields|Library|MapTools|MapUpload|Relief|Soundtrack|Terrain)\.[tj]sx?$/.test(file) ||
+  if (/\/(?:About|Bestiary|Broadcast|Campaigns|Calibration|CreatureFields|Library|MapTools|MapUpload|Relief|Soundtrack|Terrain)\.[tj]sx?$/.test(file) ||
     (file.endsWith('/App.tsx') && section === 'Master')) return [gm];
   return table;
 }

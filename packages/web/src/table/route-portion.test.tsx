@@ -1,10 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
+import { describe, expect, it } from 'vitest';
+import type { PlaceView } from '@vtt/shared/table/field.ts';
 import { planMove } from '@vtt/shared/table/movement.ts';
 import { colors, defaultGrid, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { MovePreview } from './Movement.tsx';
-import { RouteInk, RouteTarget } from './RouteInk.tsx';
+import { RouteInk } from './RouteInk.tsx';
 import { routePortion } from './route-portion.ts';
 
 const hero: Token = {
@@ -17,12 +16,12 @@ const view: View = {
 const at = { x: 10, y: 0 };
 function planFor(v: View, waypoints?: Cell[], end = at) {
   return planMove(v.tokens, v.tokens[0]!, v.turn, end, false, v.grid, v.fog, {
-    ground: v.ground, strictness: v.strictness, alternating: v.alternating, waypoints,
+    ground: v.ground, strictness: v.strictness, alternating: v.alternating, field: v.field, waypoints,
   });
 }
 
 describe('путь за пределы оставшегося движения', () => {
-  it('помечает остановку и остаток, до явного выбора части пути нет команды движения', () => {
+  it('помечает остановку и остаток, линия рвётся на границе движения', () => {
     const plan = planFor(view);
     const portion = routePortion(plan, view, hero)!;
     expect(portion).toMatchObject({ at: { x: 6, y: 0 }, cost: 30, cells: plan.path!.cells.slice(0, 7) });
@@ -33,16 +32,6 @@ describe('путь за пределы оставшегося движения',
     expect(ink).toContain('data-testid="route-stop" transform="translate(650,50)"');
     expect(ink).toContain('d="M650,50L750,50L850,50L950,50L1050,50"');
     expect(ink).toContain('data-testid="route-arrow"');
-    const send = vi.fn();
-    const ui = renderToStaticMarkup(<MovePreview {...{ view, plan, at, send }} actor={hero} disabled={false}
-      cancel={vi.fn()} setWaypoints={vi.fn()} />);
-    expect(ui).toContain('Не хватает 20 фт');
-    expect(ui).toContain('Весь путь');
-    expect(ui).toContain('Доступно 30 фт');
-    expect(ui).toContain('Пройти первые 30 фт · G1');
-    expect(ui).toContain('data-testid="move-partial"');
-    expect(ui).not.toMatch(/move-(partial-)?confirm/);
-    expect(send).not.toHaveBeenCalled();
   });
 
   it('не останавливается на союзнике и учитывает стоимость прохода сквозь него', () => {
@@ -81,12 +70,10 @@ describe('путь за пределы оставшегося движения',
     }
   });
 
-  it('высоту цели показывает только в открытой области', () => {
-    const ground = { relief: { edges: {}, heights: { '10,0': 10 } } };
-    const fog = paintFog(fillFog(defaultGrid, true), defaultGrid, { kind: 'brush', points: [at], radius: 0 }, false);
-    const render = (v: View) => renderToStaticMarkup(<RouteTarget plan={planFor(v)} view={v} actor={hero} at={at} style={{}} />);
-    expect(render({ ...view, ground })).toContain('+10 фт');
-    expect(render({ ...view, ground, fog })).not.toContain('route-height');
-    expect(render(view)).not.toContain('route-height');
+  it('называет лаву на доступной части пути, а за ней нет', () => {
+    const lava: PlaceView = { uid: 'lava', kind: 'zone', name: 'Лава', art: 'damage:fire', at: { x: 2, y: 0 }, cells: [{ x: 2, y: 0 }, { x: 8, y: 0 }], hurts: true, height: 0 };
+    const far: View = { ...view, grid: { ...defaultGrid, rows: 1 }, field: [lava] };
+    expect(planFor(far).hazards).toMatchObject([{ name: 'Лава', count: 2 }]);
+    expect(routePortion(planFor(far), far, hero)).toMatchObject({ cost: 30, hazards: [{ name: 'Лава', count: 1 }] });
   });
 });

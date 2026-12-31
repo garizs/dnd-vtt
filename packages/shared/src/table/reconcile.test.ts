@@ -1,3 +1,4 @@
+import { portent } from '@garizs/dnd-core/data/portent';
 import { expect, it } from 'vitest';
 import { heroProfile, type HeroProfile } from './profile.ts';
 import { colors, type Token } from './protocol.ts';
@@ -37,9 +38,42 @@ const token: Token = {
   slots: { revision: 7, levels: [{ level: 2, max: 3, current: 3 }, { level: 1, max: 4, current: 2 }] },
 };
 
-it('keeps the original v1 receipt and validates optional GM reference fields', () => {
-  const enriched = heroProfile.parse({ ...previous, size: 'small', passivePerception: 15, darkvision: 60 });
-  expect(buildTag(previous)).toBe('31023e9e');
+it('Рана спутника и временные хиты сохраняются при росте уровня и не меняют подпись героя', () => {
+  const id = 'beast-master-rangers-companion', state = { [id]: { current: 0, temp: 3 } };
+  const bound = { ...previous, companionHp: state };
+  expect(sameBuild(previous, bound)).toBe(true);
+  expect(buildTag(bound)).toBe(buildTag(previous));
+  const incoming = { [id]: { current: 44, temp: 0 }, 'battle-smith-steel-defender': { current: 22, temp: 9 } };
+  for (const saved of [state, {}, undefined]) for (const companionHp of [undefined, incoming]) {
+    const changed = updateBuild({ ...previous, companionHp: saved }, token, { ...previous, level: 11, companionHp })!;
+    expect(changed.profile.companionHp).toEqual(saved);
+  }
+});
+
+// PHB RU, с. 257. Привязка и смена доспеха при действующей Подмоге.
+it('сверяет новый предел с действующими хитами фигуры, сохраняя прибавку только за столом', () => {
+  const aid = { uid: 'received:aid', key: 'aid', name: 'Подмога', art: 'spell:aid', rule: 'aid', power: 2, from: 'other', on: token.id,
+    since: { round: 0, turn: '', n: 0 }, mods: [{ stat: 'hpMax' as const, flat: 5 }], conditions: [], until: [] };
+  const hp = { current: 29, max: 29, temp: 4 };
+  const active = { ...token, effects: [aid], health: hp };
+  const sent = { ...previous, ac: 15, effects: [{ ...aid, on: previous.characterId }], hp };
+  for (const incoming of [sent, { ...previous, ac: 15 }]) {
+    const update = updateBuild(previous, active, incoming)!;
+    expect(update.token.health).toEqual(hp);
+    expect(update.token.effects).toEqual([aid]);
+    expect(update.profile.hp).toEqual({ current: 24, max: 24, temp: 4 });
+    expect(buildTag(update.profile)).toBe(buildTag(sent));
+    expect(update.profile.effects).toBeUndefined();
+  }
+  expect(updateBuild(previous, active, { ...previous, hp: { ...previous.hp, max: 23, current: 23 } })).toBeUndefined();
+  expect(updateBuild(previous, token, sent)!.token.health).toEqual(token.health);
+  const adjusted = { ...active, health: { ...hp, max: 32 } };
+  expect(updateBuild(previous, adjusted, sent)!.token.health).toEqual(adjusted.health);
+});
+
+it('keeps the receipt apart from names and validates optional GM reference fields', () => {
+  const attacks = previous.attacks.map(attack => ({ ...attack, name: 'Кинжал ' + attack.id }));
+  const enriched = heroProfile.parse({ ...previous, attacks, size: 'small', passivePerception: 15, darkvision: 60 });
   expect(buildTag(enriched)).toBe(buildTag(previous));
   expect(sameBuild(previous, enriched)).toBe(true);
   expect(sameBuild(enriched, { ...previous, ac: previous.ac + 1 })).toBe(false);
@@ -62,8 +96,6 @@ it('matches an imported copy despite fresh character ID, shuffled records and di
   copy.attacks.reverse();
   copy.spells.reverse();
   copy.abilities.reverse();
-  Object.assign(copy.abilities[0]!, { key: 'base:dash', grants: 0 });
-  Object.assign(copy.abilities[1]!, { key: 'flurry-of-blows', grants: 2 });
   const shuffled = JSON.parse(JSON.stringify(copy, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
     ? Object.fromEntries(Object.entries(v).reverse()) : v));
   const before = structuredClone(shuffled);
@@ -182,4 +214,40 @@ it('rejects incompatible builds atomically, including removal or shrinking of a 
   expect(updateBuild(previous, { ...token, kind: 'mob' }, previous)).toBeUndefined();
   expect(updateBuild(previous, { ...token, slots: undefined }, previous)).toBeUndefined();
   expect(updateBuild(previous, { ...token, health: undefined }, previous)).toBeUndefined();
+});
+
+
+it('Космическое знамение. Грань дня входит в расход, старые квитанции подходят и обновление сохраняет знак', () => {
+  const row = { ...previous.resources[1]!, id: 'stars-cosmic-omen' };
+  const at = (omen?: number, id = row.id) => ({ ...previous, resources: [...previous.resources, { ...row, id, ...(omen !== undefined && { omen }) }] });
+  expect(heroProfile.safeParse(at(0)).success).toBe(false);
+  expect(heroProfile.safeParse(at(7)).success).toBe(false);
+  expect(heroProfile.safeParse(at(1, 'gift')).success).toBe(false);
+  expect(heroProfile.safeParse(at(6)).success).toBe(true);
+  expect(buildTag(at(5))).toBe(buildTag(at()));
+  expect(sameBuild(at(1), at(6))).toBe(true);
+  expect(updateBuild(at(1), token, at(6))?.profile.resources.at(-1)?.omen).toBe(1);
+  expect(updateBuild(at(5), token, at())?.profile.resources.at(-1)?.omen).toBe(5);
+});
+
+it('TCE RU, с. 21. При обновлении учитываются заряды той же вещи, включая первый обмен со старым листом', () => {
+  const at = (used: number, copy = 'sword') => ({ ...previous, resources: [...previous.resources, {
+    id: 'infusion-radiant-weapon', max: 4, used, copy, reset: 'long' as const, unlimited: false,
+  }] });
+  expect(heroProfile.safeParse(at(3)).success).toBe(true);
+  expect(updateBuild(previous, token, at(3))?.profile.resources.at(-1)?.used).toBe(3);
+  expect(updateBuild(at(3), token, at(0))?.profile.resources.at(-1)?.used).toBe(3);
+  expect(updateBuild(at(2), token, at(3, 'other'))).toBeUndefined();
+});
+
+it('Знамение, PHB RU, с. 119. Грани и применение в этот ход не меняют подпись и переживают обновление', () => {
+  const start = { ...previous, abilities: [], resources: [{ id: portent, used: 0, max: 2, reset: 'long' as const, unlimited: false }] };
+  const rolled = { ...start.resources[0]!, portents: [{ face: 6, spent: true }, { face: 18, spent: false }], used: 1, foretold: true as const };
+  const live = { ...start, resources: [rolled] };
+  expect(buildTag(live)).toBe(buildTag(start));
+  expect(sameBuild(live, start)).toBe(true);
+  const change = { ...start, ac: start.ac + 1 };
+  expect(updateBuild(live, token, change)?.profile.resources).toEqual([rolled]);
+  expect(updateBuild(start, token, { ...change, resources: [rolled] })?.profile.resources).toEqual(start.resources);
+  expect(updateBuild(live, token, { ...change, resources: [{ ...start.resources[0]!, max: 1 }] })).toBeUndefined();
 });

@@ -1,17 +1,10 @@
 import { msg } from './i18n.ts';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Camera, Check, Minus, Plus } from 'lucide-react';
-import { colors, coord, defaultReach, exampleSpeed, maxGroup, type Cell, type Token, type Look } from '@vtt/shared/table/protocol.ts';
-import type { LibraryInput, LibraryItem } from '@vtt/shared/table/library.ts';
-import { creature, type Creature, type MobTemplate } from '@vtt/shared/table/bestiary.ts';
-import { healthLimit } from '@vtt/shared/table/health.ts';
-import { mode, type Send } from './connection.ts';
-import { CreatureFields } from './CreatureFields.tsx';
-import { Library, type LibraryOrigin } from './Library.tsx';
-import { Modal } from './Modal.tsx';
+import { Camera, Check } from 'lucide-react';
+import { colors, exampleSpeed, type Look, type Token } from '@vtt/shared/table/protocol.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import type { Send } from './connection.ts';
 import { ru } from './ru.ts';
-
-export { Modal };
 
 export async function loadImage(file: File) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 20 * 1024 * 1024) throw Error();
@@ -23,7 +16,7 @@ export async function loadImage(file: File) {
   } finally { URL.revokeObjectURL(img.src); }
 }
 
-function crop(img: HTMLImageElement, canvas: HTMLCanvasElement, zoom = 1, x = 0, y = 0) {
+export function crop(img: HTMLImageElement, canvas: HTMLCanvasElement, zoom = 1, x = 0, y = 0) {
   const scale = zoom * Math.max(canvas.width / img.width, canvas.height / img.height);
   const w = img.width * scale, h = img.height * scale;
   const ctx = canvas.getContext('2d')!;
@@ -32,54 +25,31 @@ function crop(img: HTMLImageElement, canvas: HTMLCanvasElement, zoom = 1, x = 0,
   ctx.drawImage(img, (canvas.width - w)/2 + x, (canvas.height - h)/2 + y, w, h);
 }
 
-function personalTemplate(mob?: MobTemplate): mob is MobTemplate & LibraryOrigin {
-  return !!mob && 'id' in mob && 'updatedAt' in mob && 'usedAt' in mob;
-}
-
 type Props = {
-  token?: Token;
-  template?: MobTemplate;
-  inCombat?: boolean;
-  lockSpeed?: boolean;
-  dropped?: { img: HTMLImageElement; name: string };
-  at?: Cell;
-  heroAt?: Cell;
-  code?: string;
-  src?: string;
-  send: Send;
-  disabled: boolean;
-  done: (id?: string) => void;
+  token?: Token; lockSpeed?: boolean;
+  /** The code of the table for a new hero. noCode: it is not written yet, and the page asks for it. */
+  code?: string; noCode?: () => void;
+  src?: string; send: Send; disabled: boolean; done: () => void;
 };
-export function Editor({ token, template, inCombat, lockSpeed, dropped, at, heroAt, code, src, send, disabled, done }: Props) {
-  const mob = !!at || token?.kind === 'mob';
-  const placement = at ?? heroAt;
-  const initial = at ? template : undefined;
-  const [origin, setOrigin] = useState<LibraryOrigin | undefined>(personalTemplate(initial) ? initial : undefined);
-  const [name, setName] = useState(initial?.name ?? dropped?.name ?? token?.name ?? '');
-  const [color, setColor] = useState<Look['color']>(initial?.color ?? token?.color ?? colors[mob ? 4 : 0]);
-  const [img, setImg] = useState<HTMLImageElement | undefined>(dropped?.img);
+/** Пятый цвет у врагов: вошедшему без листа он сам не выпадает. */
+const guests = colors.filter(color => color !== colors[4]);
+
+/** The name, the picture and the colour of a hero without a sheet: at the door and later from the table. */
+export function Editor({ token, lockSpeed, code, noCode, src, send, disabled, done }: Props) {
+  const [name, setName] = useState(token?.name ?? '');
+  // A phone at the door does not know whose colours are taken: eight newcomers of one colour could not be told apart.
+  const [color, setColor] = useState<Look['color']>(token?.color ?? guests[Math.floor(Math.random() * guests.length)]!);
+  const [img, setImg] = useState<HTMLImageElement>();
   // Undefined inherits the live portrait. Null explicitly removes it on edit.
-  const [portrait, setPortrait] = useState<string | null | undefined>(initial?.image);
+  const [portrait, setPortrait] = useState<null>();
   const current = portrait === undefined ? src : portrait;
-  const [speed, setSpeed] = useState(String(initial?.speed ?? token?.movement?.speed ?? (mob ? exampleSpeed : '')));
-  const [reach, setReach] = useState(String(initial?.reach ?? token?.reach ?? defaultReach));
-  const [ac, setAC] = useState(String((initial ?? token?.stats)?.ac ?? ''));
-  const [note, setNote] = useState((initial ?? token?.stats)?.note ?? '');
-  const [traits, setTraits] = useState<Creature | undefined>((initial ?? token?.stats)?.creature);
   const [figureRevision] = useState(token?.figureRevision);
-  const checked = traits && creature.safeParse(traits);
-  const invalid = checked?.success === false;
   const [error, setError] = useState(false);
   const [problem, setProblem] = useState<string>();
   const hint = useId();
   const [loading, setLoading] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [start, setStart] = useState(false);
-  const [count, setCount] = useState('1');
-  // A copied mob starts fresh. Editing appearance must never overwrite combat HP.
-  const hpId = useId();
-  const [hp, setHP] = useState(String((initial ? initial.hp : token?.health?.max) || ''));
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef({ x: 0, y: 0 });
   useEffect(() => {
@@ -96,81 +66,27 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     } catch { setError(true); }
     finally { setLoading(false); }
   }
-  function selectedPortrait() {
-    return img ? canvas.current!.toDataURL('image/jpeg', .87) : current;
-  }
-  const canSaveMob = mob && speed !== '' && reach !== '';
-  function drafts() {
-    const image = selectedPortrait() ?? null;
-    const entries: LibraryInput[] = [];
-    if (canSaveMob) entries.push({
-      kind: 'mob', name, image, color, note, speed: Number(speed), reach: Number(reach),
-      ac: ac === '' ? null : Number(ac), hp: hp === '' ? null : Number(hp),
-      creature: checked?.data,
-    });
-    if (image) entries.push({ kind: 'portrait', name, image, note: '' });
-    return entries;
-  }
-  function apply(item: LibraryItem) {
-    if (item.kind === 'handout') return;
-    setError(false);
-    setImg(undefined);
-    setPortrait(item.image);
-    if (item.kind === 'mob' && mob) {
-      setOrigin(item);
-      setName(item.name);
-      setColor(item.color);
-      setSpeed(String(item.speed));
-      setReach(String(item.reach));
-      setAC(String(item.ac ?? ''));
-      setNote(item.note);
-      setTraits(item.creature);
-      // Also retain the template HP when editing a placed token. This draft
-      // value is only submitted on placement or library save, never on edit.
-      setHP(String(item.hp ?? ''));
-    }
-  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (invalid) return;
-    if (mode === 'play') {
-      const field = event.currentTarget.querySelector<HTMLInputElement>('input:invalid');
-      if (field) {
-        setProblem(field.name);
-        field.focus();
-        return;
-      }
+    const field = event.currentTarget.querySelector<HTMLInputElement>('input:invalid');
+    if (field) {
+      setProblem(field.name);
+      field.focus();
+      return;
     }
+    if (code !== undefined && !/^\d{4}$/.test(code)) return noCode?.();
     const data = new FormData(event.currentTarget);
     const look = {
       name: name.trim(), color, speed: lockSpeed ? token!.movement!.speed : Number(data.get('speed')),
-      reach: data.has('reach') ? Number(data.get('reach')) : undefined,
-      portrait: img || at ? selectedPortrait() : portrait,
+      portrait: img ? canvas.current!.toDataURL('image/jpeg', .87) : portrait,
     };
-    const stats = mob ? {
-      ac: data.get('ac') ? Number(data.get('ac')) : null,
-      note: String(data.get('note') ?? ''),
-      creature: checked?.data,
-    } : undefined;
-    if (token && !at) send({ type: 'edit', id: token.id, ...look, stats, figureRevision }, done);
-    else if (at && stats) send({ type: 'add', ...look, ...stats, hp: hp === '' ? null : Number(hp),
-      figure: token?.figure, reveal: data.has('unidentified') ? { name: false, portrait: false } : token?.reveal,
-      dossier: token?.stats?.creature?.srd === stats.creature?.srd ? token?.dossier : undefined,
-      at, count: Number(count), start, hidden: !start && data.has('secret') }, done);
-    else if (heroAt) send({ type: 'addHero', ...look, at: heroAt }, done);
-    else send({ type: 'join', ...look, code: String(data.get('code')) }, done);
+    if (token) send({ type: 'edit', id: token.id, ...look, figureRevision }, done);
+    else send({ type: 'join', ...look, code: code! }, done);
   }
-  return <form className="editor" onSubmit={submit} noValidate={mode === 'play'}>
-    {code !== undefined && <label>{ru.code}<input defaultValue={code} inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
-      required name="code" placeholder="0000" onInput={() => setProblem(undefined)}
-      aria-invalid={problem === 'code'} aria-describedby={problem === 'code' ? hint : undefined} /></label>}
-    {problem === 'code' && <small id={hint} role="alert">{msg('Введите четыре цифры кода с экрана стола.')}</small>}
-    {mode === 'gm' && <Library kind={mob ? 'mob' : 'portrait'} editing={!!token && !at}
-      disabled={disabled || loading} choose={apply} origin={origin} updated={setOrigin}
-      drafts={!invalid && (canSaveMob || img || current) ? drafts : undefined} />}
+  return <form className="editor" data-testid={testId('figure-form')} onSubmit={submit} noValidate>
     <div className="portraitRow">
       <div className="avatar crop" style={{ borderColor: color, color }}>
-        {img ? <canvas ref={canvas} width="256" height="256"
+        {img ? <canvas ref={canvas} data-testid={testId('figure-form-crop')} width="256" height="256"
           onPointerDown={e => {
             pointer.current = { x: e.clientX, y: e.clientY };
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -187,11 +103,11 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
             const dy = e.clientY - pointer.current.y;
             pointer.current = { x: e.clientX, y: e.clientY };
             setOffset(p => ({ x: limit(p.x + dx*ratio, img.width), y: limit(p.y + dy*ratio, img.height) }));
-          }} /> : current ? <img alt="" src={current} /> : name.trim()[0]?.toUpperCase() || '?'}
+          }} /> : current ? <img alt="" src={current} data-testid={testId('figure-form-picture')} /> : name.trim()[0]?.toUpperCase() || '?'}
       </div>
       <div>
         <label className="button upload"><Camera />{img || current ? ru.change : ru.portrait}
-          <input type="file" accept="image/png,image/jpeg,image/webp" disabled={loading}
+          <input type="file" data-testid={testId('figure-form-file')} accept="image/png,image/jpeg,image/webp" disabled={loading}
             onChange={e => { const f = e.target.files?.[0]; if (f) void choose(f); e.target.value = ''; }} />
         </label>
         {(img || current) && <button className="plain" type="button" onClick={() => { setImg(undefined); setPortrait(null); }}>{ru.clear}</button>}
@@ -201,54 +117,22 @@ export function Editor({ token, template, inCombat, lockSpeed, dropped, at, hero
     {error && <small role="alert">{ru.badImage}</small>}
     {img && <label>{ru.zoom}<input type="range" min="1" max="4" step=".02" value={zoom}
       onChange={e => { setZoom(Number(e.target.value)); setOffset({ x: 0, y: 0 }); }} /></label>}
-    <label className="editor-name">{ru.name}<input required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
-    <div className={mode === 'gm' ? 'pair' : ''}>
-      <label>{ru.speed}<input name="speed" inputMode="numeric" type="number" min="0" max="999" required
-        readOnly={lockSpeed} placeholder={mode === 'play' ? msg`Например, ${exampleSpeed}` : String(exampleSpeed)}
-        aria-invalid={problem === 'speed'} aria-describedby={problem === 'speed' ? hint : undefined}
-        onInput={() => setProblem(undefined)} {...(mode === 'gm'
-          ? { value: speed, onChange: event => setSpeed(event.target.value) }
-          : { defaultValue: token?.movement?.speed ?? '' })} /></label>
+    <label className="editor-name">{ru.name}<input data-testid={testId('figure-form-name')} required maxLength={32} value={name} autoComplete="off" onChange={e => setName(e.target.value)} /></label>
+    <div>
+      <label>{ru.speed}<input data-testid={testId('figure-form-speed')} name="speed" inputMode="numeric" type="number" min="0" max="999" required
+        readOnly={lockSpeed} placeholder={msg`Например, ${exampleSpeed}`} defaultValue={token?.movement?.speed ?? (code !== undefined ? exampleSpeed : '')}
+        aria-invalid={problem === 'speed'} aria-describedby={problem === 'speed' ? hint : undefined} onInput={() => setProblem(undefined)} />
+        {/* SRD 5.1 pp. 3, 5, 6: the dwarf, the halfling and the gnome walk 25 feet. */}
+        {code !== undefined && problem !== 'speed' && <small>{msg('Обычно 30. У дварфа, полурослика и гнома 25')}</small>}</label>
       {problem === 'speed' && <small id={hint} role="alert">{msg('Укажите скорость героя в футах за ход. Введите целое число от 0 до 999.')}</small>}
-      {at && <label>{ru.count}<input type="number" min="1" max={maxGroup} required value={count}
-        onChange={e => setCount(e.target.value)} /></label>}
-      {mode === 'gm' && !at && <ReachField value={reach} change={setReach} />}
       {lockSpeed && <small>{ru.speedLock}</small>}
     </div>
     <div><small>{ru.color}</small><div className="colors">
-      {colors.map((c, i) => <button key={c} type="button" title={ru.colors[i]} aria-pressed={c === color}
+      {colors.map((c, i) => <button key={c} type="button" data-testid={testId('figure-form-color')} data-index={i} title={ru.colors[i]} aria-pressed={c === color}
         style={{ color: c }} onClick={() => setColor(c)}><span>{c === color && <Check />}</span></button>)}
     </div></div>
-    {mob && <>
-      <details open={!at}><summary>{at ? ru.details : msg('КД и заметка')}</summary>
-      <div className={at ? 'pair mob-stats' : ''}>
-        {at && <div className="initial-health"><label htmlFor={hpId}>{msg('Максимум хитов')}</label><span className="counter">
-          <button type="button" aria-label={'− ' + ru.hp} onClick={() => setHP(Number(hp) > 1 ? String(Number(hp)-1) : '')}><Minus /></button>
-          <input id={hpId} type="number" min="1" max={healthLimit} value={hp} placeholder="—" onChange={e => setHP(e.target.value)} />
-          <button type="button" aria-label={'+ ' + ru.hp} onClick={() => setHP(String(Math.min(healthLimit, Number(hp)+1)))}><Plus /></button>
-        </span></div>}
-        <label>{ru.ac}<input type="number" name="ac" min="0" max="999" value={ac} onChange={event => setAC(event.target.value)} /></label>
-        {at && <ReachField value={reach} change={setReach} />}
-      </div>
-      <label>{ru.note}<textarea name="note" maxLength={400} rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>
-      </details>
-      <CreatureFields value={traits} onChange={setTraits} issues={checked?.error?.issues} />
-      {at && !inCombat && <label className="check"><input type="checkbox" checked={start}
-        onChange={e => setStart(e.target.checked)} />{ru.ambushStart}</label>}
-      {at && (start ? <small>{ru.firstTurn}</small> :
-        <label className="check"><input type="checkbox" name="secret" defaultChecked />{ru.ambush}</label>)}
-      {at && <label className="check"><input type="checkbox" name="unidentified" />
-        {msg('До опознания показывать «???» без портрета и свойств')}</label>}
-    </>}
-    <button className="primary wide" disabled={!name.trim() || disabled || loading || invalid}>
-      {placement ? ru.create + ' · ' + coord(placement) : token ? ru.save : ru.enter}
+    <button className="primary wide" data-testid={testId('figure-form-save')} disabled={!name.trim() || disabled || loading}>
+      {token ? ru.save : ru.enter}
     </button>
   </form>;
-}
-
-function ReachField({ value, change }: { value: string; change: (value: string) => void }) {
-  return <label>{msg('Досягаемость, фт')}
-    <input name="reach" type="number" inputMode="numeric" min={0} max={999} required
-      value={value} onChange={event => change(event.target.value)} />
-  </label>;
 }

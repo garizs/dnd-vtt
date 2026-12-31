@@ -1,0 +1,1865 @@
+{
+ "artificer": {
+  "name": "Осип",
+  "sheet": {
+   "v": 1,
+   "id": "live-artificer",
+   "name": "Осип",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 18,
+    "wis": 12,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "artificer",
+     "level": 9,
+     "subclassId": "artillerist",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "artificer-infuse-item": [
+     "infusion-returning-weapon",
+     "infusion-armor-of-magical-strength",
+     "infusion-resistant-armor",
+     "infusion-radiant-weapon",
+     "infusion-spell-refueling-ring",
+     "infusion-repulsion-shield"
+    ],
+    "artificer-starting-tools#0": [
+     "alchemists-supplies"
+    ]
+   },
+   "spells": [
+    {
+     "id": "fire-bolt",
+     "classId": "artificer",
+     "prepared": true
+    },
+    {
+     "id": "cure-wounds",
+     "classId": "artificer",
+     "prepared": true
+    },
+    {
+     "id": "faerie-fire",
+     "classId": "artificer",
+     "prepared": true
+    },
+    {
+     "id": "heat-metal",
+     "classId": "artificer",
+     "prepared": true
+    },
+    {
+     "id": "haste",
+     "classId": "artificer",
+     "prepared": true
+    },
+    {
+     "id": "fireball",
+     "classId": "artificer",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "crossbow-light",
+     "baseId": "crossbow-light",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "crossbow-bolt",
+     "baseId": "crossbow-bolt",
+     "magicId": null,
+     "custom": null,
+     "equipped": false,
+     "attuned": false,
+     "qty": 20
+    },
+    {
+     "uid": "scale-mail",
+     "baseId": "scale-mail",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "shield",
+     "baseId": "shield",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "barbarian": {
+  "name": "Громар",
+  "sheet": {
+   "v": 1,
+   "id": "live-barbarian",
+   "name": "Громар",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 18,
+    "dex": 14,
+    "con": 16,
+    "int": 10,
+    "wis": 12,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "barbarian",
+     "level": 9,
+     "subclassId": "berserker",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {},
+   "spells": [],
+   "inventory": [
+    {
+     "uid": "greataxe",
+     "baseId": "greataxe",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "handaxe",
+     "baseId": "handaxe",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    },
+    {
+     "uid": "javelin",
+     "baseId": "javelin",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "bard": {
+  "name": "Лира",
+  "sheet": {
+   "v": 1,
+   "id": "live-bard",
+   "name": "Лира",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 18
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "bard",
+     "level": 9,
+     "subclassId": "lore",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [
+    "acrobatics",
+    "animal-handling"
+   ],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "bard-expertise-1": [
+     "acrobatics",
+     "animal-handling"
+    ],
+    "bard-starting-tools#0": [
+     "bagpipes",
+     "drum",
+     "dulcimer"
+    ],
+    "bonus-proficiencies#0": [
+     "acrobatics",
+     "animal-handling",
+     "arcana"
+    ]
+   },
+   "spells": [
+    {
+     "id": "vicious-mockery",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "healing-word",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "faerie-fire",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "dissonant-whispers",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "thunderwave",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "hold-person",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "hypnotic-pattern",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "polymorph",
+     "classId": "bard",
+     "prepared": true
+    },
+    {
+     "id": "greater-invisibility",
+     "classId": "bard",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "rapier",
+     "baseId": "rapier",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "leather-armor",
+     "baseId": "leather-armor",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "cleric": {
+  "name": "Марта",
+  "sheet": {
+   "v": 1,
+   "id": "live-cleric",
+   "name": "Марта",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 14,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 18,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "cleric",
+     "level": 9,
+     "subclassId": "life",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {},
+   "spells": [
+    {
+     "id": "sacred-flame",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "guidance",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "toll-the-dead",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "healing-word",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "guiding-bolt",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "spiritual-weapon",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "spirit-guardians",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "mass-cure-wounds",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "banishment",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "flame-strike",
+     "classId": "cleric",
+     "prepared": true
+    },
+    {
+     "id": "sanctuary",
+     "classId": "cleric",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "mace",
+     "baseId": "mace",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "shield",
+     "baseId": "shield",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "scale-mail",
+     "baseId": "scale-mail",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "druid": {
+  "name": "Искра",
+  "sheet": {
+   "v": 1,
+   "id": "live-druid",
+   "name": "Искра",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 18,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "druid",
+     "level": 9,
+     "subclassId": "moon",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {},
+   "spells": [
+    {
+     "id": "produce-flame",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "thorn-whip",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "entangle",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "healing-word",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "faerie-fire",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "goodberry",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "moonbeam",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "call-lightning",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "conjure-animals",
+     "classId": "druid",
+     "prepared": true
+    },
+    {
+     "id": "polymorph",
+     "classId": "druid",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "quarterstaff",
+     "baseId": "quarterstaff",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "leather-armor",
+     "baseId": "leather-armor",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "fighter": {
+  "name": "Кай",
+  "sheet": {
+   "v": 1,
+   "id": "live-fighter",
+   "name": "Кай",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 18,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "fighter",
+     "level": 9,
+     "subclassId": "battle-master",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "fighter-fighting-style": [
+     "fighter-fighting-style-dueling"
+    ],
+    "battle-master-maneuvers": [
+     "maneuver-evasive-footwork",
+     "maneuver-lunging-attack",
+     "maneuver-maneuvering-attack",
+     "maneuver-menacing-attack",
+     "maneuver-feinting-attack"
+    ],
+    "battle-master-student-of-war#0": [
+     "alchemists-supplies"
+    ]
+   },
+   "spells": [],
+   "inventory": [
+    {
+     "uid": "longsword",
+     "baseId": "longsword",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "shield",
+     "baseId": "shield",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "chain-mail",
+     "baseId": "chain-mail",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "longbow",
+     "baseId": "longbow",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "arrow",
+     "baseId": "arrow",
+     "magicId": null,
+     "custom": null,
+     "equipped": false,
+     "attuned": false,
+     "qty": 20
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "monk": {
+  "name": "Ли",
+  "sheet": {
+   "v": 1,
+   "id": "live-monk",
+   "name": "Ли",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 18,
+    "con": 14,
+    "int": 10,
+    "wis": 16,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "monk",
+     "level": 9,
+     "subclassId": "open-hand",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "monk-starting-tools#0": [
+     "alchemists-supplies"
+    ]
+   },
+   "spells": [],
+   "inventory": [
+    {
+     "uid": "quarterstaff",
+     "baseId": "quarterstaff",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "dart",
+     "baseId": "dart",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "paladin": {
+  "name": "Аурик",
+  "sheet": {
+   "v": 1,
+   "id": "live-paladin",
+   "name": "Аурик",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 18,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 16
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "paladin",
+     "level": 9,
+     "subclassId": "devotion",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "paladin-fighting-style": [
+     "fighting-style-dueling"
+    ]
+   },
+   "spells": [
+    {
+     "id": "bless",
+     "classId": "paladin",
+     "prepared": true
+    },
+    {
+     "id": "cure-wounds",
+     "classId": "paladin",
+     "prepared": true
+    },
+    {
+     "id": "shield-of-faith",
+     "classId": "paladin",
+     "prepared": true
+    },
+    {
+     "id": "aid",
+     "classId": "paladin",
+     "prepared": true
+    },
+    {
+     "id": "magic-weapon",
+     "classId": "paladin",
+     "prepared": true
+    },
+    {
+     "id": "revivify",
+     "classId": "paladin",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "longsword",
+     "baseId": "longsword",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "shield",
+     "baseId": "shield",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "chain-mail",
+     "baseId": "chain-mail",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "javelin",
+     "baseId": "javelin",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "ranger": {
+  "name": "Яр",
+  "sheet": {
+   "v": 1,
+   "id": "live-ranger",
+   "name": "Яр",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 18,
+    "con": 14,
+    "int": 10,
+    "wis": 16,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "ranger",
+     "level": 9,
+     "subclassId": "hunter",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "favored-enemy-1-type": [],
+    "natural-explorer-1-terrain-type": [],
+    "ranger-fighting-style": [
+     "ranger-fighting-style-dueling"
+    ],
+    "favored-enemy-2-types": [],
+    "natural-explorer-2-terrain-types": [],
+    "hunters-prey": [
+     "hunters-prey-colossus-slayer"
+    ],
+    "defensive-tactics": [
+     "defensive-tactics-escape-the-horde"
+    ]
+   },
+   "spells": [
+    {
+     "id": "hunters-mark",
+     "classId": "ranger",
+     "prepared": true
+    },
+    {
+     "id": "cure-wounds",
+     "classId": "ranger",
+     "prepared": true
+    },
+    {
+     "id": "spike-growth",
+     "classId": "ranger",
+     "prepared": true
+    },
+    {
+     "id": "pass-without-trace",
+     "classId": "ranger",
+     "prepared": true
+    },
+    {
+     "id": "conjure-animals",
+     "classId": "ranger",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "longbow",
+     "baseId": "longbow",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "arrow",
+     "baseId": "arrow",
+     "magicId": null,
+     "custom": null,
+     "equipped": false,
+     "attuned": false,
+     "qty": 20
+    },
+    {
+     "uid": "shortsword",
+     "baseId": "shortsword",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "leather-armor",
+     "baseId": "leather-armor",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "rogue": {
+  "name": "Тень",
+  "sheet": {
+   "v": 1,
+   "id": "live-rogue",
+   "name": "Тень",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 18,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "rogue",
+     "level": 9,
+     "subclassId": "thief",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "rogue-expertise-1": [],
+    "rogue-expertise-2": []
+   },
+   "spells": [],
+   "inventory": [
+    {
+     "uid": "shortsword",
+     "baseId": "shortsword",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "dagger",
+     "baseId": "dagger",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    },
+    {
+     "uid": "shortbow",
+     "baseId": "shortbow",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    },
+    {
+     "uid": "arrow",
+     "baseId": "arrow",
+     "magicId": null,
+     "custom": null,
+     "equipped": false,
+     "attuned": false,
+     "qty": 20
+    },
+    {
+     "uid": "leather-armor",
+     "baseId": "leather-armor",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "sorcerer": {
+  "name": "Веда",
+  "sheet": {
+   "v": 1,
+   "id": "live-sorcerer",
+   "name": "Веда",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 18
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "sorcerer",
+     "level": 9,
+     "subclassId": "draconic",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "metamagic-1": [
+     "metamagic-careful-spell",
+     "metamagic-distant-spell"
+    ],
+    "dragon-ancestor": [
+     "dragon-ancestor-black---acid-damage"
+    ]
+   },
+   "spells": [
+    {
+     "id": "fire-bolt",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "shocking-grasp",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "chromatic-orb",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "shield",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "mirror-image",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "fireball",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "haste",
+     "classId": "sorcerer",
+     "prepared": true
+    },
+    {
+     "id": "greater-invisibility",
+     "classId": "sorcerer",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "dagger",
+     "baseId": "dagger",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "warlock": {
+  "name": "Морт",
+  "sheet": {
+   "v": 1,
+   "id": "live-warlock",
+   "name": "Морт",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 10,
+    "wis": 12,
+    "cha": 18
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "warlock",
+     "level": 9,
+     "subclassId": "fiend",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {
+    "pact-boon": [
+     "pact-of-the-chain"
+    ]
+   },
+   "spells": [
+    {
+     "id": "eldritch-blast",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "hex",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "armor-of-agathys",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "misty-step",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "hunger-of-hadar",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "counterspell",
+     "classId": "warlock",
+     "prepared": true
+    },
+    {
+     "id": "banishment",
+     "classId": "warlock",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "dagger",
+     "baseId": "dagger",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 4
+    },
+    {
+     "uid": "leather-armor",
+     "baseId": "leather-armor",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ },
+ "wizard": {
+  "name": "Лия",
+  "sheet": {
+   "v": 1,
+   "id": "live-wizard",
+   "name": "Лия",
+   "player": "",
+   "createdAt": 1790000000000,
+   "updatedAt": 1790000000000,
+   "raceId": "human",
+   "subraceId": null,
+   "backgroundId": "acolyte",
+   "alignment": null,
+   "base": {
+    "str": 10,
+    "dex": 14,
+    "con": 14,
+    "int": 18,
+    "wis": 12,
+    "cha": 10
+   },
+   "raceBonusChoice": [],
+   "classes": [
+    {
+     "classId": "wizard",
+     "level": 9,
+     "subclassId": "evocation",
+     "hpRolls": []
+    }
+   ],
+   "hpMethod": "average",
+   "asi": {},
+   "skills": [],
+   "expertise": [],
+   "extraProfs": [],
+   "languages": [
+    "dwarvish"
+   ],
+   "choices": {},
+   "spells": [
+    {
+     "id": "fire-bolt",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "ray-of-frost",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "magic-missile",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "shield",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "mage-armor",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "misty-step",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "scorching-ray",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "fireball",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "counterspell",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "wall-of-fire",
+     "classId": "wizard",
+     "prepared": true
+    },
+    {
+     "id": "cone-of-cold",
+     "classId": "wizard",
+     "prepared": true
+    }
+   ],
+   "inventory": [
+    {
+     "uid": "quarterstaff",
+     "baseId": "quarterstaff",
+     "magicId": null,
+     "custom": null,
+     "equipped": true,
+     "attuned": false,
+     "qty": 1
+    }
+   ],
+   "money": {
+    "cp": 0,
+    "sp": 0,
+    "ep": 0,
+    "gp": 0,
+    "pp": 0
+   },
+   "hp": {
+    "current": 90,
+    "temp": 0,
+    "maxOverride": null
+   },
+   "hitDiceUsed": {},
+   "deathSaves": {
+    "ok": 0,
+    "fail": 0
+   },
+   "slotsUsed": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "pactUsed": 0,
+   "used": {},
+   "conditions": [],
+   "exhaustion": 0,
+   "concentration": null,
+   "inspiration": false,
+   "toggles": {},
+   "notes": "",
+   "log": [],
+   "created": true
+  }
+ }
+}

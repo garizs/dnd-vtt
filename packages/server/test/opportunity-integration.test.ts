@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, setup, shift } from './table-fixture.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { colors, coord } from '@vtt/shared/table/protocol.ts';
 
@@ -19,6 +19,8 @@ async function encounter(path?: string) {
   const other = await connect(app);
   const ally = ack(await other.send({ type: 'join', code, ...hero, name: 'Кай' })).id!;
   const guard = ack(await gm.send(sentry)).id!;
+  // The former order: the GM decides about every way out of a reach. The table on its own is in chase.test.ts.
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   return { ...table, id, guard, other, ally };
 }
@@ -36,8 +38,8 @@ function move(client: Client, at = end) {
   } as const;
 }
 
-function resolve(request: string, ...reactions: string[]) {
-  return { type: 'resolveMove', request, reactions } as const;
+function resolve(gm: Client, request: string, ...reactions: string[]) {
+  return { type: 'answerPrompt', id: 'gm', prompt: request, choice: 'choices', choices: reactions, context: gm.view.locationId } as const;
 }
 
 function advance(client: Client) {
@@ -58,7 +60,7 @@ it('keeps the proposed move private until the GM resolves it, applying movement 
   expect(player.view.riskyCells).not.toContain(coord(step));
   const counts = [tv, other].map(client => client.traffic.length);
   ack(await player.send(move(player)));
-  const { request } = gm.view.pendingMove!;
+  const request = gm.view.pendingMove!.request;
   const pending = { id, request, at: end, cost: 10 };
   expect(gm.view.pendingMove).toEqual({ ...pending, exits: [{ id: guard, from: step, to: end }] });
   expect(player.view.pendingMove).toEqual(pending);
@@ -67,7 +69,7 @@ it('keeps the proposed move private until the GM resolves it, applying movement 
   expect(gm.view.preview).toEqual(tv.view);
   // Out-of-turn requests must not distinguish a private GM decision from ordinary play.
   expect(await advance(other)).toMatchObject({ reason: 'stale' });
-  const decision = resolve(request, guard);
+  const decision = resolve(gm, request, guard);
   ack(await gm.send(decision));
   expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
   expect(token(gm, guard).actions?.reaction).toBe(true);
@@ -88,20 +90,17 @@ it('keeps the proposed move private until the GM resolves it, applying movement 
   }
 });
 
-it('locks movement and turn, accepts cancellation only from owner or GM and rejects stale retries', async () => {
+it('locks movement and turn, lets only the GM decide, drops the question when the GM moves the figure and rejects stale retries', async () => {
   const { app, gm, player, other, tv, id, guard } = await encounter();
   const original = move(player);
   expect(await player.send({ ...original, revision: undefined })).toMatchObject({ reason: 'stale' });
   expect(await player.send({ ...original, initiativeRevision: undefined })).toMatchObject({ reason: 'stale' });
   ack(await player.send(original));
   const request = player.view.pendingMove!.request;
-  const cancel = { type: 'cancelMove', request, id } as const;
   for (const client of [other, tv, await connect(app)]) {
-    expect(await client.send(cancel)).toMatchObject({ reason: 'access' });
-    expect(await client.send(resolve(request))).toMatchObject({ reason: 'access' });
+    expect(await client.send(resolve(gm, request))).toMatchObject({ reason: 'access' });
   }
-  expect(await other.send({ ...cancel, id: other.view.self! })).toMatchObject({ reason: 'access' });
-  expect(await player.send(resolve(request, guard))).toMatchObject({ reason: 'access' });
+  expect(await player.send(resolve(gm, request, guard))).toMatchObject({ reason: 'access' });
   expect(await gm.send({ type: 'opportunities', enabled: false })).toMatchObject({ reason: 'pending' });
   expect(await gm.send({ type: 'turn', id: null })).toMatchObject({ reason: 'pending' });
   expect(await act(player, id, 'disengage')).toMatchObject({ reason: 'pending' });
@@ -109,15 +108,15 @@ it('locks movement and turn, accepts cancellation only from owner or GM and reje
     expect(await client.send(move(client, step))).toMatchObject({ reason: 'pending' });
     expect(await client.send({ type: 'advance', id, revision: client.view.initiative!.revision })).toMatchObject({ reason: 'pending' });
   }
-  ack(await player.send(cancel));
+  await shift(gm, id, { x: 6, y: 1 });
   expect(player.view.pendingMove).toBeUndefined();
   expect(await player.send(original)).toMatchObject({ reason: 'stale' });
   ack(await player.send(move(player)));
   const retry = gm.view.pendingMove!.request;
   expect(retry).not.toBe(request);
-  expect(await player.send(cancel)).toMatchObject({ reason: 'stale' });
-  expect(await gm.send(resolve(request, guard))).toMatchObject({ reason: 'stale' });
-  ack(await gm.send({ ...cancel, request: retry }));
+  expect(await gm.send(resolve(gm, request, guard))).toMatchObject({ reason: 'stale' });
+  await shift(gm, id, { x: 6, y: 1 });
+  expect(await gm.send(resolve(gm, retry, guard))).toMatchObject({ reason: 'stale' });
   expect(token(gm, id)).toMatchObject({ ...start, movement: { spent: 0 } });
   expect(actionsOf(token(gm, guard)).reaction).toBe(false);
 });
@@ -129,14 +128,12 @@ it('does not reveal spent reactions in warnings and permits declining even after
   expect([player, other, tv].map(client => client.traffic.length)).toEqual(before);
   expect(player.view.riskyCells).toContain(coord(end));
   ack(await player.send(move(player)));
-  const { request, exits } = gm.view.pendingMove!;
-  expect(exits).toContainEqual({ id: guard, from: step, to: end });
-  expect(await gm.send(resolve(request, guard))).toMatchObject({ reason: 'stale' });
-  ack(await gm.send(resolve(request)));
+  // Бить вслед некому: шаг проходит сразу, без вопроса мастеру.
+  expect(gm.view.pendingMove).toBeUndefined();
   expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
 });
 
-it('rechecks reactions at resolution and drops the request only when the threat changes', async () => {
+it('keeps the question while others move and drops it when the threat itself changes', async () => {
   const { gm, player, guard, id } = await encounter();
   const hidden = gm.view.tokens.find(t => t.hidden)!;
   const original = move(player);
@@ -145,13 +142,13 @@ it('rechecks reactions at resolution and drops the request only when the threat 
   const before = player.traffic.length;
   const from = { x: hidden.x, y: hidden.y };
   ack(await gm.send({ type: 'move', id: hidden.id, from, at: end, turn: id, relocate: true }));
-  ack(await act(gm, guard, 'reaction'));
+  // Кто именно бьёт, уже спросили. Его реакцию тратит ответ, а не отметка сбоку.
+  expect(await act(gm, guard, 'reaction')).toMatchObject({ reason: 'pending' });
   expect(player.traffic).toHaveLength(before);
-  expect(await gm.send(resolve(request, guard))).toMatchObject({ reason: 'stale' });
   expect(gm.view.pendingMove?.request).toBe(request);
   ack(await gm.send({ type: 'hide', id: guard, hidden: true }));
   expect(player.view.pendingMove).toBeUndefined();
-  expect(await gm.send(resolve(request))).toMatchObject({ reason: 'stale' });
+  expect(await gm.send(resolve(gm, request))).toMatchObject({ reason: 'stale' });
   expect(await player.send(original)).toMatchObject({ reason: 'stale' });
   expect(token(player, id)).toMatchObject({ ...start, movement: { spent: 0 } });
 });
@@ -164,7 +161,7 @@ it('requires a new request when a detour has the same cost, destination and reac
   // Moving the ally to F5 forces a detour after the exit at E5.
   ack(await gm.send({ type: 'move', id: ally, turn: id, from: { x: 2, y: 5 }, at: { x: 5, y: 4 }, relocate: true }));
   expect(player.view.pendingMove).toBeUndefined();
-  expect(await gm.send(resolve(request))).toMatchObject({ reason: 'stale' });
+  expect(await gm.send(resolve(gm, request))).toMatchObject({ reason: 'stale' });
   ack(await player.send(move(player, at)));
   expect(gm.view.pendingMove).toMatchObject({ at, cost, exits });
   expect(gm.view.pendingMove?.request).not.toBe(request);
@@ -198,11 +195,11 @@ it('validates the entire reaction list and tells only the selected hero when a m
   for (const client of [player, other, tv]) expect(client.view.pendingMove).toBeUndefined();
   for (const client of [player, other]) expect(await advance(client)).toMatchObject({ reason: 'stale' });
   for (const illegal of [[id, id], [id, guard]]) {
-    expect(await gm.send(resolve(request, ...illegal))).toMatchObject({ type: 'reject' });
+    expect(await gm.send(resolve(gm, request, ...illegal))).toMatchObject({ type: 'reject' });
     expect(actionsOf(token(player, id)).reaction).toBe(false);
     expect(token(gm, guard)).toMatchObject(sentry.at);
   }
-  ack(await gm.send(resolve(request, ally)));
+  ack(await gm.send(resolve(gm, request, ally)));
   expect(token(gm, guard)).toMatchObject({ ...at, movement: { spent: 5 } });
   expect(token(other, ally).actions?.reaction).toBe(true);
   expect(token(player, ally).actions).toBeUndefined();
@@ -234,7 +231,7 @@ it('keeps a reaction check when the GM permits extra walking distance', async ()
   expect(await player.send(walk)).toMatchObject({ reason: 'access' });
   ack(await gm.send(walk));
   expect(token(player, id)).toMatchObject({ ...start, movement: { spent: 0 } });
-  ack(await gm.send(resolve(gm.view.pendingMove!.request, guard)));
+  ack(await gm.send(resolve(gm, gm.view.pendingMove!.request, guard)));
   expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
   expect(actionsOf(token(gm, guard)).reaction).toBe(true);
 });
@@ -273,10 +270,10 @@ it('keeps a decision on its own map and out of public views during a pause or a 
   const { gm, player, id } = await encounter();
   const first = gm.view.locationId!;
   ack(await player.send(move(player)));
-  const pending = player.view.pendingMove!;
+  const pending = player.view.pendingMove!, again = move(player);
   ack(await gm.send({ type: 'curtain', closed: true }));
   expect(player.view.pendingMove).toBeUndefined();
-  expect(await player.send({ type: 'cancelMove', id, request: pending.request })).toMatchObject({ reason: 'paused' });
+  expect(await player.send(again)).toMatchObject({ reason: 'paused' });
   ack(await gm.send({ type: 'curtain', closed: false }));
   ack(await gm.send({ type: 'present', image: 'data:image/jpeg;base64,/9j/YWJj', caption: 'Улика' }));
   expect(player.view.pendingMove).toBeUndefined();
@@ -289,7 +286,7 @@ it('keeps a decision on its own map and out of public views during a pause or a 
   expect(gm.view.awaitingLocation).toBe(first);
   expect(player.view.awaitingLocation).toBeUndefined();
   expect(player.view.pendingMove).toBeUndefined();
-  expect(await gm.send(resolve(pending.request))).toMatchObject({ reason: 'stale' });
+  expect(await gm.send(resolve(gm, pending.request))).toMatchObject({ reason: 'stale' });
   ack(await gm.send({ type: 'showScene', id: first }));
   expect(player.view.pendingMove).toEqual(pending);
 });
@@ -300,18 +297,16 @@ it('restores the pending decision after a phone transfer and a SQLite restart', 
   ack(await player.send(move(player)));
   const pending = gm.view.pendingMove!;
   const phone = await connect(app);
-  const pin = ack(await phone.send({ type: 'recover' })).pin!;
-  ack(await gm.send({ type: 'transfer', id, pin }));
+  const { key } = ack(await phone.send({ type: 'returnHero', code: gm.view.invite!.slice(-4), nickname: token(gm, id).name }));
   expect(phone.view.pendingMove).toEqual(player.view.pendingMove);
-  const key = ack(phone.traffic.find(m => m.type === 'ack' && m.key)!).key!;
-  expect(await player.send({ type: 'cancelMove', id, request: pending.request })).toMatchObject({ reason: 'access' });
+  expect(await player.send({ type: 'advance', id, revision: 0 })).toMatchObject({ reason: 'access' });
   await app.close();
   const restored = await setup(path);
-  ack(await restored.player.send({ type: 'login', key }));
+  ack(await restored.player.send({ type: 'login', key: key! }));
   expect(restored.gm.view.pendingMove).toEqual(pending);
   expect(restored.player.view.pendingMove).toEqual(phone.view.pendingMove);
   expect(restored.tv.view.pendingMove).toBeUndefined();
-  ack(await restored.gm.send(resolve(pending.request, guard)));
+  ack(await restored.gm.send(resolve(restored.gm, pending.request, guard)));
   expect(token(restored.player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
   expect(token(restored.gm, guard).actions?.reaction).toBe(true);
 });
@@ -329,55 +324,48 @@ function condition(gm: Client, id: string, key: typeof cases[number][0] | null) 
 }
 
 // PHB 2014 pp. 190, 195, 290–292. Having zero speed alone does not
-// preclude reactions. Neither case may change the public route warning.
-it.each(cases)('checks a guard’s reaction privately when %s', async (key, allowed) => {
+// preclude reactions. Whoever visibly cannot act neither warns nor stops the mover.
+it.each(cases)('warns of a guard who can still react when %s', async (key, allowed) => {
   const { gm, player, other, tv, id, guard } = await encounter();
   const counts = () => [player, other, tv].map(client => client.traffic.length);
   const before = counts();
   ack(await condition(gm, guard, key));
-  expect(counts()).toEqual(before);
-  expect(player.view.riskyCells).toContain(coord(end));
+  expect(counts()).toEqual(before.map(n => n + 1));
+  const states = key === 'unconscious' ? ['prone', key] : [key];
+  for (const client of [player, other, tv]) expect(token(client, guard).states).toEqual(states);
+  const warned = player.view.riskyCells ?? [];
+  if (allowed) expect(warned).toContain(coord(end)); else expect(warned).toEqual([]);
   ack(await player.send(move(player)));
-  const request = gm.view.pendingMove!.request;
-  expect(player.view.pendingMove).toEqual({ id, request, at: end, cost: 10 });
-  const waiting = counts();
-  const response = await gm.send(resolve(request, guard));
-  if (allowed) ack(response);
-  else {
-    expect(response).toEqual({ type: 'reject', reason: 'stale' });
-    expect(counts()).toEqual(waiting);
-    expect(gm.view.pendingMove?.request).toBe(request);
-    expect(token(player, id)).toMatchObject({ ...start, movement: { spent: 0 } });
-    ack(await gm.send(resolve(request)));
-  }
+  if (allowed) {
+    const request = gm.view.pendingMove!.request;
+    expect(player.view.pendingMove).toEqual({ id, request, at: end, cost: 10 });
+    ack(await gm.send(resolve(gm, request, guard)));
+  } else expect(gm.view.pendingMove).toBeUndefined();
   expect(actionsOf(token(gm, guard)).reaction).toBe(allowed);
   expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
-  for (const client of [player, other, tv]) expect(JSON.stringify(client.traffic)).not.toContain(key);
+  for (const client of [player, other, tv]) expect(JSON.stringify(client.traffic)).not.toMatch(/mark:|"conditions"/);
 });
 
-// PHB 2014 pp. 190, 195, 292. Recheck at resolution, even when the
-// condition changed after the move was proposed. GM corrections stay separate.
-it('rejects a late stun without consuming either reaction and preserves explicit GM corrections', async () => {
-  const { gm, player, other, tv, id, guard } = await encounter();
+// PHB 2014 pp. 190, 195, 292. Whoever is stunned while the GM decides strikes nobody any more: the way is asked anew.
+it('asks about the way again after a late stun and preserves explicit GM corrections', async () => {
+  const { gm, player, id, guard } = await encounter();
   const second = ack(await gm.send({ ...sentry, name: 'Второй', at: { x: 1, y: 3 } })).id!;
   ack(await player.send(move(player)));
   const request = gm.view.pendingMove!.request;
-  const counts = () => [player, other, tv].map(client => client.traffic.length);
-  const before = counts();
   ack(await condition(gm, second, 'stunned'));
-  const both = resolve(request, guard, second);
-  expect(await gm.send(both)).toMatchObject({ reason: 'stale' });
+  for (const { view } of [gm, player]) expect(view.pendingMove).toBeUndefined();
+  expect(await gm.send(resolve(gm, request, guard, second))).toMatchObject({ reason: 'stale' });
   for (const key of [guard, second]) expect(actionsOf(token(gm, key)).reaction).toBe(false);
   expect(token(gm, id)).toMatchObject({ ...start, movement: { spent: 0 } });
   ack(await act(gm, second, 'reaction'));
   expect(actionsOf(token(gm, second)).reaction).toBe(true);
   ack(await act(gm, second, 'restoreReaction'));
-  expect(actionsOf(token(gm, second)).reaction).toBe(false);
-  expect(await gm.send(both)).toMatchObject({ reason: 'stale' });
+  ack(await player.send(move(player)));
+  expect(gm.view.pendingMove!.exits!.map(exit => exit.id)).toEqual([guard]);
+  await shift(gm, id, { x: 6, y: 1 });
   ack(await condition(gm, second, null));
-  expect(counts()).toEqual(before);
-  expect(player.view.pendingMove?.request).toBe(request);
-  ack(await gm.send(both));
+  ack(await player.send(move(player)));
+  ack(await gm.send(resolve(gm, gm.view.pendingMove!.request, guard, second)));
   for (const key of [guard, second]) expect(actionsOf(token(gm, key)).reaction).toBe(true);
   expect(token(player, id)).toMatchObject({ ...end, movement: { spent: 10 } });
 });

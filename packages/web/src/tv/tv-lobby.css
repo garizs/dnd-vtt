@@ -1,0 +1,57 @@
+/* The television before the game and between its parts: the QR, the faces of those who have come, and the pause. The sizes are given for 1920 x 1080 and follow
+   the frame, not the window: the same screen is drawn in the small frame of the GM. Nothing is smaller than 32. */
+:is(.tv-lobby, .tv-pause) { --tv-u: min(100vw / 1920, 100dvh / 1080); box-sizing: border-box; color: var(--mobile-ink); color-scheme: dark; text-align: center; cursor: none; user-select: none; -webkit-user-select: none; }
+:is(.tv-lobby, .tv-pause) :is(h1, h2, p) { margin: 0; }
+
+.tv-lobby .invitation, .tv-pause .invitation {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: calc(12 * var(--tv-u)); min-height: 0; padding: calc(26 * var(--tv-u));
+  border: calc(2 * var(--tv-u)) solid var(--ui-frame); border-radius: calc(26 * var(--tv-u)); background: var(--ui-tv-panel);
+}
+.tv-lobby .invitation h2, .tv-pause .invitation h2 { color: var(--mobile-title-ink); font: 700 calc(46 * var(--tv-u))/1.2 var(--mobile-font-title); }
+.tv-lobby .invitation img, .tv-pause .invitation img { flex: 0 1 auto; width: auto; max-width: 100%; min-height: 0; padding: 0; border-radius: calc(16 * var(--tv-u)); background: white; object-fit: contain; }
+.tv-lobby .invitation p, .tv-pause .invitation p { color: var(--mobile-ink); font: 600 calc(34 * var(--tv-u))/1.25 var(--mobile-font-body); text-wrap: balance; }
+.tv-lobby .invitation strong, .tv-pause .invitation strong { padding-left: .16em; color: var(--mobile-gold); font: 700 calc(92 * var(--tv-u))/1 var(--mobile-font-body); font-variant-numeric: tabular-nums; letter-spacing: .16em; }
+.tv-lobby .invitation small, .tv-pause .invitation small { max-width: 100%; color: var(--mobile-ink); font: 500 calc(32 * var(--tv-u))/1.25 var(--mobile-font-body); overflow-wrap: anywhere; }
+
+.tv-guests h2 { color: var(--mobile-gold); font: 700 calc(38 * var(--tv-u))/1.2 var(--mobile-font-title); }
+.tv-guests ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.tv-guests li { display: grid; min-width: 0; }
+.tv-guests li > span:last-child { display: grid; min-width: 0; }
+.tv-guests li small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long name takes a second line, and a word longer than the line goes on there. */
+.tv-guests b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font: 650 calc(32 * var(--tv-u))/1.15 var(--mobile-font-body); }
+.tv-guests li small { color: var(--mobile-secondary); font: 500 calc(32 * var(--tv-u))/1.25 var(--mobile-font-body); }
+
+/* The emblem of a class comes with a size of its own in pixels. */
+.tv-guests .tb-face > .game-art { width: 100% !important; height: 100% !important; }
+
+/* ── Beside the map ── */
+.tv-lobby { display: flex; flex-direction: column; gap: calc(18 * var(--tv-u)); width: 100%; max-height: 100%; min-height: 0; }
+.tv-lobby .invitation { flex: 0 1 auto; }
+.tv-lobby .invitation img { height: calc(430 * var(--tv-u)); }
+.tv-lobby .tv-guests { flex: none; padding: calc(14 * var(--tv-u)) calc(20 * var(--tv-u)); border: calc(2 * var(--tv-u)) solid var(--ui-frame); border-radius: calc(26 * var(--tv-u)); background: var(--ui-tv-panel); }
+.tv-lobby .tv-guests ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(8 * var(--tv-u)) calc(16 * var(--tv-u)); margin-top: calc(10 * var(--tv-u)); }
+/* A small group has room for whole names. */
+.tv-lobby .tv-guests ul:not(:has(> li:nth-child(4))) { grid-template-columns: minmax(0, 1fr); }
+.tv-lobby .tv-guests li { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: calc(10 * var(--tv-u)); text-align: left; }
+.tv-lobby .tv-guests li small { display: none; }
+.tv-lobby .tv-guests .tb-face { --tb-size: calc(56 * var(--tv-u)) !important; border-width: calc(3 * var(--tv-u)); }
+
+/* ── The map is closed ── */
+.intermission { position: fixed; inset: 0; width: 100%; height: 100dvh; overflow: hidden; }
+.tv-pause { display: grid; width: 100%; height: 100%; place-items: center; align-content: center; padding: calc(46 * var(--tv-u)); background: radial-gradient(circle at 50% 40%, var(--ui-panel), var(--ui-map-void) 62%); }
+.tv-pause[data-invite] { grid-template-columns: minmax(0, 1fr) calc(700 * var(--tv-u)); gap: calc(60 * var(--tv-u)); }
+.tv-pause-words { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: calc(26 * var(--tv-u)); width: 100%; }
+.tv-pause-mark { width: calc(200 * var(--tv-u)); height: calc(200 * var(--tv-u)); color: var(--mobile-gold); stroke: currentColor; stroke-width: 1; opacity: .75; }
+.tv-pause-mark circle { fill: currentColor; stroke: none; }
+.tv-pause h1 { color: var(--mobile-title-ink); font: 700 calc(92 * var(--tv-u))/1.15 var(--mobile-font-title); text-wrap: balance; }
+.tv-pause-words > p { color: var(--mobile-secondary); font: 600 calc(44 * var(--tv-u))/1.2 var(--mobile-font-body); }
+.tv-pause .invitation { width: 100%; max-height: 100%; }
+.tv-pause .invitation img { height: calc(560 * var(--tv-u)); }
+.tv-pause .tv-guests { width: 100%; margin-top: calc(20 * var(--tv-u)); }
+.tv-pause .tv-guests ul { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(22 * var(--tv-u)) calc(14 * var(--tv-u)); margin-top: calc(22 * var(--tv-u)); }
+.tv-pause .tv-guests li { align-content: start; justify-items: center; gap: calc(8 * var(--tv-u)); width: calc(280 * var(--tv-u)); }
+.tv-pause .tv-guests b { -webkit-line-clamp: 3; }
+.tv-pause .tv-guests li > span:last-child { max-width: 100%; }
+.tv-pause .tv-guests .tb-face { --tb-size: calc(110 * var(--tv-u)) !important; border-width: calc(5 * var(--tv-u)); }
+@media (max-aspect-ratio: 1/1) { .tv-pause[data-invite] { grid-template-columns: minmax(0, 1fr); } }

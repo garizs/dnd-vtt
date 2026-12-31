@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advanceInitiative, editInitiative, reconcileInitiative, sortInitiative, startInitiative, type Initiative,
+  advanceInitiative, editInitiative, insertByScore, reconcileInitiative, sortInitiative, startInitiative, type Initiative, type Tie,
 } from './initiative.ts';
 
 const state = (): Initiative => ({ order: ['a', 'b', 'c'], round: 4, scores: { a: 12, b: 20, c: -1 } });
+const even = (): Tie => ({ dex: 10, hero: false });
 
 describe('starting and advancing initiative', () => {
   it('rotates the input order so the chosen participant opens round one', () => {
@@ -28,14 +29,14 @@ describe('starting and advancing initiative', () => {
   });
 });
 
-describe('reconciling visible participants', () => {
-  it('preserves the current turn and manual order while appending newly visible ids once', () => {
+describe('reconciling the participants on the map', () => {
+  it('preserves the current turn and manual order while appending newcomers once', () => {
     expect(reconcileInitiative(state(), 'b', ['c', 'b', 'a', 'd', 'd'])).toEqual({
       initiative: { ...state(), order: ['a', 'b', 'c', 'd'] }, turn: 'b',
     });
   });
 
-  it('removes hidden/deleted participants and their scores without disturbing the active turn', () => {
+  it('removes departed participants and their scores without disturbing the active turn', () => {
     expect(reconcileInitiative(state(), 'b', ['b', 'c'])).toEqual({
       initiative: { order: ['b', 'c'], round: 4, scores: { b: 20, c: -1 } }, turn: 'b',
     });
@@ -59,7 +60,7 @@ describe('reconciling visible participants', () => {
     });
   });
 
-  it('ends initiative if nobody is visible, including the sole participant', () => {
+  it('ends initiative if nobody is left, including the sole participant', () => {
     expect(reconcileInitiative(state(), 'b', [])).toEqual({ initiative: null, turn: null });
     expect(reconcileInitiative(startInitiative(['a'], 'a'), 'a', []))
       .toEqual({ initiative: null, turn: null });
@@ -116,7 +117,7 @@ describe('skipping defeated participants', () => {
       .toEqual({ initiative: state(), turn: 'b' });
   });
 
-  it('removes hidden participants and their scores while retaining visible skipped ones', () => {
+  it('removes departed participants and their scores while retaining skipped ones', () => {
     expect(reconcileInitiative(state(), 'a', ['b', 'c'], new Set(['b']))).toEqual({
       initiative: { order: ['b', 'c'], round: 4, scores: { b: 20, c: -1 } }, turn: 'c',
     });
@@ -182,16 +183,43 @@ describe('manual initiative editing and sorting', () => {
   });
 
   it('sorts descending with stable ties, zero and negative scores ahead of unscored ids', () => {
-    expect(sortInitiative(['a', 'b', 'c', 'd', 'e', 'f'], { a: 0, c: 20, d: 20, f: -999 }))
+    expect(sortInitiative(['a', 'b', 'c', 'd', 'e', 'f'], { a: 0, c: 20, d: 20, f: -999 }, even))
       .toEqual(['c', 'd', 'a', 'f', 'b', 'e']);
-    expect(sortInitiative(['c', 'a', 'b'], {})).toEqual(['c', 'a', 'b']);
-    expect(sortInitiative([], {})).toEqual([]);
+    expect(sortInitiative(['c', 'a', 'b'], {}, even)).toEqual(['c', 'a', 'b']);
+    expect(sortInitiative([], {}, even)).toEqual([]);
+  });
+
+  // PHB 2014 p. 189 leaves a tie to the table. This table compares Dexterity, then puts a hero first.
+  it('settles a tie by Dexterity, then puts a hero before a mob, but never lets them outweigh the total', () => {
+    const rows: Record<string, Tie> = {
+      slow: { dex: 8, hero: true }, mob: { dex: 14, hero: false }, hero: { dex: 14, hero: true }, quick: { dex: 18, hero: false },
+    };
+    const order = Object.keys(rows), tie = (id: string) => rows[id]!;
+    expect(sortInitiative(order, Object.fromEntries(order.map(id => [id, 14])), tie)).toEqual(['quick', 'hero', 'mob', 'slow']);
+    expect(sortInitiative(order, { slow: 15, mob: 14, hero: 14, quick: 14 }, tie)).toEqual(['slow', 'quick', 'hero', 'mob']);
+    // Without results there is nothing to compare.
+    expect(sortInitiative(order, {}, tie)).toEqual(order);
+  });
+
+  it('inserts newcomers by their scores without moving anybody else', () => {
+    // The GM has put a before b by hand.
+    expect(insertByScore(state(), ['d', 'e'], { d: 5, e: 15 }, even))
+      .toEqual({ order: ['e', 'a', 'b', 'd', 'c'], round: 4, scores: { a: 12, b: 20, c: -1, d: 5, e: 15 } });
+    const equal = { order: ['a', 'b'], round: 2, scores: { a: 12, b: 12 } };
+    expect(insertByScore(equal, ['d'], { d: 12 }, even).order).toEqual(['a', 'b', 'd']);
+    expect(insertByScore(equal, ['d'], { d: 12 }, id => ({ dex: 10, hero: id === 'd' })).order).toEqual(['d', 'a', 'b']);
+  });
+
+  it('puts any score before a participant without one and takes a queued newcomer out first', () => {
+    const waiting = { order: ['a', 'x', 'd'], round: 1, scores: { a: 12 } };
+    expect(insertByScore(waiting, ['d'], { d: -5 }, even)).toEqual({ order: ['a', 'd', 'x'], round: 1, scores: { a: 12, d: -5 } });
+    expect(waiting.order).toEqual(['a', 'x', 'd']);
   });
 
   it('handles ids that also name Object prototype properties as ordinary participants', () => {
     const order = ['toString', '__proto__', 'a'];
     const scores = Object.fromEntries([['__proto__', 10], ['a', 1]]);
-    expect(sortInitiative(order, scores)).toEqual(['__proto__', 'a', 'toString']);
+    expect(sortInitiative(order, scores, even)).toEqual(['__proto__', 'a', 'toString']);
     expect(editInitiative({ order, round: 1, scores: {} }, order, scores)?.scores).toEqual(scores);
     expect(reconcileInitiative({ order, round: 1, scores }, 'a', ['__proto__']).initiative?.scores)
       .toEqual(Object.fromEntries([['__proto__', 10]]));
@@ -208,7 +236,7 @@ it('never mutates or aliases input arrays and score records', () => {
   const edited = editInitiative(original, order, scores)!;
   const advanced = advanceInitiative(original, 'a').initiative;
   const reconciled = reconcileInitiative(original, 'a', ['a', 'c']).initiative!;
-  sortInitiative(order, scores);
+  sortInitiative(order, scores, even);
   for (const result of [edited, advanced, reconciled]) {
     expect(result.order).not.toBe(original.order);
     expect(result.scores).not.toBe(original.scores);

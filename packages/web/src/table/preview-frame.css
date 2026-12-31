@@ -1,0 +1,7 @@
+/* A dedicated sidebar track keeps the camera and its scroll position fixed.
+   All editors keep their own scrolling area in the remaining space. */
+.broadcast-screen { position: relative; width: min(100%, calc((100dvh - 390px) * 16 / 9)); min-width: 180px; aspect-ratio: 16/9; margin-inline: auto; overflow: hidden; contain: layout paint; isolation: isolate; background: #090e0e; border: 1px solid #706044; border-radius: 3px; box-shadow: 0 8px 28px #0005; }
+.broadcast-screen iframe { position: absolute; inset: 0 auto auto 0; width: 1920px; height: 1080px; max-width: none; border: 0; transform-origin: top left; pointer-events: none; }
+@media (max-width: 680px) {
+  .broadcast-screen { width: 100%; min-width: 0; }
+}

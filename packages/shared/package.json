@@ -11,7 +11,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@garizs/dnd-core": "https://codeload.github.com/garizs/dnd-core/tar.gz/521b16bad3435ecedcf279b3be5704dc52fe701d",
+    "@garizs/dnd-core": "https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@garizs/dnd-ui": "https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz"
   }
 }

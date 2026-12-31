@@ -179,7 +179,7 @@ async function restart(repair) {
   const copies = join(home, 'backups');
   const names = existsSync(copies) ? readdirSync(copies).sort() : [];
   backups ??= names;
-  assert.deepEqual(names, backups, 'Восстановление одной версии не должно создавать повторные резервные копии.');
+  assert.deepEqual(names, backups, 'Восстановление одной версии не должно создавать повторные полные копии.');
   const dirs = readdirSync(cache);
   if (repair) {
     const fresh = dirs.filter(name => !known.includes(name));

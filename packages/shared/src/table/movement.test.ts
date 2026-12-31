@@ -1,3 +1,4 @@
+import { condition } from '@garizs/dnd-core/active';
 import { expect, it } from 'vitest';
 import { planMove } from './movement.ts';
 import { colors, type Token } from './protocol.ts';
@@ -25,4 +26,18 @@ it('finds a detour, treats allies as difficult terrain and ignores hidden mobs (
   expect(plan(enemy, corner, { ...ally, kind: 'mob' }).reason).toBe('blocked');
   expect(plan({ ...enemy, hidden: true }).path).toEqual(plan().path);
   expect(planMove([actor, ally], actor, actor.id, ally).reason).toBe('occupied');
+});
+
+it('nobody is warned of a foe who visibly cannot react, and a secret state gives nothing away (PHB RU pp. 190, 290)', () => {
+  const stunned = { ...condition('stunned'), uid: 's', on: 'foe', power: 0, since: { round: 0, turn: '', n: 0 } };
+  const exits = (more: Partial<Token>) => {
+    const foe: Token = { ...actor, movement: undefined, id: 'foe', x: 1, kind: 'mob', ...more };
+    return planMove([actor, foe], actor, actor.id, { x: 0, y: 3 }).exits.map(({ id }) => id);
+  };
+  expect(exits({})).toEqual(['foe']);
+  expect(exits({ effects: [stunned] })).toEqual([]);
+  // The same on a phone, which gets only the states.
+  expect(exits({ states: ['prone', 'unconscious'] })).toEqual([]);
+  expect(exits({ states: ['prone'] })).toEqual(['foe']);
+  expect(exits({ effects: [{ ...stunned, hide: 'gm' }] })).toEqual(['foe']);
 });

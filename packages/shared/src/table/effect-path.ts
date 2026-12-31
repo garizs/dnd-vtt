@@ -1,107 +1,96 @@
-import { areaCells } from './areas.ts';
-import { footprint } from './footprint.ts';
-import { defaultGrid, type Cell, type Grid, type Area, type Token } from './protocol.ts';
+import { blocksBorder, border, samePlane } from '@garizs/dnd-core/data/borderStep';
+import * as areas from '@garizs/dnd-core/geometry/areas';
+import type { Space } from '@garizs/dnd-core/geometry/grid';
+import type { OnField } from '@garizs/dnd-core/mechanic';
+import { passesShot, pierced, repelled, shell } from '@garizs/dnd-core/field';
+import type { PlaceView } from './field.ts';
+import * as sight from '@garizs/dnd-core/geometry/walls';
+import { footprint, spaceOf } from './footprint.ts';
+import { defaultGrid, type Area, type Cell, type Grid, type SharedArea, type Token } from './protocol.ts';
 import type { Terrain, Wall, WallInk } from './terrain.ts';
+export { blocks, epsilon } from '@garizs/dnd-core/geometry/walls';
 
-type EffectMap = { terrain?: Terrain; grid?: Grid; ink?: WallInk };
-const strokes = new WeakMap<WallInk, Wall[]>();
-// A player gets just the public SVG strokes, rounded by wallPaths. Project
-// the preview from those only. The server checks the original segments.
-function wallList(scene: EffectMap) {
-  if (scene.terrain) return scene.terrain.walls;
-  if (!scene.ink) return [];
-  const cached = strokes.get(scene.ink);
-  if (cached) return cached;
-  const walls: Wall[] = [];
-  for (const kind of ['wall', 'door', 'window'] as const) {
-    // Only absolute M/L segments from wallPaths, never open doors or posts.
-    for (const m of scene.ink[kind].matchAll(/M([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)/g)) {
-      walls.push({ kind, closed: kind === 'door', from: { x: +m[1]!, y: +m[2]! }, to: { x: +m[3]!, y: +m[4]! } });
-    }
-  }
-  strokes.set(scene.ink, walls);
+type EffectMap = { terrain?: Terrain; grid?: Grid; ink?: WallInk; /** Places of a scene or of a screen: a wall of force stops what a wall of the map does. */ field?: readonly (OnField | PlaceView)[] };
+/** The walls the spells have put up. */
+const raised = ({ field }: EffectMap): Wall[] => !field?.length ? [] : field.flatMap(one => 'what' in one
+  ? one.what.blocks?.includes('attack') && one.cells ? shell(one.cells, one.what.blocks.includes('sight') && !one.what.clear) : []
+  : one.solid ? shell(one.cells, !!one.heavy) : []) as Wall[];
+const none: Wall[] = [];
+const rounded = new WeakMap<WallInk | Wall[], Wall[]>();
+// A player gets just the public SVG strokes, rounded by wallPaths. The server
+// and the GM hold the original segments. Round those the same way, otherwise a
+// cell on the boundary could differ between the preview and the resolution.
+export function wallsOf(scene: EffectMap): Wall[] {
+  const own = ownWalls(scene), { field } = scene;
+  if (!field?.length) return own;
+  // The joined list stays the same while both of its parts do: what is counted along it is kept with it.
+  const known = joined.get(field);
+  if (known?.own === own) return known.walls;
+  const put = raised(scene), holes = field.flatMap(one => ('what' in one ? one.what.opens : one.opens) && one.cells?.length ? [one.cells] : []);
+  const left = pierced(own, holes) as Wall[], walls = put.length ? [...left, ...put] : left;
+  joined.set(field, { own, walls });
   return walls;
 }
-
-export const epsilon = 1e-8;
-export const blocks = (w: Wall, solidWindows: boolean) =>
-  w.kind === 'wall' || (w.kind === 'door' ? !!w.closed : solidWindows);
-
-// Centre-to-centre lines are a table convention. A shared wall endpoint
-// blocks the ray too, so a diagonal cannot peek through a closed corner.
-// A window admits light but blocks a physical effect.
-export function lineOfSight(scene: EffectMap, from: Cell, to: Cell, solidWindows = false) {
-  if (from.x === to.x && from.y === to.y) return true;
-  const x = from.x + .5, y = from.y + .5;
-  const dx = to.x - from.x, dy = to.y - from.y;
-  for (const wall of wallList(scene)) {
-    if (!blocks(wall, solidWindows)) continue;
-    const ax = wall.from.x - x, ay = wall.from.y - y;
-    const bx = wall.to.x - x, by = wall.to.y - y;
-    const sa = ax * dy - ay * dx, sb = bx * dy - by * dx;
-    if (Math.abs(sa) < epsilon && Math.abs(sb) < epsilon) {
-      const a = dx * ax + dy * ay, b = dx * bx + dy * by;
-      if (Math.max(a, b) > epsilon && Math.min(a, b) <= dx * dx + dy * dy + epsilon) return false;
-    } else if ((sa <= epsilon && sb >= -epsilon) || (sb <= epsilon && sa >= -epsilon)) {
-      const fraction = (ax * by - ay * bx) / (sa - sb);
-      if (fraction > epsilon && fraction <= 1 + epsilon) return false;
-    }
-  }
-  return true;
+const joined = new WeakMap<NonNullable<EffectMap['field']>, { own: Wall[]; walls: Wall[] }>();
+function ownWalls(scene: EffectMap): Wall[] {
+  const source = scene.terrain?.walls ?? scene.ink;
+  if (!source) return none;
+  const cached = rounded.get(source);
+  if (cached) return cached;
+  const all = Array.isArray(source) ? source.map(roundWall) : strokes(source);
+  const walls = all.filter(({ from, to }) => from.x !== to.x || from.y !== to.y);
+  rounded.set(source, walls);
+  return walls;
+}
+function roundWall(wall: Wall): Wall {
+  const round = ({ x, y }: Cell) => ({ x: +x.toFixed(3), y: +y.toFixed(3) });
+  return { ...wall, from: round(wall.from), to: round(wall.to) };
+}
+function strokes(ink: WallInk): Wall[] {
+  // Only absolute M/L segments from wallPaths, never open doors or posts.
+  return (['wall', 'door', 'window'] as const).flatMap(kind =>
+    Array.from(ink[kind].matchAll(/M([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)/g), m => ({
+      kind, closed: kind === 'door', from: { x: +m[1]!, y: +m[2]! }, to: { x: +m[3]!, y: +m[4]! },
+    })));
 }
 
-export function clearPath(scene: EffectMap, from: Token, to: Token) {
+// A window admits light but blocks a physical effect.
+export function lineOfSight(scene: EffectMap, from: Cell, to: Cell, solidWindows = false): boolean {
+  return sight.lineOfSight(wallsOf(scene), from, to, solidWindows);
+}
+
+/** XGE RU, с. 161. Защита от атаки не мешает видеть и применять иные действия.
+ * Для удара без оружия передают true, для оружия — его ключ. */
+export function clearPath(scene: EffectMap, from: Token, to: Token, weapon?: string | boolean): boolean {
+  if (!samePlane(from, to) || weapon && repelled(scene.field, from.id, spaceOf(to))) return false;
+  if (typeof weapon === 'string' && scene.field?.some(one => passesShot(one, from.id, weapon))) {
+    scene = { ...scene, field: scene.field.filter(one => !passesShot(one, from.id, weapon)) };
+  }
+  if (border(from)) scene = { field: scene.field?.filter(one => 'what' in one ? blocksBorder(one.what) : one.ethereal) };
   const end = footprint(to);
   return footprint(from).some(a => end.some(b => lineOfSight(scene, a, b, true)));
 }
 
-// PHB 2014 pp. 202–205, DMG 2014 p. 250. Origin is a grid crossing.
-// lineOfSight uses cell centres. Shift by half a cell for the exact origin.
-function crossing(area: Area) {
-  return { x: area.origin.x - .5, y: area.origin.y - .5 };
-}
 
-export function canPlace(scene: EffectMap, caster: Token, area: Area) {
-  const origin = crossing(area);
-  return footprint(caster).some(cell => lineOfSight(scene, cell, origin, true));
-}
+/** What an aim has to know of the map: which walls stand in the way. */
+export const aimField = (scene: EffectMap): areas.AimField => ({ walls: wallsOf(scene), board: scene.grid ?? defaultGrid });
 
-export function effectCells(scene: EffectMap, area: Area, spread = false) {
-  const grid = scene.grid ?? defaultGrid;
-  const cells = areaCells(area, grid);
-  if (!wallList(scene).length) return cells;
-  const origin = crossing(area);
-  if (!spread) return cells.filter(cell => lineOfSight(scene, origin, cell, true));
-
-  // SRD 5.1 p. 144. Fireball spreads around corners. Table convention:
-  // flood through shared edges inside its disk. No diagonal shortcuts
-  // between walls that meet, no crossing windows or closed doors.
-  const remaining = new Map(cells.map(c => [c.x + grid.cols * c.y, c]));
-  const queue: Cell[] = [];
-  function enter(from: Cell, x: number, y: number) {
-    if (x < 0 || x >= grid.cols) return;
-    const key = x + grid.cols * y;
-    const cell = remaining.get(key);
-    if (!cell || !lineOfSight(scene, from, cell, true)) return;
-    remaining.delete(key);
-    queue.push(cell);
+/** The area for somebody who knows only these walls. by: where its caster stood. The cells follow from what the receiver sees, so a wall
+ * under fog changes nothing in them. Of the caster nothing goes out but the figure itself: no point he has chosen, no side he has written it from. */
+export function sharedArea(known: EffectMap, { by, ...area }: Area & { by?: Space }): SharedArea {
+  const { near, from, aroundCorners, ...figure } = area, { walls, board } = aimField(known), spread = aroundCorners && { aroundCorners };
+  // Shown before the place of the caster was kept: `near` says that a wall lies under the origin, and they may not have seen it.
+  const old = near && !walls.some(w => sight.blocks(w, true) && sight.onWall(w, area.origin)) ? { ...figure, ...spread } : area;
+  const aimed = by ? areas.aimArea(walls, by, { ...figure, ...spread }, board) ?? { ...figure, ...spread } : old;
+  const rows: [number, number, number][] = [];
+  for (const { x, y } of areas.effectCells(walls, aimed, board)) {
+    const last = rows.at(-1);
+    if (last?.[0] === y && last[2] === x - 1) last[2] = x; else rows.push([y, x, x]);
   }
-  const { x, y } = area.origin;
-  for (const col of [x - 1, x]) for (const row of [y - 1, y]) enter(origin, col, row);
-  for (const cell of queue) {
-    enter(cell, cell.x - 1, cell.y);
-    enter(cell, cell.x + 1, cell.y);
-    enter(cell, cell.x, cell.y - 1);
-    enter(cell, cell.x, cell.y + 1);
-  }
-  return queue;
+  return { ...(figure.kind === 'cube' ? areas.plainCube(figure) : figure), rows };
 }
 
-export function coveredTargets(scene: EffectMap & { tokens: Token[] }, caster: Token, area: Area,
-  self: boolean, spread = false) {
-  if (!canPlace(scene, caster, area)) return;
-  const { cols } = scene.grid ?? defaultGrid;
-  const cells = new Set(effectCells(scene, area, spread).map(c => c.x + c.y * cols));
-  return scene.tokens.filter(t => (!self || t.id !== caster.id)
-    && footprint(t).some(cell => cells.has(cell.x + cell.y * cols)));
+export function effectCells(scene: EffectMap, area: SharedArea, spread = !!area.aroundCorners): Cell[] {
+  if (area.rows) return area.rows.flatMap(([y, first, last]) => Array.from({ length: last - first + 1 }, (_, i) => ({ x: first + i, y })));
+  return areas.effectCells(area.through ? none : wallsOf(scene), { ...area, aroundCorners: spread }, scene.grid ?? defaultGrid);
 }

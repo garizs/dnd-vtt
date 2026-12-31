@@ -1,6 +1,8 @@
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
+import { wentBack } from '@vtt/shared/table/game-log.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { schedule } from './DisplaySequence.ts';
+import { isCell, overCell } from './unseen.ts';
 
 type Feed = {
   session: object;
@@ -16,13 +18,16 @@ const limit = 24;
  * though a combat event is sent in only one of them. Keep it off the wire,
  * out of saved characters and isolated from the GM's other projections. */
 function inbox(role: 'gm' | 'play' | 'display') {
-  let scene: string | undefined;
+  let scene: string | undefined, logged = 0;
   let feed = empty();
   return (view?: View) => {
     const closed = !view || (role !== 'gm' && (view.paused || view.curtain || view.presentation || view.fogged));
     const active = role === 'gm' ? view?.activeId ?? view?.locationId : view?.locationId;
-    if (closed || scene !== active) feed = empty();
+    // A return on the spot keeps the line and often the scene. The strikes of the game left behind are not of this one.
+    // Phones and the TV have no journal, the curtain has cleared their feeds.
+    if (closed || scene !== active || wentBack(view.log ?? [], logged)) feed = empty();
     scene = active;
+    logged = view?.log?.at(-1)?.n ?? logged;
     if (closed) {
       if (view) feeds.set(view, feed);
       return;
@@ -34,20 +39,24 @@ function inbox(role: 'gm' | 'play' | 'display') {
 
     // Prune the queue on *every* received frame, including frames React
     // never renders. Reopening a door cannot resurrect an earlier effect.
-    const visible = new Set(view.tokens.filter(t => !t.hidden).map(t => t.id));
+    // A friend found by touch counts too: the server has told only what came of the own hand.
+    const visible = new Set([...view.tokens.filter(t => !t.hidden), ...view.atHand ?? []].map(t => t.id));
     function allowed(event: CombatEvent): CombatEvent[] {
       if (role === 'gm') return [event];
-      if ((role === 'display' && event.private) || !visible.has(event.actor)) return [];
-      const results = event.results.filter(target => visible.has(target.id));
+      if ((role === 'display' && event.private) || !event.unseen && !visible.has(event.actor)) return [];
+      const results = event.results.filter(target => visible.has(target.id) || isCell(target.id));
       if (results.length === event.results.length) return [event];
       return results.length ? [{ ...event, results }] : [];
     }
-    const incoming = view.outcome;
+    const incoming = view.outcome && role !== 'gm' ? overCell(view.outcome) : view.outcome;
     let events = feed.events.flatMap(allowed);
-    let added: CombatEvent | undefined;
+    let added: CombatEvent | undefined, more = false;
     if (incoming) {
       const prior = events.find(item => item.id === incoming.id);
-      if (!prior || incoming.undone && !prior.undone) {
+      // An action that waited for an answer comes again, complete. What has
+      // already been shown is not played twice.
+      more = !!prior?.waiting && !incoming.undone;
+      if (!prior || more || incoming.undone && !prior.undone) {
         [added] = allowed(incoming);
         events = events.filter(item => item.id !== incoming.id);
         if (added) events.push(added);
@@ -63,7 +72,7 @@ function inbox(role: 'gm' | 'play' | 'display') {
       const now = Date.now();
       const received = new Map(events.map(event =>
         [event.id, event === added ? now : feed.received.get(event.id) ?? now]));
-      const queue = role === 'display' ? schedule(feed.queue, events, added, now) : [];
+      const queue = role === 'display' ? schedule(feed.queue, events, added, now, more, !!view.initiative) : [];
       feed = { session: feed.session, events, received, queue };
     }
     feeds.set(view, feed);

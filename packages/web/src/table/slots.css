@@ -13,14 +13,6 @@
 }
 .slots-button svg { width: 16px; height: 16px; }
 .slots-button:hover { background: #373b52; }
-.row .slots-button:has(.slots-empty):not(:hover) {
-  color: var(--muted);
-  border-color: transparent;
-  background: transparent;
-}
-.row .slots-button { min-width: 35px; }
-.row .slots-empty { display: none; }
-.phone > header:has(.slots-button) { gap: 6px; }
 dialog:has(> .slots-editor) > header { justify-content: space-between; }
 .slots-editor, .slots-editor form { display: grid; gap: 12px; min-width: 0; }
 .slots-editor > strong {
@@ -53,12 +45,6 @@ dialog:has(> .slots-editor) > header { justify-content: space-between; }
   .slots-level { padding-block: 2px; }
 }
 @media (max-width: 370px) {
-  .phone > header:has(.slots-button) .avatar { width: 34px; font-size: 19px; }
-  .phone > header:has(.slots-button) .health-button { padding-inline: 4px; }
-  .phone > header:has(.slots-button) .health-button:not(:has(.health-button-values)) {
-    flex-direction: column;
-    gap: 2px;
-  }
   dialog:has(> .slots-editor) > header h2 { font-size: 21px; }
   .slots-limits { gap: 8px; }
   .slots-limits label { font-size: 12px; }

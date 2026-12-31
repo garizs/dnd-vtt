@@ -1,0 +1,45 @@
+/* A rest on the shared screen. It hides the map completely and from its first moment. Sizes are given for 1920 x 1080 and follow the frame, not the window:
+   the same screen is drawn in the small frame of the GM. */
+.tv-rest {
+  position: absolute; inset: 0; z-index: 7; container-type: size; overflow: hidden; color: var(--mobile-ink); color-scheme: dark; cursor: none; user-select: none; -webkit-user-select: none; background: var(--ui-map-void);
+  /* The words stand on a picture. */
+  --tv-soft: color-mix(in srgb, var(--mobile-ink) 58%, var(--mobile-secondary)); text-shadow: 0 0 .5em color-mix(in srgb, var(--ui-shade) 55%, transparent), 0 .04em .12em color-mix(in srgb, var(--ui-shade) 60%, transparent);
+}
+/* The invitation keeps its column. */
+.tv-screen[data-invite] .tv-rest { right: var(--tv-column); }
+.display:has(> .display-lobby) .tv-rest { right: calc(17.2 * var(--tv-text) + 2vw); }
+
+.tv-rest > section {
+  --tv-u: min(100cqw / 1920, 100cqh / 1080);
+  position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: calc(30 * var(--tv-u)); padding: calc(46 * var(--tv-u)) calc(46 * var(--tv-u)) calc(110 * var(--tv-u)); text-align: center;
+}
+.tv-rest-sign { display: grid; color: var(--mobile-gold); }
+.tv-rest-sign > svg { width: calc(104 * var(--tv-u)); height: calc(104 * var(--tv-u)); }
+.tv-rest h1 { color: var(--mobile-title-ink); font: 700 calc(92 * var(--tv-u))/1.15 var(--mobile-font-title); text-wrap: balance; }
+.tv-rest p { margin: 0; color: var(--tv-soft); font: 600 calc(46 * var(--tv-u))/1.2 var(--mobile-font-body); }
+
+.tv-rest ul {
+  display: grid; grid-template-columns: repeat(var(--tv-heroes, 1), minmax(0, calc(var(--tv-cell, 300) * var(--tv-u)))); justify-content: center; gap: calc(24 * var(--tv-u)); width: 100%; margin: calc(26 * var(--tv-u)) 0; padding: 0; list-style: none;
+}
+.tv-rest li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: calc(12 * var(--tv-u)); }
+.tv-rest-face { position: relative; display: grid; }
+.tv-rest-face > .tb-face { --tb-size: calc(148 * var(--tv-u)) !important; border-width: calc(5 * var(--tv-u)); }
+.tv-rest-face .tb-face-art.game-art { width: 100% !important; height: 100% !important; }
+.tv-rest-face > i {
+  position: absolute; right: calc(-8 * var(--tv-u)); bottom: calc(-4 * var(--tv-u)); display: grid; place-items: center; width: calc(52 * var(--tv-u)); height: calc(52 * var(--tv-u)); border-radius: 50%;
+  background: var(--mobile-action); color: var(--ui-panel-deep); box-shadow: 0 0 0 calc(4 * var(--tv-u)) var(--ui-panel-deep);
+}
+.tv-rest-face > i > svg { width: 72%; height: 72%; }
+.tv-rest li > b {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; max-width: 100%;
+  font: 700 calc(var(--tv-name, 38) * var(--tv-u))/1.28 var(--mobile-font-title); overflow-wrap: break-word;
+}
+.tv-rest li > small { color: var(--tv-soft); font: 500 calc(32 * var(--tv-u))/1.15 var(--mobile-font-body); }
+.tv-rest li:not([data-done]) > .tv-rest-face { filter: grayscale(.85); opacity: .62; }
+.tv-rest li:not([data-done]) > b { color: var(--tv-soft); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tv-rest > section { animation: tv-rest-in .8s ease-out; }
+  .tv-rest-face { transition: filter .6s, opacity .6s; }
+}
+@keyframes tv-rest-in { from { opacity: 0; } }

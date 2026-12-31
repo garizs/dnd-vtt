@@ -10,6 +10,8 @@
     "sheet:build": "node ../../tools/windows/sheet.mjs"
   },
   "dependencies": {
+    "@garizs/dnd-core": "https://codeload.github.com/garizs/dnd-core/tar.gz/207fa27d8c4fe6fef7fa23320e5acf91cb19e89d",
+    "@garizs/dnd-ui": "https://github.com/garizs/dnd-core/releases/download/ui-1.1.0/garizs-dnd-ui-1.1.0-15212d4da281.tgz",
     "@vtt/shared": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",

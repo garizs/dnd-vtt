@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { colors } from '@vtt/shared/table/protocol.ts';
-import { ack as accepted, connect, database, setup } from './table-fixture.ts';
+import { ack as accepted, connect, database, mapClosed, setup } from './table-fixture.ts';
 
 const spawn = { x: 2, y: 4 };
 const hero = { speed: 30, name: 'Лия', color: colors[0] };
@@ -29,15 +29,16 @@ it('filters the entire traffic, including images, and keeps GM-only fields priva
     expect(seat.view.turn).toBe(token.id);
     expect(seat.view.tokens.at(-2)).toMatchObject({ name: secret.name, portrait: token.portrait });
     expect(seat.traffic.filter(m => m.type === 'image')).toHaveLength(1);
-    expect(JSON.stringify(seat.traffic)).not.toMatch(/"stats"|"hp"|"ac"|Тайное имя/);
+    expect(JSON.stringify(seat.traffic)).not.toMatch(/"stats":|"hp"|"ac"|Тайное имя/);
   }
   await gm.send({ type: 'hide', id: token.id, hidden: true });
-  expect(tv.view.turn).toBe(id);
+  expect(gm.view.turn).toBe(token.id);
+  for (const seat of [tv, player]) expect(seat.view).toMatchObject({ turn: null, masterTurn: true });
   expect(tv.view.initiative?.order).not.toContain(token.id);
   expect(JSON.stringify(player.view)).not.toContain(token.id);
 });
 
-it('authorizes the seat, checks bounds, closes invitations and revokes removed heroes', async () => {
+it('authorizes the seat, checks bounds, takes the QR off the TV and revokes removed heroes', async () => {
   const { gm, tv, player, code, app } = await setup();
   const guest = await connect(app);
   expect(await guest.send(secret)).toMatchObject({ reason: 'access' });
@@ -48,7 +49,7 @@ it('authorizes the seat, checks bounds, closes invitations and revokes removed h
   const other = gm.view.tokens[0]!.id;
   const at = { x: 7, y: 3 };
   for (const cmd of [
-    secret, { type: 'invite', open: false }, { type: 'turn', id }, { type: 'remove', id },
+    secret, { type: 'qr', show: false }, { type: 'turn', id }, { type: 'remove', id },
     { type: 'edit', id: other, ...hero }, { type: 'move', from: spawn, turn: null, id: other, at }, { type: 'map', image: null },
   ] as const) expect(await player.send(cmd)).toMatchObject({ reason: 'access' });
   expect(await player.send({ type: 'move', from: spawn, turn: null, id, at: { ...at, x: 16 } })).toMatchObject({ reason: 'invalid' });
@@ -58,15 +59,16 @@ it('authorizes the seat, checks bounds, closes invitations and revokes removed h
   await gm.send({ type: 'turn', id });
   expect(await player.send({ type: 'move', from: spawn, turn: id, id, at })).toMatchObject({ type: 'ack' });
   expect(tv.view.tokens.at(-1)).toMatchObject(at);
-  await gm.send({ type: 'invite', open: false });
+  await gm.send({ type: 'qr', show: false });
   expect(tv.view.invite).toBeUndefined();
-  expect(await guest.send({ type: 'join', ...hero, code })).toMatchObject({ reason: 'code' });
+  // Without the QR on the TV the code is the same.
+  expect(await guest.send({ type: 'join', ...hero, name: 'Гость', code })).toMatchObject({ type: 'ack' });
   await gm.send({ type: 'remove', id });
   expect(player.traffic.at(-1)).toEqual({ type: 'reject', reason: 'login' });
-  expect(await guest.send({ type: 'login', key: ack.key! })).toMatchObject({ reason: 'login' });
+  expect(await (await connect(app)).send({ type: 'login', key: ack.key! })).toMatchObject({ reason: 'login' });
 });
 
-it('restores the player, image and position after restarting with new launch keys', async () => {
+it('restores the player, image and position after restarting with the same launch keys', async () => {
   const path = database();
   const first = await setup(path);
   const ack = await first.player.send({ type: 'join', ...hero, code: first.code, portrait: secret.portrait });
@@ -75,7 +77,7 @@ it('restores the player, image and position after restarting with new launch key
   await first.player.send({ type: 'move', from: spawn, turn: ack.id!, id: ack.id!, at: { x: 8, y: 2 } });
   await first.app.close();
   const second = await setup(path);
-  expect(await second.player.send({ type: 'login', key: first.key })).toMatchObject({ reason: 'login' });
+  expect(second.key).toBe(first.key);
   await second.player.send({ type: 'login', key: ack.key! });
   expect(second.player.view.self).toBe(ack.id);
   expect(second.player.view.tokens.at(-1)).toMatchObject({ name: hero.name, movement: { speed: 30, spent: 30 }, x: 8, y: 2 });
@@ -122,7 +124,8 @@ it('starts a group with one portrait and independent budgets, requiring an expli
   const far = { type: 'move', id: result.id!, turn: result.id!, from: secret.at, at: { x: 6, y: 4 } } as const;
   expect(await gm.send(far)).toMatchObject({ reason: 'range' });
   expect(await gm.send({ ...far, override: true })).toMatchObject({ type: 'ack' });
-  expect(gm.view.tokens.at(-3)!.movement!.spent).toBeGreaterThan(5);
+  // Мастер перенёс фигуру сам: клетка новая, её собственный ход цел.
+  expect(gm.view.tokens.at(-3)).toMatchObject({ ...far.at, movement: { spent: 0 } });
   expect(gm.view.tokens.at(-2)!.movement!.spent).toBe(0);
 });
 
@@ -135,17 +138,17 @@ it('checks advance permissions, hides private scores, preserves the active budge
   const [guard, wolf, hidden] = gm.view.tokens.map(t => t.id) as [string, string, string];
   await gm.send({ type: 'turn', id });
   const revision = gm.view.initiative!.revision;
-  const order = [id, wolf, otherId, guard];
+  const visible = [id, wolf, otherId, guard], order = [...visible, hidden];
   const edit = { type: 'initiative', order, scores: { [wolf]: 14, [id]: 18 }, revision } as const;
   expect(await player.send(edit)).toMatchObject({ reason: 'access' });
   expect(await gm.send({ ...edit, order: [id, hidden, otherId, guard] })).toMatchObject({ reason: 'invalid' });
-  expect(await gm.send({ ...edit, scores: { [hidden]: 7 } })).toMatchObject({ reason: 'invalid' });
+  expect(await gm.send({ ...edit, scores: { [gm.view.locationId!]: 7 } })).toMatchObject({ reason: 'invalid' });
   await player.send({ type: 'move', from: spawn, turn: id, id, at: { x: 4, y: 4 } });
   expect(await gm.send(edit)).toMatchObject({ type: 'ack' });
   expect(gm.view.initiative).toMatchObject({ scores: edit.scores, order });
   expect(player.view.tokens.find(t => t.id === id)?.movement?.spent).toBe(10);
   for (const client of [player, other, tv]) {
-    expect(client.view.initiative!.order).toEqual(order);
+    expect(client.view.initiative!.order).toEqual(visible);
     expect(JSON.stringify(client.traffic)).not.toContain(hidden);
     expect(JSON.stringify(client.traffic)).not.toContain('"scores"');
   }
@@ -158,16 +161,23 @@ it('checks advance permissions, hides private scores, preserves the active budge
   expect(gm.view.turn).toBe(wolf);
   expect(await gm.send(advance)).toMatchObject({ reason: 'stale' });
   await gm.send({ type: 'hide', id: wolf, hidden: true });
+  expect(gm.view.turn).toBe(wolf);
+  expect(tv.view).toMatchObject({ turn: null, masterTurn: true });
+  const pass = () => gm.send({ type: 'advance', id: gm.view.turn!, revision: gm.view.initiative!.revision });
+  await pass();
   expect(tv.view.turn).toBe(otherId);
-  expect(gm.view.initiative!.scores).toEqual({ [id]: 18 });
+  expect(tv.view.masterTurn).toBeUndefined();
+  expect(gm.view.initiative!.scores).toEqual(edit.scores);
   await gm.send({ type: 'remove', id: otherId });
   expect(tv.view.turn).toBe(guard);
-  await gm.send({ type: 'advance', id: guard, revision: gm.view.initiative!.revision });
+  await pass();
+  expect(gm.view.turn).toBe(hidden);
+  await pass();
   expect(player.view.turn).toBe(id);
   expect(player.view.initiative!.round).toBe(2);
   expect(player.view.tokens.find(t => t.id === id)?.movement?.spent).toBe(0);
   await gm.send({ type: 'hide', id: wolf, hidden: false });
-  expect(tv.view.initiative!.order).toEqual([id, guard, wolf]);
+  expect(tv.view.initiative!.order).toEqual([id, wolf, guard]);
   await gm.send({ type: 'turn', id: null });
   expect(player.view.initiative).toBeUndefined();
 });
@@ -228,23 +238,26 @@ it('keeps all preparation off the wire until the GM opens the public preview', a
   expect(await tv.send(pause)).toMatchObject({ reason: 'access' });
   expect(await player.send(pause)).toMatchObject({ reason: 'access' });
   accepted(await gm.send(pause));
-  const blank = { curtain: true, paused: true, tokens: [], map: null, turn: null };
+  const blank = { curtain: true, paused: true, tokens: [], map: null, turn: null, invite: gm.view.invite,
+    faces: [{ id, name: hero.name, color: hero.color, portrait: gm.view.tokens.find(t => t.id === id)!.portrait }] };
   expect(tv.view).toEqual(blank);
-  expect(player.view).toEqual(blank);
+  mapClosed(player, { curtain: true });
   expect(await player.send({ type: 'move', id: id!, from: spawn, at: secret.at, turn: null })).toMatchObject({ reason: 'paused' });
   const counts = [tv.traffic.length, player.traffic.length];
   accepted(await gm.send({ type: 'map', image: secret.portrait }));
   accepted(await gm.send({ ...secret, hidden: false }));
-  accepted(await gm.send({ type: 'turn', id: id! }));
   expect([tv.traffic.length, player.traffic.length]).toEqual(counts);
+  // The clock by which the sheet counts its terms goes on with the fight. Whose turn it is does not go out.
+  accepted(await gm.send({ type: 'turn', id: id! }));
+  expect([tv.traffic.length, player.traffic.length]).toEqual([counts[0], counts[1]! + 1]);
+  mapClosed(player, { curtain: true });
   const preview = gm.view.preview!;
   expect(preview.map).toBe(gm.view.map);
   expect(preview.tokens.at(-1)?.name).toBe(secret.name);
   expect(JSON.stringify(preview)).not.toMatch(/Вожак|Тайное имя|movement|stats|scores|displayKey/);
   const other = await connect(app);
-  expect(await other.send({ type: 'join', ...hero, code })).toMatchObject({ reason: 'paused' });
   accepted(await other.send({ type: 'login', key: key! }));
-  expect(other.view).toEqual(blank);
+  expect(other.view).toEqual(player.view);
   expect(other.traffic.some(m => m.type === 'image')).toBe(false);
   accepted(await gm.send({ type: 'curtain', closed: false }));
   expect(tv.view).toEqual(preview);

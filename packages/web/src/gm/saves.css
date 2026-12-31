@@ -1,0 +1,146 @@
+/* «Сохранено 21:43»: in the gap under the buttons of the corner, and in the headers of the preparation. */
+.gm-save { position: relative; flex: none; color: var(--mobile-ink); color-scheme: dark; font: 14px/1.35 var(--mobile-font-body); white-space: normal; }
+/* Between the left edge and the queue there are 258px, whatever the width of the screen. */
+.gm-left .gm-save { position: static; }
+.gm-save button.gm-save-mark {
+  max-width: 248px; min-height: max(36px, var(--mobile-target)); padding: 4px 12px; border: 1px solid var(--ui-edge); border-radius: 12px;
+  background: var(--ui-panel-glass); color: var(--mobile-secondary); font: 600 13px/1.25 var(--mobile-font-body); white-space: nowrap;
+}
+.gm-save button.gm-save-mark > svg { width: 16px; height: 16px; color: inherit; }
+.gm-save button.gm-save-mark[data-state="ok"] > svg { color: var(--mobile-positive); }
+.gm-save button.gm-save-mark:is([data-state="note"], [data-state="returning"]) { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+.gm-save button.gm-save-mark[data-state="bad"] { border-color: var(--ui-danger); background: var(--ui-danger-bg); color: var(--ui-danger-text); }
+
+/* The question about the second disk: below the mark, in the fight beside the rail and not over it. */
+.gm-save-offer {
+  position: absolute; z-index: 9; left: 0; top: calc(100% + 8px); box-sizing: border-box; display: grid; gap: 8px; width: 340px; max-width: calc(100vw - 24px); padding: 11px 14px 13px;
+  border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); box-shadow: 0 10px 40px color-mix(in srgb, var(--ui-shade) 75%, transparent); overflow-wrap: anywhere;
+}
+.gm-left .gm-save-offer { left: 56px; top: 100px; max-width: calc(100vw - 76px); }
+/* It can wait: a tool or a decision of the fight needs the same place now. */
+.gm-left:has(.gm-stack > *) .gm-save-offer { display: none; }
+.gm-save-offer p { margin: 0; line-height: 1.4; }
+.gm-save-offer > [role="status"] { padding-right: 30px; }
+.gm-save-offer small { color: var(--mobile-secondary); font-size: 13px; }
+.gm-save-offer > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-save > section.gm-save-offer > div > button[data-id] { min-height: max(34px, var(--mobile-target)); height: auto; padding: 4px 13px; border: 1px solid var(--ui-edge); border-radius: 9px; background: var(--ui-panel-low); color: var(--mobile-ink); font-size: 14px; }
+.gm-save > section.gm-save-offer button.gm-save-later:not(.chip) { position: absolute; right: 5px; top: 5px; width: 34px; min-width: 0; height: 34px; min-height: 0; padding: 0; border: 0; background: none; color: var(--mobile-secondary); }
+.gm-save > section.gm-save-offer > div > button.primary[data-id] { border-color: var(--mobile-cta); background: var(--mobile-cta); color: var(--mobile-on-cta); }
+
+/* Above whatever else speaks at the bottom of the screen. It lies outside it, and its root takes no place on the page. */
+.gm-save.gm-save-low { display: contents; }
+.gm-save-line {
+  position: fixed; z-index: 11; left: 50%; bottom: 74px; translate: -50% 0; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 24px));
+  margin: 0; padding: 9px 16px; border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); color: var(--mobile-ink); overflow-wrap: anywhere;
+}
+/* Over the map it lies right on the panel of the turn, and rises only while a card, a tip or a lost connection speaks there. */
+body:has(.gm-screen) .gm-save-line { left: calc((100% - var(--gm-side)) / 2); bottom: 110px; }
+body:has(.gm-screen .gm-notice) .gm-save-line { bottom: 240px; }
+body:has(.gm-screen .gm-sight) .gm-save-line { bottom: 290px; }
+/* On a narrower screen it keeps clear of an open tool or a decision beside the rail: their buttons are at the very bottom. */
+@media (max-width: 1530px) {
+  body:has(.gm-stack > *) .gm-save-line { left: 418px; right: calc(var(--gm-side) + 20px); translate: none; width: fit-content; margin-inline: auto; }
+}
+/* All of them are of any height, so where it can the line asks each where it ends. */
+@supports (bottom: anchor(top)) {
+  .gm-bench { anchor-name: --gm-bench; }
+  .gm-notice { anchor-name: --gm-notice; }
+  body:has(.gm-screen):has(.gm-screen) .gm-save-line { bottom: calc(max(anchor(--gm-bench top, 64px), anchor(--gm-notice top, 0px)) + 10px); }
+}
+/* The table has fallen once more: «всё на месте» is not true just now. */
+body:has([data-offline]) .gm-save-line:not(:has(> button)) { display: none; }
+.gm-save .gm-save-line > button > svg { width: 18px; height: 18px; }
+
+/* A list of lost maps may be long, and the button that closes it stays in sight. */
+.gm-save-line > span { max-height: 40dvh; overflow-y: auto; }
+
+/* The first screen of an empty program: in the middle, over everything but a window. */
+.gm-save-fresh {
+  position: fixed; z-index: 10; left: 50%; top: 50%; translate: -50% -50%; box-sizing: border-box; display: grid; gap: 12px; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto;
+  padding: 16px 18px 18px; border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); box-shadow: 0 10px 40px color-mix(in srgb, var(--ui-shade) 75%, transparent); color: var(--mobile-ink); overflow-wrap: anywhere;
+}
+.gm-save-fresh > p { margin: 0; font: 700 16px/1.35 var(--mobile-font-title); }
+.gm-save-fresh > button { justify-self: start; min-height: max(38px, var(--mobile-target)); padding: 5px 18px; }
+
+/* ── The campaigns in a folder with copies ── */
+.gm-copies { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; color: var(--mobile-ink); font: 14px/1.4 var(--mobile-font-body); }
+.gm-copies > form.gm-copies-find { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; }
+.gm-copies > form > [data-field-label] { flex: 1 1 200px; min-width: 0; margin: 0; }
+.gm-copies > form > [data-field-note] { order: 1; flex-basis: 100%; color: var(--mobile-secondary); font-size: 13px; }
+.gm-copies input { min-height: max(38px, var(--mobile-target)); padding: 6px 11px; border-color: var(--ui-edge); background: var(--ui-panel-deep); color: var(--mobile-ink); }
+.gm-copies button { flex: none; min-height: max(38px, var(--mobile-target)); padding: 5px 18px; }
+/* As tall as the field beside it. */
+.gm-copies > form.gm-copies-find > button[type=submit] { min-height: max(38px, var(--mobile-target)); }
+.gm-copies p.gm-saves-error, .gm-copies p.gm-copies-wait { margin: 0; font-size: 14px; }
+.gm-copies p.gm-copies-wait { color: var(--mobile-secondary); }
+.gm-copies > ul { max-height: min(44dvh, 420px); margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+.gm-copies li { display: flex; align-items: center; gap: 12px; padding: 9px 2px; }
+.gm-copies li + li { border-top: 1px solid var(--ui-edge-soft); }
+.gm-copies li > div { flex: 1; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.gm-copies li b { font: 600 14px/1.3 var(--mobile-font-body); }
+.gm-copies li small { color: var(--mobile-secondary); font: 13px/1.35 var(--mobile-font-body); }
+.gm-copies li small[data-tone], .gm-copies p.gm-copies-unread { color: var(--mobile-gold); }
+.gm-copies p.gm-copies-unread { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+
+/* ── The list ── */
+/* It hangs from the top: «Сохранить» does not run from under the pointer when the list arrives. */
+dialog.tb-window.gm-saves-window[open] { width: min(720px, calc(100vw - 24px)); margin-block: 16px auto; }
+/* A row brought by the keyboard stops below the part that never scrolls away. */
+.gm-saves-window .sheet-body { scroll-padding-top: 84px; scrollbar-width: thin; }
+.gm-saves-top { position: sticky; z-index: 2; top: -8px; display: grid; gap: 8px; margin-top: -8px; padding: 8px 0; background: var(--mobile-dialog); }
+.gm-saves-top > p, .gm-saves-more > p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; font-size: 14px; line-height: 1.4; }
+.gm-saves-top > p:empty { display: none; }
+.gm-saves-top > p[data-tone], .gm-saves-more > p[data-tone], .gm-saves-error { padding: 7px 11px; border-radius: 10px; background: var(--ui-picked); color: var(--mobile-gold); }
+.gm-saves-top > p[data-tone="bad"], .gm-saves-more > p[data-tone="bad"], .gm-saves-error { background: var(--ui-danger-bg); color: var(--ui-danger-ink); }
+.gm-saves-error { margin: 0 0 10px; font-size: 14px; }
+.gm-saves-top > .gm-saves-done { color: var(--mobile-positive); }
+.gm-saves-window [data-tone] > button { min-height: max(30px, var(--mobile-target)); padding: 3px 10px; border-color: currentColor; color: inherit; font-size: 13px; }
+.gm-saves-now { display: flex; gap: 8px; }
+.gm-saves-now > input { flex: 1; min-width: 0; }
+.gm-saves-window input { min-height: max(38px, var(--mobile-target)); padding: 6px 11px; border-color: var(--ui-edge); background: var(--ui-panel-deep); color: var(--mobile-ink); }
+.gm-saves-window button.primary { flex: none; min-height: max(38px, var(--mobile-target)); padding: 5px 18px; }
+.gm-saves-empty { margin: 12px 0; color: var(--mobile-secondary); }
+
+.gm-saves h3 { margin: 14px 0 4px; font: 700 16px/1.25 var(--mobile-font-title); }
+.gm-saves > :first-child h3 { margin-top: 4px; }
+.gm-saves ul, .gm-saves-changes { margin: 0; padding: 0; list-style: none; }
+.gm-saves li + li { border-top: 1px solid var(--ui-edge-soft); }
+.gm-saves li[data-open] { background: var(--ui-panel-deep); }
+.gm-saves button.gm-saves-row { display: grid; align-content: center; justify-items: start; gap: 2px; width: 100%; min-height: max(44px, var(--mobile-target)); padding: 7px 10px; border: 0; border-radius: 0; background: none; text-align: start; }
+.gm-saves-row > b { font: 600 14px/1.3 var(--mobile-font-body); font-variant-numeric: tabular-nums; }
+.gm-saves-row > small { color: var(--mobile-secondary); font: 13px/1.35 var(--mobile-font-body); }
+.gm-saves-row > small[data-tone] { color: var(--mobile-gold); }
+.gm-saves-deeds, .gm-saves-deeds > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-saves-deeds { padding: 2px 10px 11px; }
+.gm-saves-deeds > div { flex-basis: 100%; }
+.gm-saves-deeds span { margin-right: 4px; color: var(--mobile-secondary); font-size: 13px; }
+:is(.gm-saves-deeds, .gm-saves-step, .gm-saves-storage) button { min-height: max(32px, var(--mobile-target)); max-width: 100%; padding: 3px 11px; border-color: var(--ui-edge); background: var(--ui-panel-low); font-size: 13px; }
+.gm-saves-step { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 10px; font-size: 14px; }
+.gm-saves-step > span { min-width: 0; font-variant-numeric: tabular-nums; }
+.gm-saves-step > button { flex: none; }
+
+.gm-saves-more { margin-top: 12px; border-top: 1px solid var(--ui-frame); }
+.gm-saves-more > summary { display: flex; align-items: center; min-height: max(42px, var(--mobile-target)); font: 700 16px/1.25 var(--mobile-font-title); }
+.gm-saves-storage { display: grid; justify-items: start; gap: 9px; padding-bottom: 6px; }
+.gm-saves-storage p { margin: 0; font-size: 14px; line-height: 1.4; }
+.gm-saves-storage p[data-tone="bad"] { color: var(--ui-danger-ink); }
+.gm-saves-storage h4 { margin: 8px 0 0; font: 700 15px/1.25 var(--mobile-font-title); }
+.gm-saves-storage small { color: var(--mobile-secondary); font-size: 13px; }
+.gm-saves-storage > form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; width: 100%; }
+.gm-saves-storage > form > [data-field-label] { margin: 0; }
+.gm-saves-storage > form:not(:first-of-type) > [data-field-label] { flex: 1 1 240px; }
+.gm-saves-storage > form:first-of-type input { width: 110px; }
+.gm-saves-storage > form > button { min-height: max(38px, var(--mobile-target)); }
+.gm-saves-storage > form > [data-field-note] { order: 1; flex-basis: 100%; }
+.gm-saves-disks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-saves-disks > span { margin-right: 4px; color: var(--mobile-secondary); font-size: 13px; }
+
+/* «раунд 1» does not leave its number alone on the second line. */
+dialog.gm-saves-ask { text-wrap: pretty; }
+.gm-saves-changes { display: grid; gap: 7px; font-size: 15px; line-height: 1.4; }
+.gm-saves-note { display: block; margin-top: 12px; color: var(--mobile-secondary); font-size: 13px; }
+
+@media (max-width: 480px) {
+  .gm-saves-step { flex-wrap: wrap; }
+  .gm-saves-deeds > button { flex: 1 1 auto; }
+}

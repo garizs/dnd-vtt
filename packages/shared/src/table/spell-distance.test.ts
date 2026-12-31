@@ -1,10 +1,12 @@
+import { gapToPoint } from '@garizs/dnd-core/geometry/grid';
 import { expect, it } from 'vitest';
 import { distance } from './distance.ts';
-import { footprint, type Figure } from './footprint.ts';
+import { footprint, spaceOf, type Figure } from './footprint.ts';
 import { colors, type Token } from './protocol.ts';
-import { distanceToOrigin, distanceToTarget } from './spell-distance.ts';
+import { distanceToTarget } from './spell-distance.ts';
 
 const cell = (x: number, y: number) => ({ x, y });
+const distanceToOrigin = (caster: Token, origin: { x: number; y: number }, alternating = false) => gapToPoint(spaceOf(caster), origin, alternating);
 const piece = (x: number, y: number, size?: Figure['size'], space?: number): Token => ({
   x, y, id: `${x}:${y}:${size}`, kind: 'hero', name: 'Лия', color: colors[0], portrait: null,
   figure: size && { size, space, facing: 0, side: 'party' },

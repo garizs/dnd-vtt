@@ -1,3 +1,4 @@
+import { monsterDetails } from '../src/srd/catalog.ts';
 import { expect, it } from 'vitest';
 import { ack, connect, database, setup } from './table-fixture.ts';
 import { colors, exampleSpeed } from '@vtt/shared/table/protocol.ts';
@@ -64,7 +65,7 @@ it('retains a private copy, library order, player ownership and independent edit
   expect(duplicate).toEqual({ ...originalGuard, id: duplicate.id, healthRevision: undefined });
   expect(gm.view).toMatchObject({ activeId, locationId: copy, soundtrack: null, map: mapHash, area, areaRevision: 0 });
   expect(gm.view.locations).toContainEqual({ id: copy, name: 'Склеп (копия)', music });
-  expect(token(gm, id)).toEqual(token(player, id));
+  expect(token(player, id)).toEqual(token(gm, id));
   const dest = { x: 0, y: 2 };
   ack(await gm.send({ type: 'move', id, from: { x: 2, y: 4 }, at: dest, turn: null }));
   ack(await gm.send({ type: 'health', id: duplicate.id, revision: 0, change: { kind: 'heal', amount: 4 } }));
@@ -110,8 +111,9 @@ it('leaves a pending decision and spent resources in the source, while copying p
   const { gm, player, tv, code } = await setup();
   const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
   const source = gm.view.activeId!;
-  // PHB 2014 pp. 190–192, 195. C5 → D5 stays within reach of B5, D5 → E5 leaves it.
-  ack(await gm.send({ ...guard, hidden: false }));
+  // PHB 2014 pp. 190–192, 195. C5 → D5 stays within reach of C4, D5 → E5 leaves it.
+  ack(await gm.send({ ...monsterDetails('goblin')!.mob, type: 'add', at: { x: 2, y: 3 }, hidden: false }));
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   const initiativeRevision = gm.view.initiative!.revision;
   ack(await player.send({ type: 'action', id, revision: token(player, id).actions!.revision, initiativeRevision, change: { kind: 'bonus' } }));
@@ -122,12 +124,12 @@ it('leaves a pending decision and spent resources in the source, while copying p
     revision: token(player, id).actions!.revision, initiativeRevision,
   }));
   const before = gm.view;
-  expect(before.pendingMove?.id).toBe(id);
+  expect(before.prompts).toMatchObject([{ kind: 'target', to: 'gm' }]);
   const counts = [player, tv].map(client => client.traffic.length);
   ack(await gm.send({ type: 'copyScene', id: source }));
   expect(gm.view).toMatchObject({ activeId: source, awaitingLocation: source, turn: null, blank: false });
   expect(gm.view.initiative).toBeUndefined();
-  expect(gm.view.pendingMove).toBeUndefined();
+  expect(gm.view.prompts).toBeUndefined();
   expect(token(gm, id)).toMatchObject(step);
   expect(gm.view.tokens).toHaveLength(before.tokens.length);
   for (const item of gm.view.tokens) {
@@ -135,9 +137,10 @@ it('leaves a pending decision and spent resources in the source, while copying p
     expect(item.movement?.spent).toBe(0);
     if (item.kind === 'mob') expect(before.tokens.some(old => old.id === item.id)).toBe(false);
   }
-  expect(await gm.send({ type: 'resolveMove', request: before.pendingMove!.request, reactions: [] })).toMatchObject({ reason: 'stale' });
+  const q = before.prompts![0]!;
+  expect(await gm.send({ type: 'answerPrompt', id: q.to, prompt: q.id, choice: 'pass', context: gm.view.locationId })).toMatchObject({ reason: 'stale' });
   ack(await gm.send({ type: 'selectScene', id: source }));
-  expect(gm.view).toMatchObject({ pendingMove: before.pendingMove, initiative: before.initiative, turn: id, tokens: before.tokens });
+  expect(gm.view).toMatchObject({ prompts: before.prompts, initiative: before.initiative, turn: id, tokens: before.tokens });
   expect([player, tv].map(client => client.traffic.length)).toEqual(counts);
 });
 

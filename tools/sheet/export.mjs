@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { isolateBoardStyles } from '../../packages/web/sheet-styles.ts';
+import { tableCore } from '../pins.mjs';
 
 const root = resolve(import.meta.dirname, '../../packages/web');
 const entry = join(import.meta.dirname, 'entry.ts');
@@ -13,7 +14,7 @@ const repo = resolve(root, '../..');
 
 // Let the final build own React and all dependencies. In particular, the map
 // and the sheet must use the same Zustand store and the same TableContext.
-const shared = /^(?:@garizs\/dnd-core\/[\w-]+|@garizs\/sheet-host|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
+const shared = /^(?:@garizs\/dnd-(?:core|ui)(?:\/[\w-]+)+|@garizs\/dnd-ui\/[\w-]+\.css|@garizs\/sheet-host|react(?:\/jsx-runtime)?|react-dom|lucide-react|zod|jsqr)$/;
 const result = await build({
   root, configFile: false, envDir: false, publicDir: false, logLevel: 'warn',
   define: { 'import.meta.env.VITE_STANDALONE_SHEET': JSON.stringify('true') },
@@ -37,7 +38,7 @@ const base = normalizePath(resolve(root, '..')) + '/';
 for (const file of client.moduleIds) {
   const id = normalizePath(file);
   if (id === normalizePath(entry)) continue;
-  if (!id.startsWith(base) || id.slice(base.length) !== 'web/src/mode.ts' && !/^(?:web\/sheet|web\/src\/table|shared\/src\/table|shared\/src\/tiles)\/[\w-]+\.(?:tsx?|css(?:\?inline)?)$/.test(id.slice(base.length))
+  if (!id.startsWith(base) || id.slice(base.length) !== 'web/src/mode.ts' && !/^(?:web\/sheet|web\/src\/table|shared\/src\/table|shared\/src\/tiles)\/[\w-]+\.(?:tsx?|webp|css(?:\?inline)?)$/.test(id.slice(base.length))
       || /\/(?:main|App)\.tsx$/.test(id)) {
     throw Error('Неожиданный модуль в автономном листе: ' + id);
   }
@@ -49,14 +50,19 @@ if (client.dynamicImports.length || client.imports.some(id => !shared.test(id)))
 rmSync(output, { recursive: true, force: true });
 const save = (path, body) => {
   mkdirSync(dirname(join(output, path)), { recursive: true });
-  writeFileSync(join(output, path), body.replaceAll('\r\n', '\n'));
+  writeFileSync(join(output, path), typeof body === 'string' ? body.replaceAll('\r\n', '\n') : body);
 };
 const pending = new Set([entry, join(import.meta.dirname, 'protocol.ts')]);
 const external = new Set();
 for (const file of pending) {
   const path = normalizePath(relative(repo, file));
-  if (!/^(?:packages\/shared\/src\/grid\/(?:detect|filename)\.ts|tools\/sheet\/(?:entry|protocol)\.ts|packages\/web\/src\/mode\.ts|packages\/(?:web\/sheet|web\/src\/table|shared\/src\/table|shared\/src\/tiles)\/[\w-]+\.(?:tsx?|css))$/.test(path)
+  if (!/^(?:packages\/shared\/src\/grid\/(?:detect|filename)\.ts|tools\/sheet\/(?:entry|protocol)\.ts|packages\/web\/src\/mode\.ts|packages\/(?:web\/sheet|web\/src\/table|shared\/src\/table|shared\/src\/tiles)\/[\w-]+\.(?:tsx?|webp|css))$/.test(path)
       || /\/(?:main|App)\.tsx$/.test(path)) throw Error('Unexpected player dependency ' + path);
+  // A picture goes as it is, the build of the sheet gives it an address.
+  if (path.endsWith('.webp')) {
+    save(path, readFileSync(file));
+    continue;
+  }
   const raw = readFileSync(file, 'utf8');
   const code = isolateBoardStyles.transform(raw, normalizePath(file)) ?? raw;
   const body = code.replace(/((?:\bfrom|(?<!['"])\bimport|@import)\s*\(?\s*['"])([@a-zA-Z0-9_./?-]+)(['"])/g, (all, start, id, end) => {
@@ -76,11 +82,12 @@ for (const file of pending) {
 for (const id of client.moduleIds) {
   if (!pending.has(resolve(id.replace(/\?inline$/, '')))) throw Error('Missing dependency ' + id);
 }
-const core = JSON.parse(readFileSync(join(repo, 'packages/shared/package.json'))).dependencies['@garizs/dnd-core'];
+const core = tableCore();
+const installed = (at, name) => JSON.parse(readFileSync(join(repo, 'packages', at, 'node_modules/@garizs', name, 'package.json'), 'utf8')).version;
 save('package.json', JSON.stringify({
-  name: '@garizs/dnd-vtt-client', version: '1.0.0', private: true, type: 'module',
+  name: '@garizs/dnd-vtt-client', version: '1.1.0', private: true, type: 'module',
   exports: { '.': './tools/sheet/entry.ts', './protocol': './tools/sheet/protocol.ts' },
-  peerDependencies: { '@garizs/dnd-core': '1.0.0', react: '^19', 'react-dom': '^19', 'lucide-react': '1.91.0', jsqr: '1.4.0', zod: '4.6.7' },
+  peerDependencies: { '@garizs/dnd-core': installed('shared', 'dnd-core'), '@garizs/dnd-ui': installed('web', 'dnd-ui'), react: '^19', 'react-dom': '^19', 'lucide-react': '1.91.0', jsqr: '1.4.0', zod: '4.6.7' },
   core,
 }, null, 2) + '\n');
 console.log('Player files:', pending.size, 'External modules:', [...external].sort().join(', '));

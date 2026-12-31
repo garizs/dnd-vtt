@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { excludedCell, reliefFits, reliefSchema, visibleRelief, type Relief } from '@vtt/shared/table/relief.ts';
 import { paintFog } from '@vtt/shared/table/fog.ts';
 import { defaultGrid as grid } from '@vtt/shared/table/protocol.ts';
-import { assignEdges, atHeight, fillHeight, obstacle, paintHeight, stamp, strokeEdges, zoneAt } from './relief-draft.ts';
+import { assignEdges, atHeight, obstacle, paintHeight, stamp, strokeEdges, zoneAt } from './relief-draft.ts';
 import { detectFrame, excludeCells, resizeBox } from './relief-bounds.ts';
 
 const p = (x: number, y: number) => ({ x, y });
@@ -46,13 +46,13 @@ it('uses closed contours and stamps a continuous path across sparse input', () =
   const poly = stamp(grid, { kind: 'polygon', radius: 0, points: [p(3, 2), p(7, 2), p(7, 6), p(3, 6)] });
   expect(poly).toEqual(rectangle);
   expect(stamp(grid, { kind: 'brush', radius: 1, points: [p(0, 0), p(4, 0)] })).toHaveLength(11);
-  const enclosed = fillHeight(plateau, p(4, 3), -15, grid);
+  const enclosed = zoneAt(plateau, p(4, 3), grid, {});
   expect(enclosed.exposed).toBe(false);
-  expect(enclosed.flood).toBe(16);
-  expect(atHeight(enclosed.value, p(6, 5))).toBe(-15);
-  expect(fillHeight(plateau, p(2, 3), -10, grid).exposed).toBe(true);
+  expect(enclosed.cells).toHaveLength(16);
+  expect(atHeight(paintHeight(plateau, enclosed.cells, -15).value, p(6, 5))).toBe(-15);
+  expect(zoneAt(plateau, p(2, 3), grid, {}).exposed).toBe(true);
   const rim = assignEdges(empty, zoneAt(plateau, p(4, 3), grid).keys, 'ledge').value;
-  expect(fillHeight(rim, p(4, 3), 5, grid).flood).toBe(16);
+  expect(zoneAt(rim, p(4, 3), grid, {}).cells).toHaveLength(16);
 });
 
 it('explains a visible obstruction and suppresses its hint under fog', () => {

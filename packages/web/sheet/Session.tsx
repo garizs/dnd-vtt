@@ -1,33 +1,58 @@
-import { type Character, contextualRollMode, useStore, useCurrent, installTableSession, commitTableResources, TableProvider, type TableCombatProps, type TableInvitationProps, type TableSessionProps, heroProfile as deriveProfile, campaignCharacter, installGameFile, type GameFile, projectResources } from '@garizs/sheet-host';
+import { intent } from '../src/table/battle.ts';
+import { no } from '@garizs/dnd-core/refusals';
+import { type Character, type TableBridge, fitPortrait, forgetHome, installTableSession, keepSets, leaveTable, nameProblem, seatHero, sheetCopy, LoadHero, SaveHero, SeatFileCard, TableProvider, type TableFile, useCurrent, useStore, type TableCombatProps, type TableInvitationProps, type TableSessionProps, heroProfile as deriveProfile, derive, campaignCharacter, booksReason, type GameFile } from '@garizs/sheet-host';
 import { msg } from '../src/table/i18n.ts';
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
-import { flushReceipt, lastReceipt, localBuild, needsResourceChoice, rememberReceipt } from './checkpoint.ts';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { heroProfile } from '@vtt/shared/table/profile.ts';
+import { closedWord, inFight, isAside, type Place } from './closed-word.ts';
+import { SystemSymbol } from '@garizs/dnd-ui/SystemSymbol';
+import { useModal } from '@garizs/dnd-ui/Sheet';
+import { lapsed, type Aiming, type SheetAim } from './sheet-aim.ts';
+import { createShelf } from './hero-records.ts';
+import { useTableCall, type MapBusy, type TableCall } from './table-call.ts';
+import { createSeatedHero, type SeatedHero } from './seated-hero.ts';
+import { useFightView } from './useFightView.ts';
 import { classEmblem } from '@vtt/shared/table/footprint.ts';
-import { actionsOf, canStandUp, standCost } from '@vtt/shared/table/actions.ts';
-import { effectiveSpeed, incapacitated } from '@vtt/shared/table/movement-speed.ts';
-import { immobilizingConditions } from '@vtt/shared/table/reveal.ts';
-import { colors, nickname as nicknameRule, type View, type WaitingRoom } from '@vtt/shared/table/protocol.ts';
-import { installedSheet, useTable, type Send } from '../src/table/connection.ts';
-import { savedSeats } from '../src/table/saved-seats.ts';
+import { actionsOf } from '@vtt/shared/table/actions.ts';
+import type { Bad } from '@vtt/shared/table/field.ts';
+import { colors, nickname as nicknameRule, type Admission, type HeroChoice, type View } from '@vtt/shared/table/protocol.ts';
+import { heroFetch, installedSheet, tileSession, useTable, type Send } from '../src/table/connection.ts';
+import { isPlayed, rememberCode } from '../src/table/played-codes.ts';
+import { heroSeats, sitDown, standUp, type HeroSeat } from '../src/table/hero-seats.ts';
+import { waitText } from '../src/table/links.ts';
+import { addPlayerSeat, dropPlayerSeat, placeOfSeat, playerSeatKey } from '../src/table/player-seat.ts';
+import { followSeat, savedSeats } from '../src/table/saved-seats.ts';
+import { EndingWord, useEnding } from '../src/table/Ending.tsx';
 import { ru } from '../src/table/ru.ts';
 import { parseAddress } from '@vtt/shared/table/address.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import { TableAddress } from './TableAddress.tsx';
-import { GameDialog, GameOffer, GameResult } from './GameTransfer.tsx';
-import { Nickname, ReturnHero } from './ReturnHero.tsx';
-import { PlayerScore, playerCall } from '../src/table/PlayerScore.tsx';
-import { FigureLegend, PlayerSignals, SignalSettings } from '../src/table/PlayerSignals.tsx';
-import { WaitingForGM } from '../src/table/WaitingForGM.tsx';
-import { TableMap } from './TableMap.tsx';
-import { Spell } from './Spell.tsx';
+import { GameDialog, GameOffer } from './GameTransfer.tsx';
+import { HeroName, Landing, Nickname, ReturnHero } from './ReturnHero.tsx';
+import { heroOf } from '../src/table/hero-walk.ts';
+import { PlayerSignals } from '../src/table/PlayerSignals.tsx';
+import { UiRoot } from '@garizs/dnd-ui/Root';
+import { uiLabels } from '../src/table/ui-labels.ts';
+import { SheetQuestion } from './SheetQuestion.tsx';
 import { Rolls } from './Rolls.tsx';
-import { Abilities } from './Abilities.tsx';
+import { DiceHabit } from './PlayDice.tsx';
+import { PlayTable } from './PlayTable.tsx';
+import { PlayRest, RestEntry } from './PlayRest.tsx';
+import { PlayLevel } from './PlayLevel.tsx';
 import './session.css';
 
 const invite = new URLSearchParams(location.search).get('code')?.match(/^\d{4}$/)?.[0] ?? '';
 const resumeKey = installedSheet ? 'sheet.remote.connected.v1' : 'sheet.connected.v1';
 const addressKey = 'sheet.remote.address.v1';
-const accessEnded = msg('Место больше недоступно. На этом устройстве управление героем отключено. Если вы сменили телефон, продолжайте игру на новом.');
+const accessEnded = msg('Мастер закрыл это место. Войти снова можно по QR');
+/** The table asks this hero for the initiative. */
+function playerCall(view?: View) {
+  if (!view?.initiativeCall || !view.self || view.paused || view.fogged) return;
+  const me = view.tokens.find(t => t.id === view.self);
+  if (me?.kind !== 'hero' || me.defeated || me.hidden) return;
+  return true;
+}
+
 function savedAddress() {
   if (!installedSheet) return '';
   try { return parseAddress(localStorage.getItem(addressKey) ?? '')?.origin ?? ''; }
@@ -45,27 +70,116 @@ function remember(id: string) {
 type Session = {
   view?: View; send: Send; images: Map<string, string>; disabled: boolean;
   error: string; ready: boolean; bound: boolean; active: boolean; busy: boolean;
-  pin?: string; waiting?: WaitingRoom; proposed?: HeroProfile; canSave: boolean;
-  conflict?: { table: Character; accept: () => void };
-  scoreCard: RefObject<HTMLElement | null>;
+  /** Why the table has not taken the own dice. */
+  bad?: Bad;
+  /** Offline with an unanswered command, which goes out again on return. */
+  resending: boolean;
+  /** The records of the player that have not reached the table yet. */
+  unsent: boolean;
+  /** Goes on behind a closed map, when the view is silent about it. */
+  fighting: boolean;
+  /** The fight has the screen, from the call to it till its last word is gone. */
+  called: boolean;
+  gathering: boolean;
   enterCombat: RefObject<(() => void) | null>;
   focusInitiative?: () => void;
+  /** The new battle screen is on. It shows the questions itself. Returns how to close it. */
+  openScreen: () => () => void;
+  /** Leads to the map and back again, for a question of the table. */
+  tableCall: TableCall;
+  /** What is on the map now: whoever has answered is not taken away from it yet. */
+  tellBusy: (what: MapBusy) => void;
+  /** Where the selected hero is played, and how to take him back from another phone. */
+  place: Place; take: () => void;
+  /** The code from the QR, as long as it is of the campaign that is on. */
+  code: string;
+  /** The table hears a way in from this phone now. */
+  open: boolean; choices?: HeroChoice[];
+  /** The table has let the player in, and the hero is not on the screen yet. problem: why he could not be opened. */
+  landing?: { problem: string; again: () => void };
+  /** The hero the table has now does not open here, and the sheet shows the one from before. problem: why. */
+  stuck?: { problem: string; again: () => void };
+  /** The player looks at his other heroes, and the one of the table waits for him. */
+  aside: boolean; setAside: (on: boolean) => void;
   preview: (file: GameFile) => void;
   request: (borrow: boolean) => void;
-  endpoint: string; unavailable: boolean; connect: (origin: string) => void; leave: (save: boolean) => void;
+  endpoint: string; unavailable: boolean; connect: (origin: string, file?: GameFile) => void; leave: () => void;
+  /** The way in is given up. A phone that remembers a place goes on waiting for it. */
+  cancel: () => void;
+  /** The place this phone remembers, see placeOf. waiting: it waits for this place, and no other way in has been started. */
+  resume: string; waiting: boolean;
+  /** The GM has allowed a new level, and there is no fight. */
+  level?: TableBridge['level'];
+  /** What is being aimed on the map from a card of the sheet, and how to begin and to end it. */
+  aiming?: Aiming; aimAt: (what: SheetAim) => void; endAim: (state: 'back' | 'done') => void;
+  /** Why nothing can be aimed now: there is no map, or the places before a fight are being taken. */
+  unaimed?: string;
+  /** Counts the forms of the way in that are on the screen. */
+  countForms: Dispatch<SetStateAction<number>>;
 };
 const Context = createContext<Session | null>(null);
 export const useSession = () => useContext(Context)!;
 
 function GameImport() {
-  const { active, ready, view, busy, waiting, pin, preview, request } = useSession();
-  const selected = useCurrent();
-  if (active && (!ready || view || busy || waiting || pin)) return null;
-  return <GameOffer code={invite} compact={!!selected} preview={preview} request={request} />;
+  const { active, open, view, busy, preview, request, code, aside, setAside, leave } = useSession();
+  const selected = useCurrent(), [joining, setJoining] = useState(false);
+  // It stays while the table is being called: the form sends the hero itself.
+  if (joining && selected) return <GameDialog title={msg('Подключиться к столу')} close={() => setJoining(false)}><Join key={selected.id} c={selected} /></GameDialog>;
+  if (aside) return <section className="session-card">
+    <p>{msg('Герой этого телефона сидит за столом.')}</p>
+    <button type="button" className="primary" data-testid={testId('sheet-to-seat')} onClick={() => {
+      // Nobody else is on the screen: the hero of the table opens, or the page says why he is not here.
+      setAside(false);
+      useStore.getState().select(null);
+    }}>{msg('Вернуться к нему')}</button>
+    <button type="button" data-testid={testId('sheet-disconnect')} onClick={leave}>{msg('Отключиться')}</button>
+  </section>;
+  if (active && (!open || view || busy)) return null;
+  return <GameOffer code={code} compact={!!selected} preview={preview} request={request} join={selected ? () => setJoining(true) : undefined}
+    create={selected ? undefined : () => { useStore.getState().createCharacter(); }} />;
 }
 
-function Invitation({ enter, inCombat }: TableInvitationProps) {
-  const { bound, view, disabled, enterCombat, focusInitiative, error, leave } = useSession();
+/** The table is open, but not to this hero on this phone: why, and what the player can do about it.
+ * enter: the ways into the campaign that is on now. */
+function Away({ enter }: { enter?: ReactNode }) {
+  const { place, busy, error, take, code } = useSession(), word = closedWord(undefined, place);
+  // Whoever has scanned a fresh code means this campaign.
+  const [entering, setEntering] = useState(!!code);
+  // The player may be far down the sheet, and from now on nothing written in it reaches the table.
+  const banner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { banner.current?.scrollIntoView({ block: 'nearest' }); }, [place]);
+  return <>
+    <div className="session-banner" data-testid={testId('sheet-away')} data-place={place} ref={banner}>
+      <span role="status">{word}{place === 'taken' && error !== word && <small role="alert">{error}</small>}</span>
+      {place === 'taken' && <button type="button" className="primary" data-testid={testId('sheet-take')} disabled={busy} onClick={take}>{msg('Вернуть сюда')}</button>}
+      {place === 'elsewhere' && enter && !entering && <button type="button" data-testid={testId('sheet-enter-campaign')} onClick={() => setEntering(true)}>
+        {msg('Войти в эту кампанию')}
+      </button>}
+    </div>
+    {place === 'elsewhere' && entering && enter}
+  </>;
+}
+/** There is no map to open or to turn the phone for: the words of the table stand in its place. */
+const mapless = (view: View) => !!view.paused || isAside(view);
+/** An installed sheet brings its own hero, a page of the table takes him from a file or by the nickname. */
+const enterWith = ({ c, sheet }: TableCombatProps) => installedSheet ? <Join key={c.id} c={c} sheet={sheet} /> : <GameImport />;
+
+/** The sheet is of the former hero, and none of its edits is taken: the player has to know it on any page. */
+function Stuck({ problem, again }: { problem: string; again: () => void }) {
+  return <div className="session-banner" data-testid={testId('sheet-stuck')}>
+    <span role="alert"><b>{msg('Герой со стола не открылся, здесь прежний')}</b><small>{problem}</small></span>
+    <button type="button" onClick={again}>{msg('Повторить')}</button>
+  </div>;
+}
+
+/** The table takes this choice with the map closed as well, so the sheet has it beside the d20. */
+function DiceMode() {
+  const { view, send, disabled } = useSession(), me = view && heroOf(view);
+  return me ? <UiRoot className="dice-setting" labels={uiLabels}><DiceHabit {...{ me, send, disabled }} /></UiRoot> : null;
+}
+
+function Invitation({ enter, inCombat, ...hero }: TableInvitationProps) {
+  const { active, bound, view, disabled, enterCombat, focusInitiative, error, place, leave, waiting, aside, stuck } = useSession();
   const ended = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (error === accessEnded) ended.current?.scrollIntoView({ block: 'nearest' });
@@ -74,581 +188,702 @@ function Invitation({ enter, inCombat }: TableInvitationProps) {
     enterCombat.current = enter;
     return () => { enterCombat.current = null; };
   }, [enterCombat, enter]);
-  if (error === accessEnded) return <div className="session-banner" data-testid="sheet-access-ended" ref={ended}>
+  if (error === accessEnded) return <div className="session-banner" data-testid={testId('sheet-access-ended')} ref={ended}>
     <span role="alert">{error}</span>
-    <button onClick={() => leave(false)}>{msg('Понятно')}</button>
+    <button data-testid={testId('sheet-access-ok')} onClick={leave}>{msg('Понятно')}</button>
   </div>;
-  if (view?.sessionFinished && !view.sessionResult && !view.sheet) {
-    return <div className="session-banner" data-testid="game-result-waiting" role="status">{error}</div>;
-  }
-  if (!installedSheet && invite && !bound && !inCombat) return <GameImport />;
-  if (inCombat || !bound || !view || disabled) return null;
+  if (place !== 'here') return <Away enter={enterWith(hero)} />;
+  if (!installedSheet && (invite || aside) && !bound && !inCombat) return <GameImport />;
+  // The sheet of the home is open while the one of the table is on his way: nobody should mistake it for him.
+  if (installedSheet && active && waiting && !bound && !inCombat) return <div className="session-banner" data-testid={testId('sheet-at-home')}>
+    <span role="status">{msg('Герой за столом ещё не загрузился. Открыт домашний лист, его правки за стол не попадут.')}</span>
+  </div>;
+  if (inCombat || !bound || !view) return null;
+  if (stuck) return <Stuck {...stuck} />;
+  const closed = closedWord(view, place), waits = waitText(view);
+  if (closed && closed !== waits) return <div className="session-banner" data-testid={testId('sheet-closed')}><span role="status">{closed}</span></div>;
+  if (disabled) return null;
   if (focusInitiative && view.self) {
     const result = view.initiativeCall?.entries[view.self];
-    return <div className="session-banner">
-      <span role="status"><b>{result ? msg('Инициатива принята · ') + result.total : msg('Мастер собирает инициативу')}</b>
-        <small>{view.locationName}</small></span>
-      <button className={result ? undefined : 'primary'} data-testid="sheet-score-enter" onClick={focusInitiative}>
+    return <div className="session-banner" data-testid={testId('sheet-banner')}>
+      <span role="status"><b>{result ? msg('Инициатива принята · ') + result.total : msg('Мастер собирает инициативу')}</b></span>
+      <button className={result ? undefined : 'primary'} data-testid={testId('sheet-score-enter')} onClick={focusInitiative}>
         {msg('Открыть «Бой»')}
       </button>
     </div>;
   }
   if (!view.initiative) return null;
-  return <div className="session-banner">
-    <span role="status"><b>{msg('Идёт бой')}</b><small>{view.locationName}{msg(' · раунд ')}{view.initiative.round}</small></span>
-    <button className="primary" data-testid="sheet-enter" onClick={enter}>{msg('Вернуться в бой')}</button>
+  return <div className="session-banner" data-testid={testId('sheet-banner')}>
+    <span role="status"><b>{msg('Идёт бой')}</b><small>{msg`Раунд ${view.initiative.round}`}</small>
+      {waits && <small>{waits}</small>}</span>
+    <button className="primary" data-testid={testId('sheet-enter')} onClick={enter}>{msg('Вернуться в бой')}</button>
   </div>;
 }
 
-function Join({ c, sheet, game, replacing }: {
-  c: Character; sheet?: TableCombatProps['sheet']; game?: GameFile; replacing?: boolean;
-}) {
-  const { active, connect, ready, busy, error, send, view, leave, pin, waiting, endpoint, unavailable } = useSession();
+function Join({ c, sheet, game }: { c: Character; sheet?: TableCombatProps['sheet']; game?: GameFile }) {
+  const { active, connect, open, ready, busy, error, send, view, place, landing, leave, cancel, endpoint, unavailable, code: invited, resume, waiting, countForms } = useSession();
   const [address, setAddress] = useState(endpoint);
   const target = installedSheet ? parseAddress(address)?.origin : '';
-  const [code, setCode] = useState(invite);
-  const [nickname, setNickname] = useState(() => {
-    const known = !game && !installedSheet ? savedSeats().find(row => row.characterId === c.id) : undefined;
-    return known?.nickname ?? c.name.trim().slice(0, 32);
-  });
+  const [code, setCode] = useState(invited);
+  // A name the table does not take is mended in this form. Till then it stands there whole.
+  const misnamed = !!nameProblem(c.name), [typed, setTyped] = useState<string>();
+  const name = misnamed ? typed ?? c.name : c.name;
+  const nameless = !misnamed ? undefined : name.trim() ? nameProblem(name) : msg('Напишите имя героя.');
+  // What is wrong with the name is said by the name, the rest of the hero is checked without it.
+  const hero = useMemo(() => nameless ? { ...c, name: '' } : name === c.name ? c : { ...c, name: name.trim() }, [c, name, nameless]);
+  const [known] = useState(() => !game && !installedSheet ? savedSeats().find(row => row.characterId === c.id)?.nickname : undefined);
+  const suggested = known ?? name.trim().slice(0, 32).trimEnd();
+  // Until the player writes a nickname of his own, it follows the name.
+  const [signed, setNickname] = useState<string>(), nickname = signed ?? suggested;
   const [color, setColor] = useState<(typeof colors)[number]>(colors[0]);
-  const [submit, setSubmit] = useState<'join' | 'recover'>();
-  const [importError, setImportError] = useState('');
+  const [submit, setSubmit] = useState(false);
+  // The phone waits for its place by itself, and nothing has been started here: there is nothing to give up.
+  const idle = waiting && !submit, own = heroIn(resume) === c.id;
+  useEffect(() => {
+    countForms(n => n + 1);
+    return () => countForms(n => n - 1);
+  }, [countForms]);
   const notice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!error || !active) return;
-    if (unavailable) setSubmit(undefined);
+    if (unavailable) setSubmit(false);
     const frame = requestAnimationFrame(() => notice.current?.scrollIntoView({ block: 'center' }));
     return () => cancelAnimationFrame(frame);
   }, [error, unavailable, active]);
   const derived = useMemo(() => {
     try {
-      const profile = heroProfile.safeParse(deriveProfile(c, sheet, !installedSheet));
-      if (profile.success) return { profile: profile.data, character: installedSheet ? undefined : campaignCharacter(c) };
+      // The table would take him, and then no phone could open him.
+      const lacks = booksReason(hero);
+      if (lacks) return { problem: lacks };
+      const profile = heroProfile.safeParse(deriveProfile(hero, sheet, true));
+      // The profile has no effects in its numbers, the table counts them on top. The player checks what his sheet says.
+      if (profile.success) return { profile: { ...profile.data, transferId: game?.transferId }, shown: sheet ?? derive(hero), character: campaignCharacter(hero), short: sheetCopy(hero).short };
       return { problem: msg('Проверьте характеристики и ресурсы перед подключением.') };
     } catch (err) { return { problem: (err as Error).message }; }
-  }, [c, sheet]);
-  const { profile } = derived;
+  }, [hero, sheet, game]);
+  const { profile, shown } = derived;
   useEffect(() => {
-    if (!submit || !ready || !profile || view || busy) return;
-    setSubmit(undefined);
-    if (submit === 'recover') return send({ type: 'recover', profile });
+    if (!submit || !open || !profile || nameless || view || busy) return;
+    setSubmit(false);
     send({
       type: 'join', code, name: profile.name, speed: profile.speed, profile, color,
       emblem: classEmblem.safeParse(c.classes[0]?.classId).data,
-      source: derived.character ? { nickname, exportedAt: game?.exportedAt ?? c.updatedAt, character: derived.character } : undefined,
+      source: derived.character ? { nickname, exportedAt: game?.exportedAt ?? c.updatedAt, character: derived.character,
+        // The table says it to the GM before he gives a level.
+        ...(derived.short && { short: true }),
+        ...(nickname === suggested && { suggested: true }) } : undefined,
       portrait: c.portrait && /^data:image\/jpeg;base64,\/9j\//.test(c.portrait) && c.portrait.length <= 160000
         ? c.portrait : null,
     });
-  }, [submit, ready, profile, view, busy, send, color, code, c.classes, c.portrait, nickname, derived.character, game?.exportedAt, c.updatedAt]);
-  if (view?.paused) return <div className="session-card" role="status">
-    <b>{msg('Вы за столом')}</b>
-    <p>{error}{msg(' Подключение сохранено.')}</p>
-    <button onClick={() => leave(false)}>{msg('Отключиться')}</button>
-  </div>;
+  }, [submit, open, profile, nameless, view, busy, send, color, code, c.classes, c.portrait, nickname, suggested, derived.character, game?.exportedAt, c.updatedAt]);
+  if (landing) return <Landing {...landing} leave={cancel} />;
   if (view) return <div className="session-card">
-    <b>{msg('Это место связано с другим героем')}</b>
+    <b data-testid={testId('sheet-other-hero')}>{msg('Это место связано с другим героем')}</b>
     <p>{msg('Выберите в списке героя, с которым подключались к этому столу.')}</p>
-    <button onClick={() => leave(false)}>{msg('Отключиться')}</button>
+    <button onClick={leave}>{msg('Отключиться')}</button>
   </div>;
-  if (active && waiting) return <WaitingForGM waiting={waiting} send={send} disabled={busy || !ready} />;
-  if (active && pin) return <div className="session-card" role="status">
-    <b>{msg('Покажите код мастеру')}</b>
-    <div className="session-pin" data-testid="sheet-pin">{pin}</div>
-    {error && <p role="alert">{msg('Передача не удалась. Сверьте с мастером героя и версию листа.')}</p>}
-    <p>{msg('Мастер выберет «')}{c.name}{msg('» и введёт код в течение двух минут. Вы продолжите с того же хода. На прежнем телефоне игра отключится.')}</p>
-    <button disabled={busy} onClick={() => { if (profile) send({ type: 'recover', profile }); }}>{msg('Получить новый код')}</button>
-    <button disabled={busy} onClick={() => send({ type: 'cancelRecovery' }, () => leave(false))}>{msg('Отмена')}</button>
-  </div>;
-  const canJoin = !!profile && code.length === 4 && !busy && !submit && target != null
-    && (installedSheet || nicknameRule.safeParse(nickname).success);
-  function join(action: 'join' | 'recover' = 'join') {
-    if (!profile || target == null || busy || submit || (action === 'join' && !canJoin)) return;
-    // Selecting a file only previews it. Persist the approved local copy on
-    // confirmation, before opening the socket for this particular transfer.
-    if (game) {
-      try { installGameFile(game); }
-      catch (err) { setImportError((err as Error).message); return; }
-    }
-    setSubmit(action);
-    connect(target);
+  const canJoin = !!profile && !nameless && code.length === 4 && !busy && !submit && target != null
+    && nicknameRule.safeParse(nickname).success;
+  // The place of the hero is said above the form, here is only what has been refused.
+  const problem = derived.problem || (error !== closedWord(undefined, place) ? error : '');
+  function join() {
+    if (!canJoin || target == null) return;
+    setSubmit(true);
+    connect(target, game && { ...game, character: hero });
   }
-  return <div className="session-card" data-testid={game ? 'game-preview' : undefined}>
-    <p>{!installedSheet
-      ? msg('Проверьте героя и ник. При отправке стол сохранит игровую часть листа для следующих встреч. Заметки останутся на телефоне. Вход подтвердит мастер.')
-      : msg('Подключитесь к Wi-Fi мастера. Он увидит боевые данные этого героя. Заметки останутся у вас.')}</p>
-    {replacing && <p className="warn-box">{msg('В этом браузере уже есть такой герой. При отправке заявки его игровая копия обновится из файла.')}</p>}
-    {profile && <div className="session-profile">
+  return <div className="session-card session-join" data-testid={game ? testId('game-preview') : undefined}>
+    {installedSheet && <p>{msg('Подключитесь к Wi-Fi мастера. Домой герой вернётся файлом, этот лист останется прежним')}</p>}
+    {misnamed && <HeroName value={name} change={setTyped} problem={nameless} />}
+    {profile && shown && <div className="session-profile" data-testid={testId('sheet-profile')}>
       <div className="session-name">
-        <strong>{profile.name}</strong>{game && <span>{msg`Уровень ${profile.level}`}</span>}
+        <strong>{nameless ? name : profile.name}</strong>{game && <span>{msg`Уровень ${profile.level}`}</span>}
         <span role="status">{msg('Цвет')} · {ru.colors[colors.indexOf(color)]}</span>
       </div>
-      <span>{msg('Хиты')} {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{profile.ac}</span>
-      <span>{msg('Инициатива ')}{profile.initiative >= 0 ? '+' : ''}{profile.initiative}</span>
-      <span>{profile.speed}{msg(' фт')}</span>
-      {profile.money && <span>{msg`Золото ${profile.money.gp} зм · Опыт ${profile.xp}`}</span>}
+      <span data-testid={testId('sheet-profile-hp')}>{msg('Хиты')} {profile.hp.current}/{profile.hp.max}{profile.hp.temp > 0 ? ' +' + profile.hp.temp : ''}</span><span>{msg('КД ')}{shown.ac.value}</span>
+      <span data-testid={testId('sheet-profile-initiative')}>{msg('Инициатива ')}{shown.initiative.value >= 0 ? '+' : ''}{shown.initiative.value}</span>
+      <span>{shown.speed.value}{msg(' фт')}</span>
+      {profile.money && <span>{msg`Золото ${profile.money.gp} зм`}</span>}
     </div>}
     <div className="session-colors" role="group" aria-label={msg("Цвет миниатюры")}>
-      {colors.map((value, i) => <button key={value} type="button" aria-label={msg('Цвет ') + (i + 1)}
+      {colors.map((value, i) => <button key={value} type="button" data-testid={testId('sheet-color')} data-index={i} aria-label={msg('Цвет ') + (i + 1)}
         title={ru.colors[i]} aria-pressed={color === value} onClick={() => setColor(value)}>
-        <span aria-hidden="true" style={{ background: value }}>{color === value ? '✓' : ''}</span>
+        <span aria-hidden="true" style={{ background: value }}>{color === value && <SystemSymbol id="system:fixed"/>}</span>
       </button>)}
     </div>
-    {!installedSheet && <Nickname value={nickname} change={setNickname} />}
+    <Nickname value={nickname} change={setNickname} />
     {installedSheet && <TableAddress address={address} setAddress={setAddress} setCode={setCode}
-      disabled={(active && !unavailable) || busy || !!submit} />}
+      disabled={(active && !unavailable && !waiting) || busy || !!submit} />}
     <label>{msg('Код с экрана стола')}
-      <input type="text" inputMode="numeric" enterKeyHint="go" data-testid="sheet-code" autoComplete="off" maxLength={4} value={code}
+      <input type="text" inputMode="numeric" enterKeyHint="go" data-testid={testId('sheet-code')} autoComplete="off" maxLength={4} value={code}
         onKeyDown={event => { if (event.key === 'Enter' && !event.repeat && !event.nativeEvent.isComposing) join(); }}
         placeholder="0000" onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
     </label>
-    {(derived.problem || importError || error) && <p ref={notice} role="alert">{derived.problem || importError ||
-      (!installedSheet && error === ru.stale
-        ? msg('Эта копия героя устарела. Откройте новый QR-код стола и выберите «Продолжить по нику».')
-        : error)}</p>}
-    <button className="primary" data-testid="sheet-join" disabled={!canJoin}
-      onClick={() => join()}>{submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение')
-        : game ? msg('Отправить заявку') : msg('Подключиться')}</button>
-    {installedSheet && <button data-testid="sheet-recover" disabled={!profile || busy || !!submit || target == null}
-      onClick={() => join('recover')}>{msg('Продолжить с другого телефона')}</button>}
-    {active && (!ready || installedSheet) && <button data-testid="sheet-cancel" disabled={busy}
-      onClick={() => { setSubmit(undefined); leave(false); }}>{installedSheet && ready ? msg('Изменить адрес') : msg('Отмена')}</button>}
+    {problem && <p ref={notice} role="alert">{problem}</p>}
+    <button className="primary" data-testid={testId('sheet-join')} disabled={!canJoin} onClick={join}>
+      {submit ? msg('Подключаемся…') : unavailable ? msg('Повторить подключение') : game ? msg('Войти') : msg('Подключиться')}</button>
+    {active && !idle && place === 'here' && (!ready || installedSheet || (!!resume && !game)) && <button data-testid={testId('sheet-cancel')} disabled={busy}
+      onClick={() => {
+        setSubmit(false);
+        // The hero is waited for at his own table again, and the form names it.
+        if (own) setAddress(savedAddress() || address);
+        cancel();
+      }}>{installedSheet && ready && !own ? msg('Изменить адрес') : msg('Отмена')}</button>}
   </div>;
 }
 
 function GamePreview({ game, close }: { game: GameFile; close: () => void }) {
-  const { bound, enterCombat, waiting, pin } = useSession();
-  const stored = useStore(s => s.chars[game.character.id]);
-  // Reopening the same file must show the actual resource balance, not the
-  // initial values the player exported before joining the table.
-  const hero = stored?.transferId === game.transferId ? stored : game.character;
-  // The selected character is mounted in a sibling tree. Wait until its
-  // layout effects have registered the map navigation callback.
-  useEffect(() => {
-    if (!bound) return;
-    close();
-    enterCombat.current?.();
-  }, [bound, enterCombat, close]);
-  if (bound) return null;
-  return <GameDialog title={waiting || pin ? msg('Вход за стол') : msg('Проверка героя')} close={close}>
-    <Join c={hero} game={game} replacing={!!stored && stored.transferId !== game.transferId} />
-  </GameDialog>;
+  return <GameDialog title={msg('Проверка героя')} close={close}><Join c={game.character} game={game} /></GameDialog>;
 }
 
-function resourceSummary(c: Character) {
-  const used = c.slotsUsed.reduce((n, count) => n + count, c.pactUsed);
-  const details = immobilizingConditions.filter(([key]) => c.conditions.includes(key)).map(([, label]) => label);
-  return [msg`Хиты ${c.hp.current}${c.hp.temp ? ' +' + c.hp.temp : ''} · потрачено ячеек ${used}`,
-    c.inspiration && msg('Вдохновение'), c.conditions.includes('prone') && msg('Лёжа'), ...details,
-    c.concentration && msg('Концентрация'), c.toggles.rage && msg('Ярость')].filter(Boolean).join(' · ');
+/** The hero of the table is on his way to this page. The player sees why he is not here yet, and is not kept. */
+function Waiting() {
+  const { place, error, landing, leave, setAside } = useSession();
+  return <main className="session-waiting" data-testid={testId('sheet-waiting')}>
+    {place !== 'here' ? <Away enter={installedSheet ? undefined : <GameImport />} />
+      : landing?.problem ? <Landing {...landing} leave={leave} />
+      : <section className="session-card"><p role={error ? 'alert' : 'status'}>{error === readOnlyWarning ? msg('Нет связи со столом. Подключаемся снова.') : error || msg('Открываем героя…')}</p>
+        {error === accessEnded && <button type="button" className="primary" data-testid={testId('sheet-access-ok')} onClick={leave}>{msg('Понятно')}</button>}
+      </section>}
+    <button type="button" data-testid={testId('sheet-to-list')} onClick={() => setAside(true)}>{msg('К списку героев')}</button>
+  </main>;
 }
 
 function SessionDialog({ close, showMap, c, sheet }: TableSessionProps) {
-  const { view, bound, error, leave, busy, waiting, pin, canSave } = useSession();
+  const { view, bound, error, leave, unsent, place, resume, waiting, stuck } = useSession();
+  const away = place !== 'here', joining = place === 'elsewhere' || (!bound && !away);
+  // His own sheet waits for a table that is silent: only «Отключиться» gives the place up.
+  const silent = joining && !away && waiting && heroIn(resume) === c.id;
   const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const box = dialog.current!;
-    box.showModal();
-    return () => box.close();
-  }, []);
   const [confirm, setConfirm] = useState(false);
-  const disconnect = useRef<HTMLButtonElement>(null);
-  function cancelExit() {
-    setConfirm(false);
-    disconnect.current?.focus();
-  }
-  const storageError = useStore(s => s.storageError);
-  return <dialog className="sheet-session-dialog" ref={dialog} aria-labelledby="sheet-session-title" data-testid="sheet-session"
+  useModal(dialog, () => { if (confirm) cancelExit(); else close(); });
+  const disconnect = useRef<HTMLButtonElement>(null), asked = useRef(false);
+  // The question stands in the place of the button, so on a low screen it is seen at once.
+  useEffect(() => {
+    if (!confirm && asked.current) disconnect.current?.focus();
+    asked.current = confirm;
+  }, [confirm]);
+  const cancelExit = () => setConfirm(false);
+  return <dialog className="sheet-session-dialog" ref={dialog} aria-labelledby="sheet-session-title" data-testid={testId('sheet-session')}
     onCancel={e => {
       if (e.target !== e.currentTarget) return;
       e.preventDefault();
       if (confirm) cancelExit(); else close();
     }}>
     <div className="session-heading">
-      <h2 id="sheet-session-title">{bound ? msg('За столом') : waiting || pin || view ? msg('Игровой стол') : msg('Подключиться к столу')}</h2>
-      <button className="ghost" data-testid="sheet-close-session" aria-label={msg('Закрыть')} onClick={close}>✕</button>
+      <h2 id="sheet-session-title" data-testid={testId('sheet-session-title')}>{bound && !away ? msg('За столом') : view || away ? msg('Игровой стол') : msg('Подключиться к столу')}</h2>
+      <button className="ghost" data-testid={testId('sheet-close-session')} aria-label={msg('Закрыть')} onClick={close}><SystemSymbol id="system:close"/></button>
     </div>
-    {!bound ? <Join key={c.id} c={c} sheet={sheet} /> : <section className="session-card">
-      <div className="session-name"><strong>{c.name}</strong></div>
-      <p>{view?.locationName ?? msg('Подключение сохранено.')}</p>
-      {error && <p role="alert">{error}</p>}
-      {!confirm && <button className="primary" data-testid="sheet-show-map" onClick={showMap}>
+    {away && <Away />}
+    {stuck && <Stuck {...stuck} />}
+    {joining && <Join key={c.id} c={c} sheet={sheet} />}
+    {(!joining || away || silent) && <section className="session-card">
+      {!joining && <div className="session-name"><strong>{c.name}</strong></div>}
+      {!joining && !away && !confirm && closedWord(view, place) && <p>{closedWord(view, place)}</p>}
+      {!joining && !away && error && error !== stuck?.problem && <p role="alert">{error}</p>}
+      {bound && !confirm && <div className="list session-file"><SaveHero c={c} /><LoadHero done={close} /></div>}
+      {!joining && !away && !confirm && !(view && !view.initiative && mapless(view)) && <button className="primary" data-testid={testId('sheet-show-map')} onClick={showMap}>
         {view?.initiative ? msg('Вернуться в бой') : msg('Открыть карту')}
       </button>}
-      <button ref={disconnect} aria-expanded={confirm} data-testid="sheet-disconnect" onClick={() => setConfirm(!confirm)}>
-        {msg('Отключиться')}
-      </button>
-      {confirm && <div className="session-leave" role="group" aria-label={msg('Выход из сессии')}>
-        <p>{storageError ?? (!canSave ? msg('При выходе останется последняя сохранённая версия героя.')
-          : msg('Подтверждённые ресурсы сохраняются в этом листе. Позиция и ход остаются на ПК мастера.'))}</p>
-        {canSave && <button className="primary" disabled={busy} onClick={() => leave(true)}>{msg('Сохранить и выйти')}</button>}
-        {(!canSave || storageError) && <button disabled={busy} onClick={() => leave(false)}>{msg('Выйти без новых изменений')}</button>}
-        <button onClick={cancelExit}>{msg('Отмена')}</button>
+      {!confirm ? <button ref={disconnect} data-testid={testId('sheet-disconnect')} onClick={() => setConfirm(true)}>{msg('Отключиться')}</button> : <div className="session-leave" role="group" aria-label={msg('Выход из-за стола')}>
+        <p>{unsent ? msg('Последние записи ещё не дошли до стола. Они уйдут сами, когда вы вернётесь с этого телефона')
+          : msg('Герой останется за столом. Вернуться можно по нику с любого телефона')}</p>
+        <button className="primary" data-testid={testId('sheet-exit')} onClick={leave}>{msg('Выйти')}</button>
+        <button autoFocus onClick={cancelExit}>{msg('Отмена')}</button>
       </div>}
     </section>}
   </dialog>;
 }
 
-const readOnlyWarning = msg('Нет связи. Подтверждённые данные доступны для чтения.');
-
-function Combat(props: TableCombatProps) {
-  const session = useSession();
-  const { view, bound, error, disabled, leave, proposed, send, busy, ready, conflict } = session;
-  const selected = useStore(s => s.rollMode);
-  const set = useStore(s => s.setRollMode);
-  if (!bound || !view) return null;
-  const me = view.tokens.find(t => t.id === view.self);
-  const disconnected = !ready;
-  return <section className="session-card" data-testid="sheet-connected">
-    <div className="session-heading"><b>{view.locationName ?? msg('За столом')}</b></div>
-    <div className="map-alerts" data-offline={disconnected || undefined}>
-    {disconnected && <p role="alert" data-testid="hud-disconnected">{readOnlyWarning}</p>}
-    {error && (!disconnected || error !== readOnlyWarning) && <p role="alert">{error}</p>}
-    {incapacitated(me?.movement?.conditions) && <p role="status" data-testid="sheet-incapacitated">{ru.incapacitated}</p>}
-    {conflict && <div className="session-conflict" data-testid="sheet-resource-conflict">
-      <b>{msg('Лист изменился вне стола')}</b>
-      <p>{msg('За столом · ')}{resourceSummary(conflict.table)}<br />{msg('В листе · ')}{resourceSummary(props.c)}</p>
-      <p>{msg('На телефоне и у мастера разный остаток ресурсов. Можно принять все значения со стола или выйти с локальными данными.')}</p>
-      <button className="primary" disabled={!ready || busy} onClick={conflict.accept}>{msg('Принять ресурсы со стола')}</button>
-      <button onClick={() => leave(false)}>{msg('Оставить свои и выйти')}</button>
-    </div>}
-    {proposed && view.sheet && me?.slots && <div className="session-conflict" data-testid="sheet-conflict">
-      <b>{msg('На телефоне другая версия героя')}</b>
-      <p>{msg('За столом · ')}{view.sheet.level}{msg(' ур. · Хиты ')}{me.health?.current}/{me.health?.max}<br />
-        {msg('В листе · ')}{proposed.level}{msg(' ур. · Хиты ')}{proposed.hp.current}/{proposed.hp.max}</p>
-      <p>{msg('После боя можно обновить параметры и способности. Текущие хиты и потраченные ресурсы останутся со стола.')}</p>
-      <button className="primary" disabled={!!view.initiative || !ready || busy}
-        onClick={() => send({ type: 'updateProfile', id: me.id, revision: view.sheet!.revision,
-          slotRevision: me.slots!.revision, healthRevision: me.healthRevision ?? 0, profile: proposed })}>
-        {msg('Обновить параметры за столом')}
-      </button>
-    </div>}
-    {session.focusInitiative && <PlayerScore ref={session.scoreCard} view={view} send={send} disabled={disabled}
-      sheetMode={{ selected, set, ...contextualRollMode(selected, {
-        character: props.c, sheet: props.sheet, kind: 'check', ability: 'dex',
-      }) }} />}
-    </div>
-    {!view.paused && view.self && <TableMap {...session} view={view} error="" />}
-  </section>;
+/** Earlier versions kept here the numbers of the hero at the table and the versions of his files. */
+function sweep() {
+  try {
+    for (const key of Object.keys(localStorage)) if (/^sheet\.(confirmed|files|rest\.draft)\.v1/.test(key)) localStorage.removeItem(key);
+    indexedDB.deleteDatabase('dnd-vtt-files');
+  } catch { /* A blocked browser store has nothing to sweep. */ }
 }
 
-function Turn({ sheet, c, interactionOnly }: TableCombatProps & { interactionOnly?: boolean }) {
-  const { view, disabled: busy, send } = useSession();
-  const token = view?.tokens.find(t => t.id === view.self);
-  if (!view || !token) return null;
-  if (!view.initiative) return interactionOnly ? null : <><FigureLegend view={view} /><SignalSettings /></>;
-  const disabled = busy || incapacitated(token.movement?.conditions);
-  const actions = actionsOf(token);
-  const mine = view.turn === token.id;
-  const extra = c.turn?.extraActions ?? 0;
-  const action = extra > 0 ? null : actions.action;
-  const interaction = mine && <button data-testid="sheet-interact" title={ru.interact} aria-pressed={!!actions.interaction}
-      disabled={disabled || token.defeated || !!actions.interaction || view.pendingMove?.id === token.id}
-      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
-        initiativeRevision: view.initiative!.revision, change: { kind: 'interact' } })}>
-      {interactionOnly ? msg('Взаимодействие с предметом') : ru.object}{actions.interaction ? ' ✓' : ''}
-    </button>;
-  if (interactionOnly) return interaction || null;
-  const buttons = [
-    ['action', msg('Действие'), action], ['bonus', msg('Бонус'), actions.bonus],
-    ['reaction', msg('Реакция'), actions.reaction], ['dash', msg('Рывок'), action],
-    ['disengage', msg('Отход'), action], [actions.prone ? 'stand' : 'prone', actions.prone ? msg('Встать') : msg('Лечь'), actions.prone && !canStandUp(token)],
-  ] as const;
-  return <><div className="session-turn" role="group" aria-label={msg('Действия в бою')}>{buttons.map(([kind, label, used]) => <button key={kind}
-    title={kind === 'stand' ? (used ? msg('Недостаточно движения') : msg('Встать за ') + standCost(effectiveSpeed(token)) + msg(' фт')) : undefined}
-    disabled={disabled || token.defeated || !!used || view.pendingMove?.id === token.id || (!mine && kind !== 'reaction')}
-    onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
-      initiativeRevision: view.initiative!.revision, change: { kind } })}>
-    {label}{kind === 'stand' ? ' · ' + standCost(effectiveSpeed(token)) + msg(' фт') : used && (kind === 'action' || kind === 'bonus' || kind === 'reaction' || used === kind) ? ' ✓' : ''}
-  </button>)}
-    {interaction}
-    {actions.ready && <button className="session-release" title={ru.releaseHint} data-testid="sheet-release"
-      disabled={disabled || token.defeated || actions.reaction || actions.ready === 'released' || view.pendingMove?.id === token.id}
-      onClick={() => send({ type: 'action', id: token.id, revision: actions.revision,
-        initiativeRevision: view.initiative!.revision, change: { kind: 'release' } })}>
-      {ru.readyAction} · {actions.ready === 'released' ? ru.released : actions.reaction ? ru.noReaction : ru.releaseAction}
-    </button>}
-  </div>
-    {mine && <div role="status" className="tip" data-testid="sheet-turn-acts">
-      {[
-        c.turn?.attacks ? msg('Атаки ') + c.turn.attacks + msg(' из ') + sheet.attacksPerAction : '',
-        c.turn?.pool ? c.turn.pool.label + msg(' · осталось ') + c.turn.pool.left : '',
-        extra ? msg('Доп. действий ') + extra : '',
-      ].filter(Boolean).join(' · ')}
-    </div>}
-    <FigureLegend view={view} />
-    <SignalSettings />
-  </>;
+const readOnlyWarning = msg('Нет связи. Подключаемся снова, пока можно только смотреть.');
+
+/** What has opened the table: a file, the hero of this phone or a nickname. */
+type Sent = 'file' | 'sheet' | 'nick';
+/** The place of a hero among the keys of this phone. An exported hero keeps his character ID, and a key of an earlier
+ * export must not open the table for the next one. */
+const placeOf = (id: string, transferId?: string) => transferId ? id + '/' + transferId : id;
+const heroIn = (place: string) => place.split('/')[0]!;
+/** Earlier versions of the sheet have remembered the number of the hero alone, and have kept him here. */
+function rememberedPlace() {
+  const place = remembered(), hero = useStore.getState().chars[place];
+  return hero ? placeOf(hero.id, hero.transferId) : place;
+}
+const notUsed = msg('Герой уже за столом и открыт таким, каким был в игре. Взять его из файла можно после боя: меню героя, «Открыть файл»');
+
+/** A blocked browser store throws at the very touch. */
+const phoneStore = {
+  getItem(key: string) { try { return localStorage.getItem(key); } catch { return null; } },
+  setItem: (key: string, text: string) => localStorage.setItem(key, text),
+  removeItem: (key: string) => localStorage.removeItem(key),
+};
+type Brought = NonNullable<ReturnType<Parameters<typeof createSeatedHero>[0]['brought']>>;
+/** Everything that does not travel with the records: the sets of spells made without the table and the picture it has not taken. */
+async function moveHome(home: Character, seated: Character, commit: SeatedHero['commit']): Promise<string | undefined> {
+  const portrait = home.portrait && !seated.portrait ? await fitPortrait(home.portrait).catch(() => undefined) : undefined;
+  if (keepSets(seated, home) === seated && !portrait) return;
+  return commit(c => {
+    const { spellSets, supplement } = keepSets(c, home);
+    Object.assign(c, { ...(spellSets && { spellSets }), ...(supplement && { supplement }), ...(portrait && { portrait }) });
+  });
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const selected = useCurrent();
+  const selected = useStore(s => s.currentId);
   const [game, setGame] = useState<GameFile>();
-  const [resume, setResume] = useState(remembered);
+  // The file the player comes in with.
+  const [entry, setEntry] = useState<GameFile>();
+  const [arrived, arrive] = useState<{ sent: Sent; admission?: Admission }>();
+  const [resume, setResume] = useState(rememberedPlace);
   const [endpoint, setEndpoint] = useState(savedAddress);
   const [active, enable] = useState(!!resume && (!installedSheet || !!endpoint));
+  // The place this connection is opened for, see placeOf. Empty: the player is coming in by a nickname.
   const [seat, setSeat] = useState(resume);
-  const [returning, setReturning] = useState<'return' | 'borrow' | 'connected'>();
+  // The place this phone waits for while the player tries another way in.
+  const [former, setFormer] = useState('');
+  // An installed sheet may be trying the address of another table meanwhile.
+  const waiting = !!resume && seat === resume && (!installedSheet || endpoint === (savedAddress() || endpoint));
+  const [returning, setReturning] = useState<'return' | 'borrow'>(), [nick, setNick] = useState('');
+  // The form has opened with the page, and nobody has touched anything here yet.
+  const [straight, setStraight] = useState(false);
   const [attempt, retry] = useState(0);
-  const local = useStore(s => s.chars[seat]);
-  // An exported hero keeps its original character ID across game nights.
-  // A credential from a previous export must never skip the new admission.
-  const credentialId = local?.transferId ? seat + '/' + local.transferId : seat;
-  const { view, send: dispatch, images, busy, error, setError, status, pin, waiting, admission } =
-    useTable(active, returning ? '' : credentialId, endpoint, attempt);
+  const line = JSON.stringify([active, seat, endpoint, attempt]);
+  const [opened, setOpened] = useState(line);
+  const origin = installedSheet ? endpoint : undefined;
+  const heroes = useRef((_moved: boolean): HeroSeat[] => []);
+  useLayoutEffect(() => {
+    // The player is coming in, or he has chosen this hero himself and nothing has changed since then.
+    heroes.current = moved => entry || returning || arrived || (seat !== resume && !moved) ? []
+      : heroSeats().filter(row => placeOfSeat(row.seat, origin) !== undefined);
+  });
+  const table = useTable(active, seat, endpoint, attempt, !!entry, heroes);
+  const { send: dispatch, images, busy, resending, error, bad, take, credential } = table;
+  // For one frame after the player has turned to another hero the answers are still about the former one.
+  useEffect(() => setOpened(line), [line]);
+  const { view, status, choices, found } = opened === line ? table
+    : { view: undefined, status: 'connecting' as const, choices: undefined, found: undefined };
   const unavailable = installedSheet && active && status === 'offline' && !view;
   const [last, setLast] = useState<View>();
   const ready = status === 'ready' || status === 'guest';
   // The phone chooses the hero. A stale or unrelated view must not bind
   // another character, even if the server sends the ID of a real local hero.
-  const hero = seat;
-  const candidate = view?.sheet ? view : status === 'guest' ? undefined : last;
-  const confirmed = candidate?.sheet?.characterId === hero && candidate.sheet.transferId === local?.transferId ? candidate : undefined;
-  const storageError = useStore(s => s.storageError);
-  // Join unmounts when the player closes the dialog. Keep the exact immutable
-  // version behind the outgoing profile until its private view is applied.
-  const [submitted, setSubmitted] = useState<{ local: Character; before?: View }>();
-  const send: Send = (command, done) => {
-    if (command.type === 'updateProfile' && local && !installedSheet) {
-      try { command = { ...command, character: campaignCharacter(local) }; }
-      catch (e) { setError((e as Error).message); return; }
-    }
-    if (command.type === 'join' || command.type === 'recover' || command.type === 'updateProfile' || command.type === 'inventory') {
-      if (local && command.profile?.characterId === hero) setSubmitted({ local, before: view });
-    } else if (command.type === 'withdraw' || command.type === 'cancelRecovery') setSubmitted(undefined);
-    dispatch(command, done);
+  const hero = heroIn(seat), seated = useStore(s => s.seated?.id === hero ? s.chars[hero] : undefined);
+  // Nobody else is on the screen: the hero of the table opens there as soon as he comes.
+  const mine = selected ? selected === hero : !!hero;
+  // Shown again, the page asks the table anew. In between it is where it was.
+  const [at, settle] = useState<Place>('here');
+  const now = !active ? 'here' : status === 'elsewhere' || status === 'taken' ? status : status === 'connecting' ? at : 'here';
+  if (now !== at) settle(now);
+  const place = mine ? now : 'here';
+  // The phone has played by the code in its address, and now another campaign is on: that one has a code of its own.
+  const [old, expire] = useState(false), spent = status === 'elsewhere' && (last || isPlayed(invite)) ? true : status === 'ready' ? false : old;
+  if (spent !== old) expire(spent);
+  const code = spent ? '' : invite;
+  // The GM has closed the place this phone plays at. The table says it once: a phone that has slept and is back on the
+  // line, or has sent something since, hears nothing more. So it is kept until the player goes on or another place opens.
+  const [closedSeat, endSeat] = useState<string>();
+  const over = status === 'guest' && error === ru.login && !view && mine ? seat : view?.sheet ? undefined : closedSeat;
+  if (active && over !== closedSeat) endSeat(over);
+  const ended = active && mine && over === seat;
+  const candidate = view?.sheet ? view : ended || status === 'guest' ? undefined : last;
+  const confirmed = hero && candidate?.sheet?.characterId === hero ? candidate : undefined;
+  const fight = useFightView(confirmed);
+  const send: Send = (command, done, fail) => {
+    if (command.type !== 'join' && command.type !== 'returnHero') return dispatch(command, done, fail);
+    const sent: Sent = command.type === 'returnHero' ? 'nick' : entry ? 'file' : 'sheet';
+    dispatch(command, (id, reply) => {
+      if (reply?.key) {
+        const { key, admission } = reply;
+        arrive({ sent, admission });
+        // The page without the sheet knows this place by a name of its own.
+        if (sent === 'nick' && !admission) void addPlayerSeat(playerSeatKey(), key).then(() => location.assign('/play'));
+      }
+      done?.(id, reply);
+    }, fail);
   };
-  const bound = !!active && !!local && local.id === selected?.id && !!confirmed?.sheet;
-  // The final file is private to this export. It can arrive even when the
-  // board (and therefore the live sheet) is no longer visible to the player.
-  const result = active && local?.id === selected?.id && local?.transferId && view?.sessionResult?.transferId === local.transferId
-    && view.sessionResult.characterId === hero ? view.sessionResult : undefined;
-  const finished = !!result || (bound && !!view?.sessionFinished);
-  const scoreCard = useRef<HTMLElement>(null);
+  /** The hero of the table in the memory of this page. Created once: it is told everything the table says. */
+  const [, redraw] = useState(0);
+  const latest = useRef<{ send: Send; brought: Brought | undefined }>({ send: dispatch, brought: undefined });
+  const [door] = useState(() => createSeatedHero({
+    send: (...args) => latest.current.send(...args), fetch: heroFetch,
+    shown: () => { const { seated, chars } = useStore.getState(); return seated ? chars[seated.id] : undefined; },
+    show: seatHero, fit: portrait => fitPortrait(portrait), brought: () => latest.current.brought, shelf: createShelf(phoneStore), changed: () => redraw(n => n + 1),
+    wait: (ms, run) => { const timer = window.setTimeout(run, ms); return () => clearTimeout(timer); },
+  }));
+  const bound = !!active && mine && !!confirmed?.sheet && !!seated && !!door.root;
+  // Put aside by the GM, the hero is in no fight, even if the others are.
+  const fighting = bound && !!fight?.initiative && !isAside(confirmed!);
+  const [screen, setScreen] = useState(false);
+  // The window of a new level belongs to the hero it was opened for. A closed place or another hero ends it, a broken
+  // connection does not: the hero stays bound.
+  const levelHero = bound ? confirmed!.sheet!.root ?? hero : undefined;
+  const [levelFor, setLevelFor] = useState<string>();
+  if (levelFor !== undefined && levelFor !== levelHero) setLevelFor(undefined);
+  const levelOpen = levelFor !== undefined && levelFor === levelHero;
+  const setLevelOpen = (on: boolean) => setLevelFor(on ? levelHero : undefined);
+  const [aside, setAside] = useState(false);
+  const openScreen = useCallback(() => { setScreen(true); return () => setScreen(false); }, []);
   const enterCombat = useRef<(() => void) | null>(null);
-  const focusInitiative = bound && playerCall(view) ? () => {
-    if (!scoreCard.current) enterCombat.current?.();
-    requestAnimationFrame(() => {
-      scoreCard.current?.focus({ preventScroll: true });
-      scoreCard.current?.scrollIntoView({ block: 'center' });
-    });
-  } : undefined;
+  const focusInitiative = bound && playerCall(view) ? () => enterCombat.current?.() : undefined;
   const me = confirmed?.tokens.find(t => t.id === confirmed.self);
   useEffect(() => {
     if (!active) return;
-    if (view?.sheet && view.sheet.characterId === hero && view.sheet.transferId === local?.transferId) {
+    if (view?.sheet && hero && view.sheet.characterId === hero) {
       setLast(view);
-      setResume(view.sheet.characterId);
+      rememberCode(invite);
+      setResume(seat);
+      if (credential && view.self) sitDown({ seat: playerSeatKey(seat, origin), key: credential, hero: view.self });
       if (installedSheet) {
         try { localStorage.setItem(addressKey, endpoint); } catch { /* Current tab only. */ }
       }
-      remember(view.sheet.characterId);
-    } else if (status === 'guest' && resume) {
+      remember(seat);
+    } else if (status === 'guest' && waiting && !entry && !returning) {
       setLast(undefined);
       setResume('');
       remember('');
     }
-  }, [view, status, resume, active, hero, endpoint, local?.transferId]);
-  const build = useMemo(() => local && active ? localBuild(local) : undefined, [local, active]);
-  const projection = useMemo(() => {
-    if (local && confirmed?.sheet && confirmed.self && me) {
-      try {
-        return { current: projectResources(local, {
-          ...confirmed.sheet, self: confirmed.self, turn: confirmed.turn, inCombat: !!confirmed.initiative, token: me,
-        }) };
-      } catch (e) { return { conflict: (e as Error).message }; }
-    }
-    return {};
-  }, [local, confirmed, me]);
-  const { current } = projection;
-  // A GM condition or new equipment can change the build itself. Only use
-  // the previous receipt when applying the confirmed fields reproduces the
-  // server's new build exactly. The timestamp still protects offline edits.
-  const projectedChange = current && build && confirmed?.sheet?.inventory && confirmed.sheet.build !== build.tag
-    && localBuild(current)?.tag === confirmed.sheet.build;
-  const receipt = confirmed?.self && confirmed.sheet
-    ? lastReceipt(hero, confirmed.self, confirmed.sheet.build, {
-      transferId: local?.transferId, previous: projectedChange ? build.tag : undefined,
-    }) : undefined;
-  const proposed = build && confirmed?.sheet && confirmed.sheet.build !== build.tag && receipt?.local !== build.tag
-    && !projectedChange ? build.profile : undefined;
-  const diverged = !!(current && local && !proposed && needsResourceChoice(local, current, receipt, submitted?.local));
-  const canSave = bound && !!current && !proposed && !!build && !diverged;
-  const canReadResult = finished && !!local && (!!result || (!local.transferId && canSave && !!view?.sheet?.inventory));
-  const disabled = !canSave || !ready || busy || !view?.sheet || finished;
-  const warning = (proposed && error) || projection.conflict || (view?.sessionFinished && !view.sessionResult && !view.sheet
-    ? msg('Чтобы скачать итоги, попросите мастера снова показать карту и открыть вашу позицию.')
-    : canReadResult ? '' :
-    finished ? msg('Сессия завершена. Сверьте данные героя, чтобы открыть итоги.') :
-    bound && !build ? msg('Проверьте параметры героя в автономном листе.') :
-    view?.fogged ? msg('Миниатюра в тумане. Мастер откроет вашу позицию на карте.') :
-    view?.paused ? msg('Мастер приостановил показ стола.') :
-    active && status === 'offline' ? installedSheet && !confirmed
+  }, [view, status, waiting, active, seat, hero, endpoint, entry, returning]);
+  // The map of the fight stays under the word of the GM, then the usual one comes back.
+  const word = useEnding(bound ? fight : undefined);
+  // Between fights the same map is there while the hero stands on it, and under a curtain it says why it is closed.
+  const stands = fight?.tokens.find(t => t.id === fight.self);
+  const calm = !!fight && !fight.paused && !fight.initiativeCall && !!stands?.movement && !stands.away;
+  const battle = bound && place === 'here' && !isAside(confirmed!) && !!(fight?.initiative || fight?.muster || word || calm);
+  // Behind the curtain nothing is asked on the map: the question comes to the sheet itself.
+  const [telling, tellBusy] = useState<MapBusy>(), answerable = battle && !confirmed!.paused, tableCall = useTableCall(bound ? confirmed : undefined, answerable, telling);
+  // Not a word about a new level in a fight, nor while its last word is on the screen.
+  // The table says so itself: a phone opened behind the curtain has not seen the fight.
+  const called = bound && !isAside(confirmed!) && !!(fight?.initiative || fight?.initiativeCall || fight?.muster || word);
+  // The word of the former fight may still be on the screen: the sheet has to see the new call under it.
+  const gathering = called && !!(fight?.initiativeCall || fight?.muster);
+  const quiet = !!word || !!confirmed?.sheet?.fights || !!fight && !isAside(confirmed!) && !!(fight.initiativeCall || fight.muster);
+  const { level: from = 0, grow: to = 0 } = confirmed?.sheet ?? {};
+  const level = useMemo(() => bound && !quiet && to > from ? { from, to, open: () => setLevelOpen(true) } : undefined, [bound, quiet, from, to, levelHero]);
+  const disabled = !bound || !ready || busy || !view?.sheet;
+  const [aiming, setAiming] = useState<Aiming>(), scene = view?.locationId;
+  const unaimed = !battle || !fight ? closedWord(confirmed, place) ?? ru.paused : gathering && !fight.initiative ? msg('Мастер собирает инициативу') : undefined;
+  const aimAt = (what: SheetAim) => setAiming(last => ({ no: (last?.no ?? 0) + 1, state: 'on', location: scene, what }));
+  const endAim = useCallback((state: 'back' | 'done') => setAiming(last => last?.state === 'on' ? { ...last, state } : last), []);
+  // The map is closed or another one is open: the card is there again and says why.
+  const lost = aiming?.state === 'on' && (!battle || !!view && scene !== aiming.location);
+  useEffect(() => {
+    if (!lost) return;
+    endAim('back');
+    if (battle) useStore.getState().notify({ text: lapsed });
+  }, [lost]);
+  const away = place === 'here' ? undefined : closedWord(undefined, place);
+  const offline = active && status === 'offline';
+  const warning = ended ? accessEnded : (away && (error || away)) || (confirmed && !battle && door.problem) || (
+    offline ? installedSheet && !confirmed
       ? error || msg('Не удалось подключиться. Проверьте общий Wi-Fi, адрес ПК и разрешение браузера на доступ к локальной сети. Если браузер запрещает HTTP, нужен защищённый адрес стола.')
-      : readOnlyWarning :
-    active && status === 'guest' && error === ru.login && !view && local?.id === selected?.id ? accessEnded : error);
-  useLayoutEffect(() => {
-    if (!bound || !local) return;
-    return installTableSession({
-      id: local.id,
-      read: () => {
-        if (disabled || !current) throw Error(warning || msg('Дождитесь ответа стола.'));
-        return current;
-      },
-      change: (before, after) => {
-        if (disabled || !me || !view) throw Error(msg('Дождитесь ответа стола.'));
-        changeResource(before, after, view, send);
-      },
-    });
-  }, [bound, local, me, current, disabled, view, send, warning]);
+      : readOnlyWarning : error);
 
-  function checkpoint() {
-    if (!bound || !local || !current || !build || proposed || !view?.self || !view.sheet || view !== confirmed) return;
-    // Sending an inventory update also schedules a render. Do not retire the
-    // baseline until the server actually sends a different private view.
-    if (submitted?.before === view) return;
-    const next = commitTableResources(local, current);
-    if (!next) return;
-    if (submitted) setSubmitted(undefined);
-    if (next === local && receipt?.updatedAt === next.updatedAt && receipt.local === build.tag) return;
-    const tag = next === local ? build.tag : localBuild(next)?.tag;
-    if (tag) rememberReceipt(next, view.self, view.sheet.build, tag, !useStore.getState().storageError);
-  }
-  // Only a private view is authoritative. Neither optimistic clicks nor a
-  // stand-alone acknowledgement or a cached pre-disconnect view spend resources.
+  // The hero this device has of its own. A page of the table gives him away and keeps nothing, a sheet installed
+  // on the phone sends only what the table has never had.
+  const home = useStore(s => s.seated?.id === hero ? s.seated.home : s.chars[hero]);
+  const file = useRef<GameFile>(undefined);
+  if (entry) file.current = entry;
   useLayoutEffect(() => {
-    if (!diverged) checkpoint();
-  }, [bound, local, current, build, proposed, view, confirmed, diverged, submitted]);
+    const own = installedSheet ? home : home ?? (file.current?.character.id === hero ? file.current.character : undefined);
+    latest.current = { send: dispatch, brought: own && { hero: own, all: !installedSheet && own === home } };
+  });
+  const closed = ended ? accessEnded : away ?? (!ready || !view ? readOnlyWarning : undefined), here = active && confirmed && !entry && !returning ? confirmed : undefined;
+  const told = useRef<Parameters<SeatedHero['see']>[0]>(undefined);
   useLayoutEffect(() => {
-    if (local && !storageError) flushReceipt(local);
-  }, [local, storageError]);
+    // An edit made in the sheet after that is refused with the same words.
+    if (here || ended) door.see(told.current = here ? { view: here, fight, line: view ? tileSession(view) : undefined, closed } : { ...told.current, closed });
+  }, [door, here, ended, fight, view, closed]);
+  useEffect(sweep, []);
+  // What the player writes goes to the table by itself.
+  useEffect(() => { door.see(); }, [door, seated]);
+  useEffect(() => {
+    const flush = () => { if (document.hidden) door.flush(); };
+    document.addEventListener('visibilitychange', flush);
+    return () => document.removeEventListener('visibilitychange', flush);
+  }, [door]);
+  const commit = useCallback<SeatedHero['commit']>((...args) => door.commit(...args), [door]);
+  useLayoutEffect(() => seated ? installTableSession({ id: seated.id, commit }) : undefined, [seated?.id, commit]);
 
-  function leave(save: boolean) {
-    if (save) {
-      if (busy || !canSave) return;
-      if (useStore.getState().storageError) useStore.getState().retrySave();
-      if (useStore.getState().storageError) return;
-      if (local) flushReceipt(local);
+  // Everything this device had of the hero is at the table: from now on he lives there alone. Heroes who do not
+  // sit at a table are not touched. What could not be sent stays here till the next time.
+  const moving = !installedSheet && bound && ready && !!home && home !== seated, kept = moving && door.kept;
+  const [moved, setMoved] = useState<Character>();
+  useEffect(() => {
+    if (!kept || !home) return;
+    if (moved === home) return forgetHome(home.id);
+    let late = false;
+    void moveHome(home, seated!, commit).then(refusal => { if (!late && refusal === undefined) setMoved(home); });
+    return () => { late = true; };
+  }, [kept, home, moved]);
+  // The sheet has rolled the d20 on its own card, possibly through several
+  // renders. Read the state at the moment the dice land. The server keeps the
+  // limit of one save per turn, a change of counters could not tell it apart.
+  const live = useRef({ disabled, me, warning, send, view });
+  useLayoutEffect(() => { live.current = { disabled, me, warning, send, view }; });
+  const [deathSave] = useState(() => (face: number, total: number) => {
+    const { disabled, me, warning, send } = live.current;
+    if (disabled || !me) return useStore.getState().notify({ text: warning || msg(no.wait) });
+    send({ type: 'health', id: me.id, revision: me.healthRevision ?? 0, change: { kind: 'deathSave', face, total } });
+  });
+
+  const [manual] = useState<NonNullable<TableBridge['manual']>>(() => (change: Parameters<NonNullable<TableBridge['manual']>>[0]) => {
+    const { disabled, me, warning, send } = live.current;
+    if (disabled || !me) return useStore.getState().notify({ text: warning || msg(no.wait) });
+    const id = me.id, revision = me.healthRevision ?? 0;
+    if (change.op === 'deathSave') return send({ type: 'health', id, revision, change: { kind: 'deathSave' } });
+    if (change.op === 'health') {
+      const { max, current, temp, success, failed, stable } = change;
+      return send({ type: 'health', id, revision, change: { kind: 'set', max, current, temp },
+        ...(!current && { deathSaves: { ok: success ?? 0, fail: failed ?? 0, stable } }) });
     }
-    remember('');
+    send({ type: 'health', id, revision, change: { kind: change.op, amount: change.n,
+      ...(change.op === 'damage' && change.critical && { critical: true as const }) } });
+  });
+  const [mark] = useState(() => (kind: 'action' | 'bonus' | 'reaction') => {
+    const { disabled, me, warning, send, view } = live.current;
+    if (disabled || !me || !view?.initiative) return useStore.getState().notify({ text: warning || msg(no.wait) });
+    send({ type: 'action', id: me.id, revision: actionsOf(me).revision, initiativeRevision: view.initiative.revision, change: { kind } });
+  });
+
+  /** The table has let the player in, and its first view is here. */
+  const [entered, enterMap] = useState(false);
+  // A file of the hero who is in this campaign already: the player says what to do with it.
+  const [known, setKnown] = useState<GameFile>();
+  // Whether a file has to wait. While the map is closed the sheet alone tells whether the fight goes on, and the last map
+  // stands for what it is silent about: a gathering, and the fight of the others when the own hero is put aside.
+  const battling = inFight(confirmed) || !!(fight?.initiativeCall || fight?.muster) || !!fight?.initiative && isAside(fight);
+  useEffect(() => {
+    if (!arrived || !view?.self || !view.sheet) return;
+    const { sent, admission } = arrived;
+    if (view.sheet.characterId !== (entry?.character.id ?? admission?.characterId ?? hero)) return;
+    arrive(undefined);
+    setFormer('');
+    // The hero of the table opens as he is, and nothing of the file gets there by itself.
+    if (sent === 'file' && admission?.character) {
+      file.current = undefined;
+      setKnown(entry);
+    } else enterMap(true);
+    setLast(view);
+    if (!seat) {
+      // The keys are kept under the hero who has just been found, see saveAdmission.
+      setSeat(placeOf(view.sheet.characterId, admission?.transferId ?? view.sheet.transferId));
+    }
+    setEntry(undefined);
+    setGame(undefined);
     setReturning(undefined);
+    setAside(false);
+  }, [entry, arrived, view, seat, hero]);
+  // What the player has to know about the hero who opens. It waits until he is on the screen: choosing him puts away
+  // every notice.
+  const [hint, setHint] = useState<{ hero: string; text: string }>();
+  useEffect(() => {
+    if (!hint || !bound || selected !== hint.hero) return;
+    setHint(undefined);
+    useStore.getState().notify({ text: hint.text });
+  }, [hint, bound, selected]);
+  // No window about a file comes in a fight: the player goes to his place.
+  useEffect(() => {
+    if (!known || !bound || !battling) return;
+    setKnown(undefined);
+    enterMap(true);
+    setHint({ hero, text: notUsed });
+  }, [known, bound, battling, hero]);
+  // Not a check the GM has asked for: it may wait for ever and holds nobody, see engaged of the server.
+  const asked = !!confirmed?.prompts?.some(({ to, kind }) => to === confirmed.self && kind !== 'check');
+  const exchange: TableFile | undefined = seated && mine ? {
+    blocked: closed ?? (battling ? ru.fight : asked ? msg('Сначала ответьте на вопрос') : undefined), names: view?.tokens.filter(t => t.kind === 'hero').map(t => t.name) ?? [], take: door.file,
+  } : undefined;
+  // Somebody the player has not turned away from comes on the screen.
+  useEffect(() => {
+    if (seated && !selected && !aside && active) useStore.getState().select(seated.id);
+  }, [seated?.id, selected, aside, active]);
+  // The hero is drawn by a sibling tree, and it tells how to open the map only then. While the map is closed the
+  // sheet stays: the screen of the map would only ask to turn the phone.
+  useEffect(() => {
+    if (!entered || !bound || !selected) return;
+    enterMap(false);
+    if (!confirmed!.paused && !isAside(confirmed!)) enterCombat.current?.();
+  }, [entered, bound, selected]);
+  // The GM has come back to the campaign where this phone plays another hero. He opens by himself, as he would have
+  // with his own campaign alone. A way in that has been started is not interrupted: he waits until the file is put away.
+  useEffect(() => {
+    if (!found || game || entry || returning || arrived) return;
+    const next = placeOfSeat(found.seat, origin);
+    begin();
+    setFormer('');
+    if (next === undefined) return retry(n => n + 1);
+    // His own line begins with the key that fits.
+    void addPlayerSeat(found.seat, found.key);
+    if (mine && next !== seat) {
+      useStore.getState().select(null);
+      enterMap(true);
+    }
+    setSeat(next);
+    setResume(next);
+    remember(next);
+  }, [found, game, entry, returning, arrived]);
+
+  // The key of this place opens another hero now: the player has gone over to the copy from a file, and the answer may
+  // have been lost with the page. The phone goes after him. While a command waits for its answer, its line is kept.
+  const named = view?.sheet && credential && hero && view.sheet.characterId !== hero && !entry && !returning && !arrived && !busy && !resending
+    ? placeOf(view.sheet.characterId, view.sheet.transferId) : undefined;
+  useEffect(() => {
+    if (!named) return;
+    const { self, sheet, tokens } = view!, key = credential!;
+    let late = false;
+    // The page may be closed at any moment, so the key is written down for him before anything else is changed.
+    void addPlayerSeat(playerSeatKey(named, origin), key).then(() => {
+      if (late) return;
+      const from = heroSeats().find(row => row.key === key)?.hero, name = tokens.find(t => t.id === self)?.name;
+      if (from && self && name) followSeat(from, { hero: self, characterId: sheet!.characterId, name });
+      if (self) sitDown({ seat: playerSeatKey(named, origin), key, hero: self });
+      // He has done it from a page of the sheet, and stays there.
+      if (mine) useStore.getState().select(null);
+      if (name) setHint({ hero: sheet!.characterId, text: msg`Теперь вы играете за «${name}». Прежний герой остался в кампании.` });
+      setFormer('');
+      setSeat(named);
+      setResume(named);
+      remember(named);
+      void dropPlayerSeat(playerSeatKey(seat, origin), key);
+    });
+    return () => { late = true; };
+  }, [named, credential, seat, mine]);
+
+  /** Another way in, from the beginning: of the hero next, if the phone knows him already. */
+  function begin(next = '') {
+    // The remembered place of another hero is waited for even while the table is silent about it.
+    setFormer(hero => hero || (now !== 'here' ? seat : resume !== next ? resume : ''));
+    endSeat(undefined);
+    setReturning(undefined);
+    setEntry(undefined);
+    arrive(undefined);
+    setAside(false);
+    settle('here');
+  }
+  /** The way in by a nickname, or to a free hero. */
+  function request(borrow: boolean, straight = false) {
+    begin();
+    setStraight(straight);
+    setSeat('');
+    setReturning(borrow ? 'borrow' : 'return');
+    enable(true);
+  }
+  // The player has asked for his hero on the page without the sheet already, see Ways. The address says it once: opened
+  // again, the page asks nothing. A phone that remembers its place goes there without a nickname.
+  useEffect(() => {
+    const address = new URL(location.href);
+    if (installedSheet || !address.searchParams.has('return')) return;
+    // The page without the sheet has already heard the nickname.
+    setNick(address.searchParams.get('nick') ?? '');
+    address.searchParams.delete('return');
+    address.searchParams.delete('nick');
+    history.replaceState(history.state, '', address);
+    if (!resume || address.searchParams.has('nick')) request(false, true);
+  }, []);
+  function leave() {
+    if (seat) standUp(playerSeatKey(seat, origin));
+    close();
+  }
+  /** Nothing is waited for any more. */
+  function close() {
+    door.leave();
+    leaveTable();
+    setKnown(undefined);
+    file.current = undefined;
+    remember('');
+    begin();
+    setFormer('');
     enable(false);
-    setSubmitted(undefined);
     setLast(undefined);
     setResume('');
   }
-  return <Context.Provider value={{ view, disabled, images, ready, busy, active, bound, error: warning, send, pin, waiting, proposed,
-    canSave, conflict: diverged && view?.sheet && current ? { table: current, accept: checkpoint } : undefined,
+  function cancel() {
+    // Only the player who disconnects and the GM who closes the place make the phone forget it.
+    const hero = resume || former;
+    if (!hero) return close();
+    begin();
+    // The file may be the one this very hero has come from, then his keys are tried again.
+    if (entry) retry(n => n + 1);
+    // The other way in may have led to another table.
+    if (installedSheet) setEndpoint(savedAddress() || endpoint);
+    setSeat(hero);
+    setFormer('');
+  }
+  // A way in lives as long as its form. The player has closed it without «Отмена», the table has let nobody in:
+  // the phone waits for the place it remembers again, whichever hero he opens next.
+  const [forms, countForms] = useState(0);
+  const abandoned = active && !!resume && !waiting && !forms && !entry && !returning && !arrived && !busy && !resending && !view;
+  useEffect(() => { if (abandoned) cancel(); }, [abandoned]);
+  const texts = useMemo(() => ({ state: place === 'here' || door.records === 'saved' ? door.records : place, past: door.past }), [place, door.records]);
+  const open = ready || status === 'elsewhere' || status === 'taken';
+  const landing = arrived || (hero && confirmed && !seated && door.problem) ? { problem: door.problem, again: door.again } : undefined;
+  const stuck = bound && ready && place === 'here' && door.problem ? { problem: door.problem, again: door.again } : undefined;
+  const Waits = active && !!hero && waiting && !seated && !aside && !game && !entry && !returning
+    && (installedSheet ? !selected : !selected || selected === hero) ? Waiting : undefined;
+  const outside = !fighting && seated && mine && !view?.initiative && !view?.muster
+    ? view?.battle?.find(t => t.id === view.self) : undefined;
+  return <Context.Provider value={{ view, disabled, images, ready, busy, resending, active, bound, error: warning, bad, send, unsent: door.records !== 'saved',
+    place, take, code, open, choices, landing, stuck, cancel, aside: seated ? selected ? selected !== hero : aside : aside, setAside,
+    resume, waiting, countForms, level,
+    aiming, aimAt, endAim, unaimed,
     preview: file => {
       // Disconnect an idle guest socket (for example, a revoked seat)
       // before binding the connection to the new file.
-      if (active) leave(false);
+      if (active && now === 'here') cancel();
       setGame(file);
     },
-    request: borrow => {
-      setSubmitted(undefined);
-      setLast(undefined);
-      setSeat('');
-      setReturning(borrow ? 'borrow' : 'return');
-      enable(true);
-    },
-    scoreCard, enterCombat, focusInitiative, endpoint, unavailable, connect: origin => {
+    request,
+    fighting, called, gathering, enterCombat, focusInitiative, openScreen, tableCall, tellBusy, endpoint, unavailable, connect: (origin, file) => {
       if (installedSheet && parseAddress(origin)?.origin !== origin) return;
-      if (unavailable) retry(n => n + 1);
-      setSubmitted(undefined);
-      setReturning(undefined);
+      // A file always comes over a line of its own: the table has to say how it knows the hero.
+      if (unavailable || file) retry(n => n + 1);
+      const own = file?.character ?? useStore.getState().chars[useStore.getState().currentId ?? ''], next = own ? placeOf(own.id, file?.transferId ?? own.transferId) : '';
+      begin(next);
       setEndpoint(origin);
-      setSeat(useStore.getState().currentId ?? '');
+      setEntry(file);
+      setSeat(next);
       enable(true);
     }, leave }}>
+    {bound && place === 'here' && <SheetQuestion view={confirmed!} {...{ send, disabled, bad }} map={answerable} onMap={screen} onCall={tableCall.call} />}
     {bound && <Rolls key={hero} />}
-    {bound && <Abilities key={'acts-' + hero} />}
-    {!installedSheet && game && <GamePreview game={game} close={() => setGame(undefined)} />}
-    {returning && returning !== 'connected' &&
-      <ReturnHero invite={invite} borrow={returning === 'borrow'} admission={admission} view={view}
-        waiting={waiting} send={send} busy={busy} ready={ready} error={warning}
-        close={() => leave(false)} select={hero => {
-          setSeat(hero.id);
-          setReturning('connected');
-          requestAnimationFrame(() => enterCombat.current?.());
-        }} />}
-    {canReadResult && local &&
-      <GameResult key={result?.transferId ?? hero} result={result} character={current ?? local}
-        nickname={savedSeats().find(row => row.characterId === hero && (!view?.self || row.hero === view.self))?.nickname} exit={() => {
-        leave(false);
-        useStore.getState().select(null);
-      }} />}
+    {!installedSheet && game && <GamePreview game={game} close={() => {
+      setGame(undefined);
+      if (entry || arrived) cancel();
+    }} />}
+    {returning && <ReturnHero key={returning} nick={straight ? nick : ''} invite={code} borrow={returning === 'borrow'} straight={straight} send={send} choices={choices}
+      disabled={busy || !open} error={warning} landing={landing} close={cancel} />}
+    <EndingWord word={word} />
     <PlayerSignals view={bound ? view : undefined} status={status}>
       <TableProvider value={{
-        Combat, Session: SessionDialog, Invitation, focusInitiative,
+        Session: SessionDialog, Invitation, focusInitiative,
+        ...(seated && mine && { outside: { cards: outside?.cards ?? [], use(id: string, done: () => void) {
+          const card = outside?.cards.find(c => c.id === id);
+          if (outside && card && !card.reason && !disabled) send(intent(outside, card, {}), done);
+        } } }),
         GameImport: installedSheet ? undefined : GameImport,
-        fighting: bound && !!confirmed?.initiative,
-        status: !active ? undefined : waiting || pin ? 'waiting' : !ready ? 'offline'
-          : !bound || proposed || diverged ? 'attention' : view?.paused ? 'paused' : 'connected',
-        ...(bound ? { Turn, Spell, project: (c: Character) => !proposed && !diverged && current?.id === c.id ? current : c } : {}),
-      }}>{children}</TableProvider>
+        fighting, called, gathering, asked: tableCall.asked, leftMap: tableCall.left, ended, Waiting: Waits, ...(seated && mine && { seated: true, commit, texts, file: exchange }),
+        level,
+        status: !active ? undefined : now !== 'here' ? 'paused' : !ready ? 'offline'
+          : !bound || door.problem ? 'attention' : view?.paused ? 'paused' : 'connected',
+        stuck: !!stuck,
+        Battle: battle ? PlayTable : undefined,
+        aiming: aiming && { no: aiming.no, state: aiming.state, back: () => endAim('back') },
+        ...(bound && disabled && { stopped: busy && ready ? '' : warning || msg(no.wait) }),
+        ...(bound ? { manual, deathSave, Rest: RestEntry, DiceMode, ...(fighting && { mark }) } : {}),
+      }}>
+        {children}
+        {known && bound && !battling && <SeatFileCard hero={known.character} saved={known.exportedAt} noTexts={known.noTexts} nights={known.nights} seat={exchange!} cancel={msg('Играть без файла')}
+          onClose={() => { setKnown(undefined); enterMap(true); }} onDone={() => { setKnown(undefined); enterMap(true); }} />}
+        {bound && view?.rest && <PlayRest {...{ view, images, send, disabled }} c={seated!} notice={warning} />}
+        {/* The last view stays without a connection, and so does everything chosen. */}
+        {bound && <PlayLevel key={levelHero} {...{ images, send, commit, quiet }} asks={!!known} view={confirmed!} ready={!!view && ready} c={seated!} open={levelOpen} setOpen={setLevelOpen} />}
+      </TableProvider>
     </PlayerSignals>
   </Context.Provider>;
-}
-
-function changeResource(before: Character, after: Character, view: View, send: Send) {
-  const token = view.tokens.find(t => t.id === view.self)!;
-  const id = token.id;
-  const revision = view.sheet!.revision;
-  // A rest or a compound ability must never be reduced to its first changed field.
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const diff = (Object.keys({ ...before, ...after }) as (keyof Character)[]).filter(k => !same(before[k], after[k]));
-  if (!diff.length) return;
-  const only = (...keys: (keyof Character)[]) => diff.every(k => keys.includes(k));
-  if (only('inventory', 'money') && view.sheet?.inventory && token.slots) {
-    // Recompute mechanics from the candidate equipment. The command carries
-    // a sanitised profile only, without item notes or other local fields.
-    const parsed = heroProfile.safeParse(deriveProfile(after, undefined, true));
-    if (!parsed.success || !parsed.data.inventory || !parsed.data.money) throw Error(msg('Проверьте снаряжение и количество монет.'));
-    return send({ type: 'inventory', id, revision, healthRevision: token.healthRevision ?? 0,
-      slotRevision: token.slots.revision, inventory: parsed.data.inventory, money: parsed.data.money, profile: parsed.data });
-  }
-  if (diff.includes('conditions')) throw Error(msg('За столом состояния отмечает мастер. Для положения лёжа используйте кнопки хода.'));
-  if (only('inspiration')) {
-    if (after.inspiration || !token.inspiration) throw Error(ru.inspirationGM);
-    return send({ type: 'inspiration', id, active: false, revision: token.inspirationRevision ?? 0 });
-  }
-  const atZero = after.hp.current === 0;
-  if ((diff.includes('hp') || diff.includes('deathSaves')) && after.hp.maxOverride === before.hp.maxOverride
-      && only('hp', 'deathSaves', 'concentration', 'concentrationSlot', 'toggles')
-      && (atZero ? !after.concentration && !after.toggles.rage &&
-        same({ ...before.toggles, rage: false }, { ...after.toggles, rage: false })
-        : only('hp', 'deathSaves') && (!diff.includes('deathSaves') || before.hp.current === 0))) {
-    return send({ type: 'health', id, revision: token.healthRevision ?? 0,
-      deathSaves: atZero ? after.deathSaves : undefined,
-      change: { kind: 'set', max: token.health!.max, current: after.hp.current, temp: after.hp.temp } });
-  }
-  if (only('concentration', 'concentrationSlot') && before.concentration && !after.concentration) {
-    return send({ type: 'adjust', id, revision, change: { kind: 'endConcentration' } });
-  }
-  if (only('toggles') && before.toggles.rage && same({ ...before.toggles, rage: false }, after.toggles)) {
-    return send({ type: 'adjust', id, revision, change: { kind: 'endRage' } });
-  }
-  if (only('slotsUsed') && after.slotsUsed.length === before.slotsUsed.length) {
-    const levels = after.slotsUsed.flatMap((v, i) => v !== before.slotsUsed[i] ? [i] : []);
-    if (levels.length === 1) {
-      const i = levels[0]!;
-      const delta = after.slotsUsed[i]! - before.slotsUsed[i]!;
-      if (Math.abs(delta) === 1) return send({ type: 'slots', id, revision: token.slots!.revision,
-        change: { kind: delta > 0 ? 'spend' : 'restore', level: i + 1 } });
-    }
-  }
-  if (only('pactUsed')) {
-    const delta = after.pactUsed - before.pactUsed;
-    if (delta === 1 || delta === -1) return send({ type: 'adjust', id, revision, change: { kind: 'pact', delta } });
-  }
-  if (only('used')) {
-    const changed = Object.keys({ ...before.used, ...after.used }).filter(k => before.used[k] !== after.used[k]);
-    if (changed.length === 1) {
-      const resource = changed[0]!;
-      const delta = (after.used[resource] ?? 0) - (before.used[resource] ?? 0);
-      if (delta === 1 || delta === -1) return send({ type: 'adjust', id, revision, change: { kind: 'counter', resource, delta } });
-    }
-  }
-  throw Error(msg('Для этой правки сначала сохраните итоги и выйдите из сессии.'));
 }

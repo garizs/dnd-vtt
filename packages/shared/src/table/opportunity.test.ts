@@ -1,6 +1,7 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
-import { planMove, reachExits } from './movement.ts';
+import { planMove, reachExits, riskyDestinations } from './movement.ts';
 import { colors, type Token } from './protocol.ts';
 
 const hero: Token = {
@@ -35,7 +36,7 @@ it('orders exits by route, including opponents met after the first step', () => 
 });
 
 it('uses each creature’s reach on diagonals regardless of movement cost', () => {
-  const crawling = { ...hero, actions: { ...actionsOf(hero), prone: true } };
+  const crawling = { ...hero, effects: fromFlags(hero.id, { prone: true }) };
   const guard = { ...enemy, x: 0, y: 1, reach: 10 };
   const destination = cell(3, 3);
   const plan = planMove([crawling, guard], crawling, hero.id, destination);
@@ -69,7 +70,7 @@ it('only prompts for valid moves in combat and respects Disengage (PHB 2014 p. 1
   const disengaged = { ...hero, actions: { ...actionsOf(hero), action: 'disengage' as const } };
   const plan = planMove(tokens, disengaged, hero.id, dest);
   expect(plan.exits).toEqual([]);
-  expect(plan.path).toEqual(planMove(tokens, hero, hero.id, dest).path);
+  expect(plan.path?.cells).toEqual(planMove(tokens, hero, hero.id, dest).path?.cells);
 });
 
 // PHB 2014 pp. 191–192, 195 / SRD 5.1 p. 95. The Medium mover can
@@ -84,4 +85,17 @@ it('distinguishes zero reach from the five-foot default on a pass through an ene
   expect(zero.exits).toEqual([{ id: tiny.id, from: cell(1), to: cell(2) }]);
   expect(route(5).exits).toEqual([]);
   expect(route().exits).toEqual([]);
+});
+
+// SRD 5.1 pp. 372, 377, 385. The GM's line and the red cells must not promise a blow that will not come.
+it('shows no danger to whoever has Flyby and flies, and the usual one on foot or lying', () => {
+  const owl: Token = { ...enemy, id: 'owl', x: 0, y: 1, movement: { speed: 30, spent: 0, speeds: { fly: 60 }, mode: 'fly' } };
+  const risk = (actor: Token, flyby?: string[]) => {
+    const plan = planMove([hero, actor], actor, actor.id, cell(0, 3), false, undefined, undefined, { flyby });
+    return [plan.exits.length, riskyDestinations([hero, actor], actor, plan).includes('A4')];
+  };
+  expect(risk(owl, ['owl'])).toEqual([0, false]);
+  expect(risk(owl)).toEqual([1, true]);
+  expect(risk({ ...owl, movement: { ...owl.movement!, mode: 'walk' } }, ['owl'])).toEqual([1, true]);
+  expect(risk({ ...owl, effects: fromFlags(owl.id, { prone: true }) }, ['owl'])).toEqual([1, true]);
 });

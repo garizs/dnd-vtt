@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { colors } from '@vtt/shared/table/protocol.ts';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, mapClosed, setup } from './table-fixture.ts';
 
 type Client = Awaited<ReturnType<typeof connect>>;
 const hero = { name: 'Лия', speed: 30, color: colors[0] };
@@ -28,34 +26,6 @@ async function create(gm: Client, name: string, music: typeof firstMusic | null 
   expect(gm.view.locations).toContainEqual({ id, name, music });
   return id!;
 }
-
-it('upgrades a single-board journal once and keeps the player key, turn and movement on restart', async () => {
-  const path = database();
-  const db = new DatabaseSync(path);
-  const id = randomUUID();
-  const key = 'a'.repeat(48);
-  const saved = {
-    edition: '2014', owners: { [key]: id }, open: false, map: null, turn: id, initiative: null, revision: 0,
-    tokens: [{ id, kind: 'hero', name: hero.name, color: hero.color, x: 1, y: 3, portrait: null, movement: { speed: 30, spent: 10 } }],
-  };
-  db.exec('CREATE TABLE journal (id INTEGER PRIMARY KEY, action TEXT, snapshot TEXT)');
-  db.prepare('INSERT INTO journal (action, snapshot) VALUES (?, ?)').run('move', JSON.stringify(saved));
-  db.close();
-
-  const initial = await setup(path);
-  const locationId = initial.gm.view.locationId!;
-  expect(initial.gm.view.locations).toEqual([{ id: locationId, name: 'Каменная переправа', music: null }]);
-  await initial.app.close();
-  const restored = await setup(path);
-  ack(await restored.player.send({ type: 'login', key }));
-  expect(restored.player.view).toMatchObject({ locationId, self: id, turn: id, initiative: { order: [id] } });
-  expect(token(restored.player, id)).toMatchObject(saved.tokens[0]!);
-  expect(restored.gm.view.invite).toBeUndefined();
-  await restored.app.close();
-  const journal = new DatabaseSync(path, { readOnly: true });
-  expect(journal.prepare('SELECT action FROM journal ORDER BY id').all()).toEqual([{ action: 'move' }, { action: 'migrate' }]);
-  journal.close();
-});
 
 it('rejects delayed actions from the previous location even when positions and turns match', async () => {
   const { gm, player, code } = await setup();
@@ -134,7 +104,9 @@ it('keeps selection private and plays the active location music until a location
   ack(await gm.send({ type: 'showScene', id: second }));
   expect(gm.view).toMatchObject({ locationId: second, activeId: second, soundtrack: secondMusic });
   for (const client of [player, tv]) {
-    expect(client.view).toMatchObject({ locationId: second, locationName: 'Забытый храм', map: gm.view.map });
+    // The name is for the TV alone: the owner's decision of 25 December.
+    expect(client.view).toMatchObject({ locationId: second, map: gm.view.map });
+    expect(client.view.locationName).toBe(client === tv ? 'Забытый храм' : undefined);
     expect(client.traffic).toContainEqual({ type: 'image', hash: gm.view.map, data: mapImage });
     expect(client.view.soundtrack).toBeUndefined();
   }
@@ -161,24 +133,29 @@ it('withholds a prepared location and its artwork from every public connection u
   const mobId = ack(await gm.send({ ...mob, portrait })).id!;
   const mapHash = gm.view.map!;
   const portraitHash = token(gm, mobId).portrait!;
+  expect([player, tv].map(client => client.traffic.length)).toEqual(counts);
   ack(await gm.send({ type: 'showScene', id: second }));
   expect(gm.view).toMatchObject({ locationId: second, activeId: second, curtain: true, soundtrack: firstMusic });
-  expect([player, tv].map(client => client.traffic.length)).toEqual(counts);
+  // The commands of the sheet name their scene, so the phone learns the number of the new one and nothing else.
+  expect([player, tv].map(client => client.traffic.length)).toEqual([counts[0]! + 1, counts[1]]);
+  expect(player.view.locationId).toBe(second);
   const reconnect = await connect(app);
   ack(await reconnect.send({ type: 'login', key: login.key! }));
   const newDisplay = await connect(app);
   ack(await newDisplay.send({ type: 'login', key: gm.view.displayKey! }));
   for (const client of [player, tv, reconnect, newDisplay]) {
-    expect(client.view).toMatchObject({ curtain: true, paused: true, tokens: [], map: null, turn: null });
+    if (client.view.self) mapClosed(client, { curtain: true });
+    else expect(client.view).toMatchObject({ curtain: true, paused: true, tokens: [], map: null, turn: null });
     const traffic = JSON.stringify(client.traffic);
-    for (const secret of [second, 'Секретная гробница', secondMusic.videoId, mobId, mob.name, mapImage, mapHash, portrait, portraitHash]) {
+    for (const secret of [...client.view.self ? [] : [second], 'Секретная гробница', secondMusic.videoId, mobId, mob.name, mapImage, mapHash, portrait, portraitHash]) {
       expect(traffic).not.toContain(secret);
     }
   }
   ack(await gm.send({ type: 'curtain', closed: false }));
   expect(gm.view.soundtrack).toEqual(secondMusic);
   for (const client of [player, tv, reconnect, newDisplay]) {
-    expect(client.view).toMatchObject({ locationId: second, locationName: 'Секретная гробница', map: mapHash });
+    expect(client.view).toMatchObject({ locationId: second, map: mapHash });
+    expect(client.view.locationName).toBe(client.view.self ? undefined : 'Секретная гробница');
     expect(token(client, mobId)).toMatchObject({ name: mob.name, portrait: portraitHash });
     expect(client.traffic).toContainEqual({ type: 'image', hash: mapHash, data: mapImage });
     expect(client.traffic).toContainEqual({ type: 'image', hash: portraitHash, data: portrait });
@@ -262,6 +239,8 @@ it('restores selected and active scenes, queued music and independent state, the
   ack(await first.gm.send({ type: 'turn', id: heroId }));
   ack(await first.player.send({ type: 'move', id: heroId, turn: heroId, from: { x: 2, y: 4 }, at: { x: 3, y: 4 } }));
   const activeState = { turn: first.gm.view.turn, initiative: structuredClone(first.gm.view.initiative), hero: structuredClone(token(first.gm, heroId)) };
+  const hidden = first.gm.view.tokens.find(t => t.hidden)!.id;
+  expect(activeState.initiative!.order).toContain(hidden);
   const selected = await create(first.gm, 'Склеп', secondMusic);
   ack(await first.gm.send({ type: 'map', image: mapImage }));
   const mobId = ack(await first.gm.send(mob)).id!;
@@ -275,14 +254,14 @@ it('restores selected and active scenes, queued music and independent state, the
   expect(restored.gm.view).toMatchObject({ locationId: selected, activeId: active, curtain: true, soundtrack: firstMusic, ...selectedState });
   expect(token(restored.gm, mobId)).toMatchObject({ name: mob.name });
   expect(restored.gm.view.locations).toEqual(expect.arrayContaining([
-    { id: active, name: 'Трактир', music: firstMusic },
-    { id: selected, name: 'Склеп', music: secondMusic },
+    { id: active, name: 'Трактир', music: firstMusic, fight: true },
+    { id: selected, name: 'Склеп', music: secondMusic, fight: true },
   ]));
   expect(JSON.stringify(restored.player.traffic)).not.toContain(mapImage);
   expect(JSON.stringify(restored.tv.traffic)).not.toContain('Склеп');
   ack(await restored.gm.send({ type: 'curtain', closed: false }));
   expect(restored.player.view).toMatchObject({ locationId: active, turn: activeState.turn, initiative: {
-    order: activeState.initiative!.order, round: activeState.initiative!.round, revision: activeState.initiative!.revision,
+    order: activeState.initiative!.order.filter(item => item !== hidden), round: activeState.initiative!.round, revision: activeState.initiative!.revision,
   } });
   expect(token(restored.player, heroId)).toMatchObject({ x: activeState.hero.x, y: activeState.hero.y, movement: activeState.hero.movement });
   ack(await restored.gm.send({ type: 'showScene', id: selected }));

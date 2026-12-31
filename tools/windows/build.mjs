@@ -15,7 +15,7 @@ if (process.platform !== 'win32' || process.arch !== 'x64' || !process.versions.
 const tools = import.meta.dirname;
 const packages = resolve(tools, '../../packages');
 const desktop = join(packages, 'desktop/src');
-const sheet = sheetFiles();
+const sheet = sheetFiles().files;
 const output = resolve(tools, '../../../work/windows');
 mkdirSync(output, { recursive: true });
 const work = scratch(output, 'build-');
@@ -106,6 +106,8 @@ function workspaceFile(ref) {
   return join(packages, pkg, 'src', rest.join('/') || (pkg === 'server' ? 'app.ts' : 'index.ts'));
 }
 collect(join(desktop, 'server.mjs'));
+// The process of the table. Nothing imports it.
+collect(join(desktop, 'table.mjs'));
 files.set('package.json', Buffer.from('{"type":"module","private":true}'));
 
 // Leave the developer's running table and dist/sheet untouched. Only read
@@ -118,7 +120,7 @@ const html = read(join(dist, 'table.html'));
 for (const name of ['table.html', 'icon-192.png', 'icon-512.png']) add('www/' + name, join(dist, name));
 // The grid detector is loaded by new Worker(), not by a script in table.html.
 for (const file of readdirSync(join(dist, 'assets'))) {
-  if (!/^[\w.-]+\.(?:js|css|woff2?)$/.test(file)) throw Error('Неожиданный ресурс ' + file);
+  if (!/^[\w.-]+\.(?:js|css|woff2?|webp)$/.test(file)) throw Error('Неожиданный ресурс ' + file);
   add('www/assets/' + file, join(dist, 'assets', file));
 }
 const entry = html.match(/src="(\/assets\/table-[\w-]+\.js)"/)?.[1];

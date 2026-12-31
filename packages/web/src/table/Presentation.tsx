@@ -1,11 +1,16 @@
 import { msg } from './i18n.ts';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ImagePlus, Monitor, Pause, Replace } from 'lucide-react';
+import { Button } from '@garizs/dnd-ui/Button';
+import { TextField } from '@garizs/dnd-ui/Fields';
+import { TableWindow } from '@garizs/dnd-ui/table/controls';
+import { Sign } from '@garizs/dnd-ui/table/Sign';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import { portraitChoices } from '@vtt/shared/table/presentation.ts';
-import { loadImage, Modal } from './Editor.tsx';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { loadImage } from './Editor.tsx';
 import { Library } from './Library.tsx';
 import type { Send } from './connection.ts';
+import { GmUi } from './Ui.tsx';
 import './presentation.css';
 
 const text = {
@@ -54,54 +59,47 @@ function forTV(image: HTMLImageElement): string {
 }
 
 type Draft = { image: string; name?: string; source?: { id: string; portrait: string } | { current: string } };
-type ShowProps = { view: View; images: Map<string, string> };
+type ShowProps = { view: View; images: ReadonlyMap<string, string> };
 type GMProps = ShowProps & { send: Send; disabled: boolean; selected?: Token; error: string };
 
-export function GMShow({ view, images, send, disabled, selected, error }: GMProps) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
-  const [caption, setCaption] = useState('');
+/** What the press that opens the window says, in the menu «Показ». */
+export const showWord = (view: View) => view.presentation ? text.replace : view.curtain ? msg('Подготовить показ') : text.open;
+export const backWord = text.back;
+export const mapBack = { type: 'present', image: null, caption: '' } as const;
+
+/** A picture for the television: a portrait, a handout or a file. Begins with what is shown now, or with whoever is chosen. Lives inside GmUi. */
+export function ShowWindow({ view, images, send, disabled, selected, error, onClose }: GMProps & { onClose(): void }) {
+  const portraits = useMemo(() => portraitChoices(view).filter(token => images.has(token.portrait)), [view, images]);
+  const [first] = useState((): { draft?: Draft; caption: string } => {
+    const token = portraits.find(token => token.id === selected?.id), now = view.presentation;
+    if (token) return { draft: ofToken(token), caption: '' };
+    const image = now && images.get(now.image);
+    return { draft: image ? { image, source: { current: now!.image } } : undefined, caption: now?.caption ?? '' };
+  });
+  const [draft, setDraft] = useState(first.draft), [caption, setCaption] = useState(first.caption);
   const [loading, setLoading] = useState(false);
   const [fileError, setFileError] = useState(false);
   const request = useRef(0);
-  const portraits = useMemo(() => open ? portraitChoices(view).filter(token => images.has(token.portrait)) : [],
-    [open, view, images]);
   const source = draft?.source;
   const allowed = !source || ('current' in source ? source.current === view.presentation?.image
     : portraits.some(token => token.id === source.id && token.portrait === source.portrait));
   const ready = !!draft && allowed && !loading && !fileError && !disabled;
-  const active = !!view.presentation;
-  const action = active ? text.replace : view.curtain ? msg('Подготовить показ') : text.open;
+  const action = showWord(view);
 
-  function choosePortrait(token: (typeof portraits)[number]) {
-    const image = images.get(token.portrait);
-    if (!image) return;
-    request.current++;
-    setLoading(false);
-    setFileError(false);
-    setDraft({ image, name: token.name, source: { id: token.id, portrait: token.portrait } });
+  function ofToken({ id, name, portrait }: (typeof portraits)[number]): Draft {
+    return { image: images.get(portrait)!, name, source: { id, portrait } };
   }
 
-  function showEditor() {
+  function choosePortrait(token: (typeof portraits)[number]) {
     request.current++;
     setLoading(false);
     setFileError(false);
-    setCaption('');
-    setDraft(undefined);
-    const portrait = portraitChoices(view).find(token => token.id === selected?.id && images.has(token.portrait));
-    if (portrait) choosePortrait(portrait);
-    else if (view.presentation) {
-      const image = images.get(view.presentation.image);
-      if (image) setDraft({ image, source: { current: view.presentation.image } });
-      setCaption(view.presentation.caption);
-    }
-    setOpen(true);
+    setDraft(ofToken(token));
   }
 
   function close() {
     request.current++;
-    setOpen(false);
-    setLoading(false);
+    onClose();
   }
 
   async function chooseFile(file: File) {
@@ -124,96 +122,80 @@ export function GMShow({ view, images, send, disabled, selected, error }: GMProp
     send({ type: 'present', image: draft.source ?? draft.image, caption: caption.trim() }, close);
   }
 
-  return <>
-    <div className="show-control">
-      <button type="button" data-testid="presentation-open" onClick={showEditor} disabled={disabled}
-        title={msg('Сначала приватный просмотр портрета или изображения. Показ на ТВ приостановит ходы и движение.')}>
-        {active ? <Replace /> : <ImagePlus />}{action}
-      </button>
-      {active && <button type="button" className="show-return" data-testid="presentation-clear" disabled={disabled}
-        title={view.curtain ? msg('Убрать изображение за заставкой. Пауза сохранится.') : msg('Вернуть на ТВ карту и возобновить ход.')}
-        onClick={() => send({ type: 'present', image: null, caption: '' })}><ArrowLeft />{text.back}</button>}
-    </div>
-    {open && <Modal title={text.title} close={close}>
-      <form className="show-editor" data-testid="presentation-editor" onSubmit={submit}
-        onKeyDown={event => event.stopPropagation()}>
-        <div className="show-layout">
-          <section className="show-preview-section">
-            <small className="show-eyebrow"><Monitor />{text.preview}</small>
-            <div className="show-preview" data-testid="presentation-preview">
-              {draft && allowed ? <figure>
-                <img src={draft.image} alt="" data-testid="presentation-preview-image" />
-                {caption.trim() && <figcaption>{caption.trim()}</figcaption>}
-              </figure> : <div className="show-empty"><ImagePlus /><span>{text.empty}</span></div>}
-            </div>
-            <p className="show-privacy">{text.privacy}</p>
-          </section>
-          <section className="show-settings">
-            <Library kind="handout" disabled={disabled || loading}
-              drafts={ready && draft ? () => [{
-                kind: 'handout', image: draft.image, name: caption.trim() || draft.name || '', note: '',
-              }] : undefined}
-              choose={item => {
-                if (item.kind === 'mob') return;
-                request.current++;
-                setFileError(false);
-                setDraft({ image: item.image, name: item.name });
-                setCaption('');
+  return <TableWindow open wide title={text.title} onClose={close}>
+    <form className="show-editor" data-testid={testId('presentation-editor')} onSubmit={submit}>
+      <div className="show-layout">
+        <section className="show-preview-section">
+          <small className="show-eyebrow"><Sign id="tv" size={16} />{text.preview}</small>
+          <div className="show-preview" data-testid={testId('presentation-preview')}>
+            {draft && allowed ? <figure>
+              <img src={draft.image} alt="" data-testid={testId('presentation-preview-image')} />
+              {caption.trim() && <figcaption>{caption.trim()}</figcaption>}
+            </figure> : <div className="show-empty"><Sign id="photo" size={32} /><span>{text.empty}</span></div>}
+          </div>
+          <p className="show-privacy">{text.privacy}</p>
+        </section>
+        <section className="show-settings">
+          <Library disabled={disabled || loading}
+            draft={ready && draft ? () => ({
+              kind: 'handout', image: draft.image, name: caption.trim() || draft.name || '', note: '',
+            }) : undefined}
+            choose={item => {
+              request.current++;
+              setLoading(false);
+              setFileError(false);
+              setDraft({ image: item.image, name: item.name });
+              setCaption('');
+            }} />
+          <label className="gm-file" data-disabled={disabled || loading || undefined}><Sign id="photo" size={18} />{loading ? text.loading : text.upload}
+            <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled || loading}
+              aria-label={text.upload} data-testid={testId('presentation-file')} onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) void chooseFile(file);
+                event.target.value = '';
               }} />
-            <label className="button upload"><ImagePlus />{loading ? text.loading : text.upload}
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled || loading}
-                aria-label={text.upload} data-testid="presentation-file" onChange={event => {
-                  const file = event.target.files?.[0];
-                  if (file) void chooseFile(file);
-                  event.target.value = '';
-                }} />
-            </label>
-            <small>{text.formats}</small>
-            <div className="show-portrait-section">
-              <small>{text.portraits}</small>
-              {portraits.length ? <div className="show-portraits" data-testid="presentation-portraits">
-                {portraits.map(token => <button type="button" key={token.id} className="show-portrait"
-                  disabled={disabled} aria-pressed={!!source && 'id' in source && source.id === token.id && allowed}
-                  onClick={() => choosePortrait(token)}>
-                  <img src={images.get(token.portrait)} alt="" /><span>{token.name}</span>
-                </button>)}
-              </div> : <p className="show-no-portraits">{text.noPortraits}</p>}
-            </div>
-            <label>{text.caption}<input value={caption} maxLength={80} autoComplete="off"
-              placeholder={text.optional} data-testid="presentation-caption"
-              onChange={event => setCaption(event.target.value)} />
-              <small className="show-count">{caption.length}/80</small>
-            </label>
-          </section>
-        </div>
-        <p className="show-pause"><Pause />{view.curtain
-          ? msg('Для показа нажмите «Открыть игрокам». Ходы и движение останутся на паузе до возврата карты.')
-          : text.pauseNotice}</p>
-        <div className="show-errors" aria-live="polite">
-          {fileError && <small role="alert">{text.badImage}</small>}
-          {!allowed && <small role="alert">{source && 'current' in source ? text.replaced : text.unavailable}</small>}
-          {error && <small role="alert">{error}</small>}
-        </div>
-        <div className="show-actions">
-          <button type="button" onClick={close}>{text.cancel}</button>
-          <button type="submit" className="primary" disabled={!ready} data-testid="presentation-submit"
-            title={ready ? text.pauseNotice : loading ? text.loading : text.empty}>
-            <Monitor />{action}
-          </button>
-        </div>
-      </form>
-    </Modal>}
-  </>;
+          </label>
+          <small>{text.formats}</small>
+          <div className="show-portrait-section">
+            <small>{text.portraits}</small>
+            {portraits.length ? <div className="show-portraits" data-testid={testId('presentation-portraits')}>
+              {portraits.map(token => <Button key={token.id} className="show-portrait"
+                disabled={disabled} pressed={!!source && 'id' in source && source.id === token.id && allowed}
+                onClick={() => choosePortrait(token)}>
+                <img src={images.get(token.portrait)} alt="" /><span>{token.name}</span>
+              </Button>)}
+            </div> : <p className="show-no-portraits">{text.noPortraits}</p>}
+          </div>
+          <TextField label={text.caption} value={caption} maxLength={80} autoComplete="off" placeholder={text.optional}
+            data-testid={testId('presentation-caption')} onValueChange={setCaption} help={<span className="show-count" aria-hidden="true">{caption.length}/80</span>} />
+        </section>
+      </div>
+      <p className="show-pause"><Sign id="info" size={17} />{view.curtain
+        ? msg('Чтобы игроки увидели картинку, уберите заставку. Ходы и движение останутся на паузе до возврата карты.')
+        : text.pauseNotice}</p>
+      <div className="show-errors" aria-live="polite">
+        {fileError && <small role="alert">{text.badImage}</small>}
+        {!allowed && <small role="alert">{source && 'current' in source ? text.replaced : text.unavailable}</small>}
+        {error && <small role="alert">{error}</small>}
+      </div>
+      <div className="show-actions">
+        <Button onClick={close}>{text.cancel}</Button>
+        <Button type="submit" variant="primary" disabled={!ready} data-testid={testId('presentation-submit')}>{action}</Button>
+      </div>
+    </form>
+  </TableWindow>;
 }
 
 export function DisplayShow({ view, images }: ShowProps) {
   const presentation = view.presentation;
   if (!presentation) return null;
   const image = images.get(presentation.image);
-  return <main className="show-display" data-testid="presentation-display">
-    <figure key={presentation.image + presentation.caption}>
-      {image && <img src={image} alt="" data-testid="presentation-image" />}
-      {presentation.caption && <figcaption data-testid="presentation-display-caption">{presentation.caption}</figcaption>}
-    </figure>
+  return <main className="show-display" data-testid={testId('presentation-display')}>
+    <GmUi screen="tv" className="show-frame">
+      <figure key={presentation.image + presentation.caption}>
+        {image && <img src={image} alt="" data-testid={testId('presentation-image')} />}
+        {presentation.caption && <figcaption><b data-testid={testId('presentation-display-caption')}>{presentation.caption}</b></figcaption>}
+      </figure>
+    </GmUi>
   </main>;
 }

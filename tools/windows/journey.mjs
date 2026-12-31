@@ -6,11 +6,18 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { withOfflinePwa } from '../../spikes/server/pwa-fixture.ts';
-import { tapCell } from '../../spikes/server/actions-e2e.ts';
 import { cols, rows } from '../../packages/shared/src/table/protocol.ts';
+import { heroNumbers, sameHero } from '../../spikes/server/hero-files.ts';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { figure, find } from '../../spikes/server/find.ts';
+import { until } from '../../spikes/server/hero-live.ts';
+import { beginFight, callFight, hands, openTv, showCode, slotsLeft } from '../../spikes/server/master.ts';
+import { heroCards, heroTitle, openSpell, openTable as tableWindow, sheetId, sheetTab } from '../../spikes/server/sheet-page.ts';
+import { aimedAt, atTable, doIt, hud, inTouch, myTurn, rollInitiative, tapField, takeSpell } from '../../spikes/server/hud.ts';
 
 const require = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'));
 const { chromium, devices } = require('playwright');
@@ -52,12 +59,10 @@ async function selectMenu(page) {
   await menu.tap();
 }
 async function magic(page, prefix) {
-  await page.locator('.bottomnav').getByText('Магия', { exact: true }).tap();
-  await page.locator('.li.tap').filter({ hasText: 'Волшебная стрела' }).first().tap();
+  await sheetTab(page, 'Магия').tap();
+  await openSpell(page, 'I уровень', 'Волшебная стрела');
   const modal = page.getByRole('dialog').last();
-  await modal.getByText('Волшебная стрела', { exact: true }).first().waitFor();
-  const description = modal.locator('summary').filter({ hasText: 'Описание заклинания' });
-  if (await description.count()) await description.tap();
+  await modal.getByRole('heading', { name: 'Волшебная стрела' }).waitFor();
   const text = await modal.innerText();
   assert.match(text, /силов|силы|силов[а-я]+ пол|энерги/i);
   if (process.env.RU_CHECK) assert.doesNotMatch(text, /[a-z]{4}/i);
@@ -77,68 +82,70 @@ async function personal(warm, cold) {
     notes: note, money: { gp: 12, sp: 4, pp: 0, ep: 0, cp: 0 }, xp: 1200,
     inventory: [{ uid: 'bag', baseId: 'backpack', magicId: null, custom: null, qty: 1, equipped: false, attuned: false }],
   };
-  const namesake = { v: 1, id: 'other', name, created: true, raceId: 'human',
+  const namesake = { v: 1, id: 'namesake', name, created: true, raceId: 'human',
     classes: [{ classId: 'fighter', level: 1 }], hp: { current: 9 }, notes: 'other-private-hero' };
   const pick = warm.waitForEvent('filechooser');
-  await warm.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await warm.getByRole('button', { name: /Открыть файл/ }).tap();
   await (await pick).setFiles(file('saved.json', { format: 'dnd-sheet-backup', version: 1, characters: [namesake, character] }));
-  await warm.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
+  await warm.getByRole('dialog').getByRole('button', { name: 'Добавить героев' }).tap();
   await warm.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   const initial = await saved(warm);
   const [id, original] = Object.entries(initial.chars).find(([, c]) => c.notes === note);
   const other = Object.keys(initial.chars).find(k => k !== id);
   const home = await cold('denied');
-  await home.locator('button.card').filter({ hasText: 'Волшебник' }).tap();
-  await home.locator('.topbar').getByText(name, { exact: true }).waitFor();
+  await heroCards(home, 'Волшебник').tap();
+  await heroTitle(home, name).waitFor();
   await magic(home, '01-personal-magic');
   await selectMenu(home);
   await shot(home, '02-take');
-  const outgoing = await download(test(home, 'game-export'));
-  assert.equal(outgoing.kind, 'dnd-game');
+  const outgoing = await download(test(home, 'hero-save'));
+  assert.equal(outgoing.kind, 'dnd-hero');
   assert.equal(outgoing.character.id, id);
   assert.equal(outgoing.character.xp, original.xp);
-  assert(!JSON.stringify(outgoing).includes(note));
+  // The notes travel in the file. The table and the other screens never get them, see open().
+  assert.equal(outgoing.character.notes, note);
   assert(!JSON.stringify(outgoing).includes('other-private-hero'));
   assert(!JSON.stringify(outgoing).includes(other));
   return { home, outgoing, other, initial, id };
 }
 async function scan(tv) {
-  const image = tv.locator('.invitation img');
+  const image = tv.getByTestId(testId('invite-qr'));
   const { data, info } = await sharp(await image.screenshot()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const code = jsQR(new Uint8ClampedArray(data), info.width, info.height);
   assert(code, 'Нечитаемый QR');
   return new URL(code.data);
 }
-async function verifyReturn({ home, outgoing, other, initial, id }, result, cold) {
-  const input = test(home, 'result-input');
+async function verifyReturn({ home, other, initial, id }, hero, cold) {
+  const input = test(home, 'hero-file');
   if (!await input.count()) await selectMenu(home);
-  const final = file('итоги.dnd.json', result);
+  const final = file('Мира.dnd.json', hero);
   await input.setInputFiles(final);
-  await test(home, 'result-preview').waitFor();
+  await test(home, 'hero-file-card').waitFor();
   await shot(home, '10-confirm');
-  await test(home, 'result-apply').tap();
-  await test(home, 'result-preview').waitFor({ state: 'hidden' });
+  await test(home, 'hero-replace').tap();
+  await test(home, 'hero-file-card').waitFor({ state: 'hidden' });
   const assertHero = state => {
     const c = state.chars[id];
     assert.equal(Object.keys(state.chars).length, 2);
     assert.deepEqual(state.chars[other], initial.chars[other]);
     assert.equal(c.notes, note);
-    assert.equal(c.xp, 1300);
+    assert.equal(c.xp, 1200);
     assert.equal(c.money.gp, 19);
     assert.equal(c.inventory[0].baseId, 'backpack');
-    assert.deepEqual(c.slotsUsed, result.slotsUsed);
-    assert.equal(c.hp.current, result.hp.current);
+    assert.deepEqual(c.slotsUsed, hero.character.slotsUsed);
+    assert.equal(c.hp.current, hero.character.hp.current);
   };
   assertHero(await saved(home));
   const restarted = await cold('denied');
   assertHero(await saved(restarted));
-  if (await restarted.locator('button.card').count()) await restarted.locator('button.card').filter({ hasText: 'Волшебник' }).tap();
+  if (await heroCards(restarted).count()) await heroCards(restarted, 'Волшебник').tap();
   await magic(restarted, '11-return-magic');
   await selectMenu(restarted);
-  await test(restarted, 'result-input').setInputFiles(final);
-  await restarted.getByText(/уже (примен|сохран|загруж|возвращ|принят)|повторно|итоги этого|ранее примен/i).first().waitFor();
+  // The same file once more finds the same hero.
+  await test(restarted, 'hero-file').setInputFiles(final);
+  await test(restarted, 'hero-replace').tap();
+  await test(restarted, 'hero-file-card').waitFor({ state: 'hidden' });
   assertHero(await saved(restarted));
-  assert.equal(outgoing.transferId, result.transferId);
 }
 
 let browser, server, child, ended, desktop;
@@ -161,8 +168,17 @@ async function reopen() {
   const dbDir = readdirSync(user).find(n => /^browser-\w{6}$/.test(n));
   const version = readdirSync(join(user, 'runtime')).find(n => /^[a-f0-9]{24}$/.test(n));
   const { openTable } = await import(pathToFileURL(join(user, 'runtime', version, 'server.mjs')).href);
-  server = await openTable(join(user, dbDir, 'test.sqlite'), 0, '127.0.0.1');
-  desktop = { origin: server.origin, launch: server.launch(), gm: server.gm };
+  server = await openTable(join(user, dbDir, 'test.sqlite'), Number(new URL(desktop.origin).port), '127.0.0.1');
+  // The same address and keys: every open window comes back by itself.
+  assert.equal(server.origin, desktop.origin);
+  assert.equal(server.gm, desktop.gm);
+}
+async function returned(marks) {
+  const end = performance.now() + 18_000;
+  while (!Object.entries(marks).every(([kind, mark]) => frames[kind].slice(mark).some(msg => msg.view))) {
+    if (performance.now() > end) throw Error('Окна не вернулись после перезапуска');
+    await delay(30);
+  }
 }
 async function open(role, options) {
   const context = await browser.newContext({ ...options, acceptDownloads: true, serviceWorkers: 'block', deviceScaleFactor: 1 });
@@ -194,7 +210,7 @@ async function open(role, options) {
   return context.newPage();
 }
 async function invite(gm) {
-  await gm.getByRole('button', { name: /^Пригласить/ }).click();
+  await gm.getByTestId(testId('invite-open')).click();
   await test(gm, 'lobby').waitFor();
 }
 async function tableGame(trip) {
@@ -203,15 +219,12 @@ async function tableGame(trip) {
   const { outgoing } = trip;
   const gm = await open('gm', { viewport: { width: 1440, height: 900 } });
   const player = await open('player', { ...devices['Pixel 7'], viewport: { width: 390, height: 820 } });
+  const stand = hands(gm, { origin: desktop.origin, key: desktop.gm });
   await gm.goto(desktop.launch);
-  const opened = gm.context().waitForEvent('page');
-  await test(gm, 'broadcast-open').click();
-  const tv = await opened;
-  await tv.setViewportSize({ width: 1920, height: 1080 });
-  const initial = await tv.locator('.invitation strong').innerText();
+  const tv = await openTv(stand);
   await invite(gm);
-  await test(gm, 'lobby-start').click();
-  const short = await tv.locator('.invitation strong').filter({ hasNotText: initial }).innerText();
+  const short = await tv.getByTestId(testId('invite-code')).innerText();
+  assert.equal(await gm.getByTestId(testId('invite-code')).innerText(), short);
   const link = await scan(tv);
   assert.equal(link.origin, desktop.origin);
   assert.equal(link.pathname, '/sheet/');
@@ -222,98 +235,101 @@ async function tableGame(trip) {
   await test(player, 'game-preview').waitFor();
   assert.equal(await test(player, 'sheet-code').inputValue(), short);
   await shot(player, '04-preview');
-  await test(player, 'sheet-join').tap();
-  await test(player, 'lobby-waiting').waitFor();
-  await test(gm, 'lobby-request').getByText(name, { exact: true }).waitFor();
-  assert.equal(await test(player, 'table-map').count(), 0);
-  await shot(gm, '05-approval');
   await battlePhone(player);
-  await test(gm, 'lobby-accept').click();
-  await test(player, 'sheet-connected').waitFor();
+  // Nobody lets the player in.
+  await test(player, 'sheet-join').tap();
+  await atTable(player);
+  await test(gm, 'lobby-player').filter({ hasText: name }).waitFor();
+  await shot(gm, '05-players');
   await test(gm, 'lobby-reward').click();
   await test(gm, 'reward-gp').fill('7');
-  await test(gm, 'reward-xp').fill('100');
-  await shot(gm, '05-reward');
+  await shot(gm, '05-gold');
   await test(gm, 'reward-confirm').click();
   await test(gm, 'lobby-grant').waitFor({ state: 'hidden' });
   await gm.keyboard.press('Escape');
-  await gm.getByText('Закрыть вход и убрать QR с ТВ').click();
-  await tv.getByTitle('Мира · C5').waitFor();
-  await player.getByTestId('hud-sheet').tap();
+  await showCode(stand, false);
+  await figure(tv, 'Мира · C5').waitFor();
+  await hud(player, 'sheet');
   await magic(player, '06-game-magic');
-  await test(gm, 'collect-open').click();
-  await test(player, 'sheet-score-enter').tap();
-  await test(player, 'player-score-roll').tap();
-  await test(gm, 'collect-result').waitFor();
-  await test(gm, 'collect-start').click();
-  await test(gm, 'collect-confirm').click();
-  const map = test(player, 'table-map');
-  await map.getByText('Ваш ход').waitFor();
-  await map.getByRole('button', { name: 'Вся карта' }).tap();
-  await map.locator('.board:not(.enlarged)').scrollIntoViewIfNeeded();
-  await tapCell(player, 3, 4);
-  await map.getByText('Переместить · D5').tap();
-  await tv.getByTitle('Мира · D5').waitFor();
-  await test(player, 'hud-spells').tap();
-  await player.locator('[data-spell=magic-missile]').tap();
-  const spell = player.getByRole('dialog');
-  await spell.getByRole('radio', { name: /Обычная · 2 уровень/ }).check();
-  await test(player, 'spell-map').getByRole('button', { name: /Волк/ }).tap();
-  await test(player, 'aim-resolve').uncheck();
+  await callFight(stand);
+  // The call takes the phone from the open sheet to the fight by itself.
+  await rollInitiative(player);
+  await beginFight(stand);
+  await myTurn(player).waitFor();
+  await tapField(player, { x: 3, y: 4 }, { cols, rows });
+  await figure(tv, 'Мира · D5').waitFor();
+  await takeSpell(player, 2, 'Волшебная стрела');
+  await tapField(player, { x: 12, y: 5 }, { cols, rows });
+  await aimedAt(player, 'Волк').waitFor();
   await shot(player, '07-cast');
-  await test(player, 'sheet-cast').tap();
-  const slots = gm.locator('.list .row').filter({ hasText: name }).getByTestId('slots-button');
-  await slots.filter({ hasText: '4/6' }).waitFor();
+  await doIt(player);
+  const spent = () => until('ячейка потрачена', () => slotsLeft(stand, name) === '4/6');
+  await spent();
   await player.reload();
-  await test(player, 'hud-sheet').waitFor();
-  await slots.filter({ hasText: '4/6' }).waitFor();
-  assert.equal((await saved(player)).chars[trip.id].slotsUsed[1], 1);
-  await invite(gm);
-  await test(gm, 'lobby-finish').click();
-  await test(gm, 'lobby-confirm').click();
-  await test(gm, 'lobby-result-download').waitFor();
-  await test(player, 'game-result-download').waitFor();
+  await myTurn(player).waitFor();
+  await spent();
+  // The hero lives at the table, the phone keeps none.
+  assert.deepEqual(await player.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('dnd-sheet-v1') ?? '{}').state?.chars ?? {})), []);
+  // The hero goes home in the middle of the fight and stays at the table.
+  await hud(player, 'sheet');
+  await selectMenu(player);
+  const hero = await download(test(player, 'hero-save'));
+  await player.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
+  // The window «Стол» saves the same hero.
+  await tableWindow(player);
+  assert.deepEqual(sameHero(await download(test(player, 'hero-save'))), sameHero(hero));
   await shot(player, '08-save');
-  await shot(gm, '09-issue');
-  const result = await download(test(player, 'game-result-download'));
-  assert.equal(result.kind, 'dnd-result');
-  assert.equal(result.transferId, outgoing.transferId);
-  assert.equal(result.characterId, trip.id);
-  assert.equal(result.xp, 1300);
-  assert.equal(result.money.gp, 19);
-  assert.equal(result.slotsUsed[1], 1);
-  for (const data of [outgoing, result]) {
+  await test(player, 'sheet-show-map').tap();
+  await myTurn(player).waitFor();
+  assert.equal(hero.kind, 'dnd-hero');
+  assert.notEqual(hero.file, outgoing.file);
+  assert.equal(hero.character.id, trip.id);
+  assert.equal(hero.character.notes, note);
+  assert.equal(hero.character.xp, 1200);
+  assert.equal(hero.character.money.gp, 19);
+  assert.equal(hero.character.slotsUsed[1], 1);
+  await invite(gm);
+  await shot(gm, '09-home');
+  const given = await download(test(gm, 'lobby-home'));
+  assert.equal(given.from, 'gm');
+  assert.deepEqual(heroNumbers(given), heroNumbers(hero));
+  for (const data of [outgoing, hero, given]) {
     // Ability keys (e.g. a wizard's class feature) are not credentials.
     const json = JSON.stringify(data);
-    assert(!/"(token|secret|campaign|owner|notes|seat|sessionKey|gmKey|displayKey)"\s*:/.test(json));
+    assert(!/"(token|secret|campaign|owner|seat|sessionKey|gmKey|displayKey)"\s*:/.test(json));
     assert(!json.includes(desktop.gm) && !json.includes(desktop.launch));
     for (const message of frames.player) if (message.key) assert(!json.includes(message.key));
   }
-  assert.deepEqual(result, await download(test(gm, 'lobby-result-download')));
-  for (const ctx of browser.contexts()) await ctx.close();
+  // The records of the player are his own, the GM gives the hero out without them.
+  assert(!JSON.stringify(given).includes(note));
+  await gm.keyboard.press('Escape');
+  // The program is closed on the turn of the player and opened again. No window is touched.
+  const marks = Object.fromEntries(Object.entries(frames).map(([kind, events]) => [kind, events.length]));
   await stop();
   await reopen();
-  const restored = await open('gm', { viewport: { width: 1366, height: 768 } });
-  await restored.goto(desktop.launch);
-  await invite(restored);
-  assert.deepEqual(result, await download(test(restored, 'lobby-result-download')));
-  await restored.keyboard.press('Escape');
-  await restored.getByTitle('Мира · D5').waitFor();
+  await returned(marks);
+  await inTouch(player);
+  await myTurn(player).waitFor();
+  for (const page of [gm, tv, player]) await figure(page, 'Мира · D5').waitFor();
+  await spent();
+  await invite(gm);
+  assert.equal(await gm.getByTestId(testId('invite-code')).innerText(), short);
+  assert.deepEqual(sameHero(await download(test(gm, 'lobby-home'))), sameHero(given));
   for (const [key, events] of Object.entries(frames)) {
     assert(events.length > 2, key + ' not observed');
     stats[key] = events.length;
   }
   assert.deepEqual(issues, []);
-  return result;
+  return hero;
 }
 
 try {
   await withOfflinePwa(dist, async ({ warm, cold }) => {
     const trip = await personal(warm, cold);
     console.log('Личный лист выгрузил игровой файл офлайн.');
-    const result = await tableGame(trip);
-    console.log('EXE принял героя, завершил сессию и повторно выдал итог после перезапуска сервера.');
-    await verifyReturn(trip, result, cold);
+    const hero = await tableGame(trip);
+    console.log('EXE принял героя без одобрения и отдал его домой. После перезапуска все окна вернулись сами на тот же ход, файл героя тот же.');
+    await verifyReturn(trip, hero, cold);
     console.log('Возврат в исходного героя, одноимённый герой, повтор, холодный запуск PWA подтверждены.');
     writeFileSync(join(shots, 'journey.json'), JSON.stringify({ passed: true, inbound: stats, issues }, null, 2));
 

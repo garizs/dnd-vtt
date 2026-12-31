@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
-import { ack, database, setup } from './table-fixture.ts';
+import { ack, database, gather, setup } from './table-fixture.ts';
 import { libraryClient } from '@vtt/shared/table/library.ts';
 import type { MonsterDetails, MonsterSummary } from '@vtt/shared/table/bestiary.ts';
 import { colors, exampleSpeed } from '@vtt/shared/table/protocol.ts';
@@ -107,11 +107,11 @@ it('restricts the SRD to the GM, keeps three independent copies and applies the 
   expect(await library.get(saved.id)).toMatchObject({ creature: { initiative: -1 } });
   expect(await read()).toEqual(source);
   const context = gm.view.locationId!;
-  ack(await gm.send({ type: 'collectInitiative', context, revision: gm.view.initiativeRevision! }));
+  await gather(gm);
   const call = gm.view.initiativeCall!;
   expect(call.bonuses[id]).toBe(9);
   const roll = {
-    type: 'initiativeRoll', context, call: call.id, id, previous: null,
+    type: 'initiativeRoll', context, call: call.id, id, previous: call.entries[id]!.id,
     roll: { kind: 'digital', mode: 'normal' },
   } as const;
   expect(await gm.send({ ...roll, roll: { ...roll.roll, bonus: -1 } })).toMatchObject({ reason: 'access' });
@@ -151,7 +151,7 @@ it('keeps a placed copy independent when the GM spends its HP and removes the or
   expect(JSON.stringify(restored.tv.traffic)).not.toContain(image);
 });
 
-it('shares originals, search and recent use across campaigns and SQLite restarts, with a fresh GM key', async () => {
+it('shares originals, search and recent use across campaigns and SQLite restarts, with the same GM key', async () => {
   const file = database();
   const { library, gm, request, key, app } = await table(file);
   const creature = await library.create(mob);
@@ -188,7 +188,7 @@ it('shares originals, search and recent use across campaigns and SQLite restarts
   await app.close();
   const restored = await table(file);
   expect(restored.gm.view.campaign?.name).toBe('У моря');
-  expect((await restored.request(base, {}, key)).status).toBe(403);
+  expect((await restored.request(base, {}, key)).status).toBe(200);
   expect(await restored.library.get(creature.id)).toEqual(used);
   expect((await restored.library.list({ recent: true })).map(row => row.id)).toEqual([creature.id, map.id]);
   expect(await restored.library.list({ kind: 'portrait' })).toEqual([portrait]);

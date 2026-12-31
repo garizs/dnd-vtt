@@ -1,0 +1,78 @@
+/* «Стол», «Показ» and the panel of the group between the fights. */
+.gm-table, .gm-show { position: relative; }
+.gm-screen .gm-table-open { flex-direction: row-reverse; min-height: 42px; padding: 4px 12px 4px 16px; border-color: var(--ui-edge); background: var(--ui-panel-glass); font: 700 16px/1.2 var(--mobile-font-title); }
+.gm-screen .gm-table-open[aria-expanded="true"], .gm-screen .gm-show-open[aria-expanded="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+
+/* A menu: what is there now, then one line for each thing. */
+.gm-menu-list { display: grid; gap: 8px; width: min(330px, calc(100vw - 24px)); }
+.gm-menu-list p { margin: 0; font-size: 14px; line-height: 1.35; }
+.gm-menu-list small { color: var(--mobile-secondary); font: 13px/1.3 var(--mobile-font-body); }
+.gm-menu-now { display: grid; gap: 1px; padding: 2px 6px 8px; border-bottom: 1px solid var(--ui-edge-soft); overflow-wrap: anywhere; }
+.gm-menu-now > b { display: -webkit-box; overflow: hidden; font: 700 16px/1.25 var(--mobile-font-title); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.gm-menu-list > .gm-menu-row { justify-content: flex-start; gap: 12px; min-height: max(48px, var(--mobile-target)); padding: 5px 10px; border-color: transparent; background: none; text-align: left; }
+.gm-menu-row > svg { color: var(--mobile-gold); }
+.gm-menu-row > span { display: grid; gap: 1px; min-width: 0; font: 600 15px/1.25 var(--mobile-font-body); }
+@media (hover: hover) { .gm-menu-list > .gm-menu-row:hover { background: var(--ui-edge-soft); } }
+
+.gm-tv-bar { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.gm-tv:not([data-open]) > .gm-tv-bar { margin-top: 0; }
+.gm-tv-bar > .gm-show { flex: 1; }
+.gm-screen .gm-show-open { width: 100%; min-height: 36px; padding: 3px 12px; border-color: var(--ui-edge); background: var(--ui-panel-glass); font-size: 14px; }
+.gm-show-open > b { min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--ui-edge-soft); font: 700 13px/20px var(--mobile-font-body); text-align: center; }
+.gm-show .gm-menu-list > div, .gm-show .gm-menu-list > section > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-show .gm-menu-list > section { display: grid; gap: 5px; padding-top: 8px; border-top: 1px solid var(--ui-edge-soft); }
+.gm-show .gm-menu-list :is(div, section) > button.tb-tool { flex: 1 1 auto; min-height: max(36px, var(--mobile-target)); padding: 4px 11px; border-color: var(--ui-edge); background: var(--ui-panel); font-size: 14px; }
+.gm-show .gm-menu-list > section button[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+.gm-show .gm-menu-list > .tb-switch { padding: 6px; font-size: 15px; }
+.gm-show .tb-switch small { display: block; }
+.gm-menu-list small[data-tone] { color: var(--mobile-gold); }
+.gm-menu-list > .gm-menu-warn { padding: 6px 10px; border-radius: 10px; background: var(--ui-danger-bg); color: var(--ui-danger-ink); overflow-wrap: anywhere; }
+.gm-menu-warn a { color: inherit; }
+
+/* The frame of the television, as large as the window lets it be. */
+dialog.tb-window.gm-tv-window[open] { width: min(1500px, calc(100vw - 24px), calc((100dvh - 150px) * 16 / 9)); }
+.gm-tv-window .broadcast-screen { width: 100%; border: 0; border-radius: 8px; }
+.gm-tv-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.gm-tv-tabs > button { min-height: max(34px, var(--mobile-target)); padding: 4px 14px; font-size: 14px; }
+.gm-tv-tabs > button[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+
+.gm-rules { display: grid; gap: 16px; }
+.gm-rules > p { margin: 0; }
+.gm-rules > .gm-rules-why { padding: 8px 12px; border-radius: 10px; background: var(--ui-picked); color: var(--mobile-gold); font-size: 14px; }
+.gm-rules > section { display: grid; gap: 7px; }
+.gm-rules h3 { margin: 0; font: 700 16px/1.25 var(--mobile-font-title); }
+.gm-rules small { color: var(--mobile-secondary); font-size: 13px; line-height: 1.4; }
+.gm-rules [data-segmented] { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-rules [data-segmented] > button { min-height: max(36px, var(--mobile-target)); padding: 4px 14px; font-size: 14px; }
+.gm-rules [data-segmented] > button[aria-pressed="true"] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+
+/* ── Between the fights, below the map ── */
+.gm-party { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--ui-edge); border-radius: 16px; background: var(--ui-panel); }
+.gm-party > :is(div, span) { position: relative; }
+.gm-party > :is(div, span) > button, .gm-party > button { min-height: 42px; padding: 5px 18px; }
+.gm-party > div > button { border-color: var(--ui-edge); background: var(--ui-panel-low); }
+/* The reason takes the width of the buttons and does not stretch the panel. */
+.gm-party:has(> small) { min-width: min(320px, 100%); }
+.gm-party > small { width: 0; min-width: 100%; color: var(--mobile-secondary); font: 13px/1.3 var(--mobile-font-body); text-align: center; }
+.gm-party-list { display: grid; gap: 6px; }
+.gm-party-list > button { display: inline-flex; align-items: center; justify-content: flex-start; gap: 9px; min-height: max(42px, var(--mobile-target)); padding: 5px 16px 5px 12px; white-space: nowrap; }
+.gm-party-list > small { max-width: 220px; color: var(--mobile-gold); font: 13px/1.35 var(--mobile-font-body); }
+.gm-party-levels { width: min(420px, calc(100vw - 24px)); }
+/* A hero is named here only while something happens to the level. */
+.gm-party-news { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 760px; }
+.gm-party-news > span:not(:has(.gm-level-mark)) { display: none; }
+.gm-party-news > span { display: flex; gap: 8px; max-width: 360px; padding: 4px 12px; border: 1px solid var(--ui-edge); border-radius: 12px; background: var(--ui-panel); font-size: 13px; }
+.gm-party-news b { min-width: 0; overflow-wrap: anywhere; }
+
+/* The rest of the group keeps clear of the journal and of the panel below. */
+/* «Показ» opens to the left of its column, so the rest stands clear of it. The list of levels takes the same place: while it is open, the rest waits. */
+[data-ui]:has(> .gm-screen) ~ [data-ui] > .gm-rest { right: calc(var(--gm-side) + 110px); bottom: 108px; }
+/* Above the line of who has a new level. */
+[data-ui]:has(> .gm-screen .gm-party-news .gm-level-mark) ~ [data-ui] > .gm-rest { bottom: 142px; }
+[data-ui]:has(> .gm-screen .gm-party-levels) ~ [data-ui] > .gm-rest { visibility: hidden; }
+[data-ui]:has(> .gm-screen) ~ [data-ui] .gm-rest-panel { max-height: calc(100dvh - 270px); }
+
+/* The music of the scene stands in the right column between the television and the journal. */
+.gm-music { flex: none; }
+.gm-music .soundtrack { width: auto; }
+.gm-screen .gm-music .music-resume { width: 100%; min-height: 36px; border-color: var(--ui-edge); background: var(--ui-panel-glass); }

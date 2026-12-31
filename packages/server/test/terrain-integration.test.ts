@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ack, database, setup, type connect } from './table-fixture.ts';
+import { ack, database, framesOf, setup, type connect } from './table-fixture.ts';
 import { resizeTerrain } from '../src/terrain.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { fillFog, paintFog, revealedCells } from '@vtt/shared/table/fog.ts';
@@ -126,14 +126,15 @@ it('keeps route checks read-only and restores an interrupted detour with its dia
   })).id!;
   ack(await gm.send(edit(gm, { kind: 'rules', strictness: 'block', alternating: true })));
   ack(await gm.send(edit(gm, rough(xy(3, 3)))));
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   ack(await gm.send({ type: 'turn', id }));
   const walk = route(player, xy(4, 3), [xy(3, 3)], true);
   const check = { ...walk, type: 'checkRoute' } as const;
   expect(await tv.send(check)).toMatchObject({ reason: 'access' });
-  const sizes = [gm.traffic.length, tv.traffic.length];
+  const sizes = [framesOf(gm), framesOf(tv)];
   expect(await player.send({ ...check, preview: { ...walk.preview, cost: 1 } })).toMatchObject({ reason: 'stale' });
   expect(await player.send(check)).toEqual({ type: 'ack', id: 'risk' });
-  expect([gm.traffic.length, tv.traffic.length]).toEqual(sizes);
+  expect([framesOf(gm), framesOf(tv)]).toEqual(sizes);
   expect(actor(player).movement?.spent).toBe(0);
   ack(await player.send(walk));
   const { request } = gm.view.pendingMove!;
@@ -144,7 +145,7 @@ it('keeps route checks read-only and restores an interrupted detour with its dia
   const next = await setup(path);
   ack(await next.player.send({ type: 'login', key }));
   expect(next.gm.view.pendingMove?.request).toBe(request);
-  const answer = { type: 'resolveMove' as const, request, reactions: [guard] };
+  const answer = { type: 'answerPrompt' as const, id: 'gm', prompt: request, choice: 'choices', choices: [guard], context: next.gm.view.locationId };
   ack(await next.gm.send(answer));
   expect(actor(next.player).movement).toMatchObject({ spent: 15, odd: true });
   expect(await next.gm.send(answer)).toMatchObject({ reason: 'stale' });

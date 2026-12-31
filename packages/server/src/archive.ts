@@ -4,11 +4,15 @@ import { crc32 } from 'node:zlib';
 import { zipSync } from 'fflate';
 import sharp from 'sharp';
 import { z } from 'zod';
+import { maxTexts, textKey } from '@vtt/shared/table/hero.ts';
 import { feetPerCell } from '@vtt/shared/table/movement.ts';
 import type { UvttMap } from '@vtt/shared/table/uvtt.ts';
-import type { Campaign } from './locations.ts';
+import { assetsOf, bindingFields, campaignFields, portable, sceneFields, tokenFields } from './fields.ts';
+import { isBooks, maxPastDays, readBooks, textLimit } from './hero-store.ts';
+import { fromFormer, type Campaign } from './locations.ts';
 import { MapTiles, maxMapBytes, uvttId } from './map-tiles.ts';
 import { validGrid } from './maps.ts';
+import { insertRows, schemaVersion, tooNew, tooOld } from './schema.ts';
 import { parseCampaign } from './validate-campaign.ts';
 
 export const archiveLimit = 256 * 1024 * 1024;
@@ -17,7 +21,7 @@ const entryLimit = 4096;
 const jpeg = 'data:image/jpeg;base64,';
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const manifest = z.strictObject({
-  format: z.literal('dnd-vtt'), version: z.literal(1), campaign: z.unknown(),
+  format: z.literal('dnd-vtt'), version: z.int().min(1), campaign: z.unknown(),
   uvtt: z.custom<Record<string, string>>(v => !!v && typeof v === 'object' && !Array.isArray(v)
     && Object.keys(v).length <= entryLimit
     && Object.entries(v).every(([key, value]) => hex.safeParse(key).success && hex.safeParse(value).success)),
@@ -58,7 +62,7 @@ function readZip(data: Buffer) {
       && data.subarray(central + 6, central + 32).equals(data.subarray(local + 4, local + 30))
       && data.subarray(central + 46, central + 46 + len).equals(data.subarray(local + 30, offset)));
     const name = data.toString('latin1', local + 30, offset);
-    check(!files.has(name) && /^(?:campaign\.json|images\/[0-9a-f]{64}\.jpg|maps\/[0-9a-f]{64}|uvtt\/[0-9a-f]{64}\.json)$/.test(name));
+    check(!files.has(name) && /^(?:(?:campaign|heroes)\.json|images\/[0-9a-f]{64}\.jpg|maps\/[0-9a-f]{64}|uvtt\/[0-9a-f]{64}\.json)$/.test(name));
     const file = data.subarray(offset, offset + size);
     check(size <= (name.startsWith('maps/') ? maxMapBytes : name.endsWith('.jpg') ? 2_625_000 : jsonLimit)
       && crc32(file) === data.readUInt32LE(central + 16));
@@ -129,14 +133,98 @@ function readGeometry(bytes: Buffer, width: number, height: number) {
     'Сетка Universal VTT не совпадает с картой.');
 }
 
+// The same picture can serve twice. The strictest limit applies. The books of a hero go with heroes.json.
 function images(campaign: Campaign) {
   const refs = new Map<string, number>();
-  if (campaign.presentation) refs.set(campaign.presentation.image, 3_500_000);
-  for (const scene of campaign.scenes) {
-    if (scene.map && !refs.has(scene.map)) refs.set(scene.map, 3_500_000);
-    for (const token of scene.tokens) if (token.portrait) refs.set(token.portrait, 160_000);
-  }
+  for (const { id, kind, limit, books } of assetsOf(campaign)) if (kind === 'image' && !books) refs.set(id, Math.min(limit, refs.get(id) ?? limit));
   return refs;
+}
+
+/* What the table keeps for the heroes of this campaign beside it, see hero-store.ts: the texts of the players, what
+ * they were on earlier days, the books by their hash. An archive without any has no such entry. */
+const heroes = 'heroes.json';
+const natural = z.int().nonnegative();
+const byHero = <T extends z.ZodType>(rows: T) => z.record(z.string(), rows);
+const day = z.strictObject({ day: z.string().regex(/^\d{4}-\d\d-\d\d$/), at: natural, text: z.string().min(1) });
+const heroFiles = z.strictObject({
+  version: z.literal(1),
+  texts: byHero(z.record(textKey, z.strictObject({ text: z.string(), n: natural.min(1), at: natural }))),
+  past: byHero(z.record(textKey, z.array(day).max(maxPastDays))),
+  // Of version 6. The table keeps no files any more.
+  files: z.unknown().optional(),
+  books: z.record(hex, z.string()),
+});
+type HeroFiles = z.infer<typeof heroFiles>;
+const sheetsOf = (campaign: Campaign) => Object.values(campaign.sheets ?? {});
+const heroesOf = (campaign: Campaign) => [...new Set(sheetsOf(campaign).map(s => s.profile.characterId))];
+const once = (values: string[]) => new Set(values).size === values.length;
+const soundBooks = (hash: string, data: string) => sha(data) === hash && isBooks(readBooks(data) ?? '');
+function readHeroes(bytes: Buffer, campaign: Campaign): HeroFiles {
+  const parsed = heroFiles.safeParse(json(bytes));
+  check(parsed.success);
+  const { texts, past, books } = parsed.data;
+  const known = new Set(heroesOf(campaign));
+  check([texts, past].every(part => Object.keys(part).every(hero => known.has(hero))));
+  for (const own of Object.values(texts)) {
+    const rows = Object.entries(own);
+    check(rows.every(([key, { text }]) => text.length <= textLimit(key)) && rows.reduce((sum, [, { text }]) => sum + text.length, 0) <= maxTexts);
+  }
+  for (const own of Object.values(past)) for (const [key, days] of Object.entries(own)) {
+    check(once(days.map(d => d.day)) && days.every(d => d.text.length <= textLimit(key)));
+  }
+  const named = new Set(sheetsOf(campaign).flatMap(({ saved }) => saved?.books ?? []));
+  const own = Object.entries(books);
+  check(own.length === named.size && own.every(([hash, data]) => named.has(hash) && soundBooks(hash, data)));
+  return parsed.data;
+}
+/** Without its books the hero plays on, and only a new level needs them. */
+function leaveBooks(saved: NonNullable<ReturnType<typeof sheetsOf>[number]['saved']>) {
+  delete saved.books;
+  saved.short = true;
+}
+/** Also takes the lost books out of the sheets of this campaign, or its own archive would not open. */
+function writeHeroes(db: DatabaseSync, campaign: Campaign): Buffer | undefined {
+  const books: HeroFiles['books'] = {}, image = db.prepare('SELECT data FROM images WHERE hash=?');
+  for (const { saved } of sheetsOf(campaign)) {
+    if (!saved?.books || Object.hasOwn(books, saved.books)) continue;
+    const data = image.get(saved.books)?.data;
+    if (typeof data === 'string' && soundBooks(saved.books, data)) books[saved.books] = data;
+    else leaveBooks(saved);
+  }
+  const collect = (sql: string) => {
+    const rows = db.prepare(sql);
+    return heroesOf(campaign).flatMap(hero => {
+      const own = rows.all(hero);
+      return own.length ? [[hero, own] as const] : [];
+    });
+  };
+  const texts = Object.fromEntries(collect('SELECT key, text, n, at FROM texts WHERE hero=? ORDER BY key')
+    .map(([hero, rows]) => [hero, Object.fromEntries(rows.map(({ key, ...row }) => [key, row]))]));
+  const past = Object.fromEntries(collect('SELECT key, day, at, text FROM texts_past WHERE hero=? ORDER BY key, day DESC').map(([hero, rows]) => {
+    const keys = new Map<string, object[]>();
+    for (const { key, ...row } of rows) keys.set(String(key), [...keys.get(String(key)) ?? [], row]);
+    return [hero, Object.fromEntries(keys)];
+  }));
+  if (![texts, past, books].some(part => Object.keys(part).length)) return;
+  const whole = { version: 1, texts, past, books }, bytes = (part: object) => Buffer.from(JSON.stringify(part));
+  // The campaign has to leave even with a full history. What can be missed most easily stays behind first.
+  try {
+    const data = bytes(whole);
+    readHeroes(data, campaign);
+    return data;
+  } catch { /* Without the earlier days it is shorter. */ }
+  const least = bytes({ ...whole, past: {} });
+  readHeroes(least, campaign);
+  return least;
+}
+function insertHeroes(db: DatabaseSync, { texts, past, books }: HeroFiles) {
+  for (const [hero, own] of Object.entries(texts)) {
+    insertRows(db, 'texts', Object.entries(own).map(([key, row]) => ({ hero, key, ...row })));
+  }
+  for (const [hero, own] of Object.entries(past)) for (const [key, days] of Object.entries(own)) {
+    insertRows(db, 'texts_past', days.map(row => ({ hero, key, ...row })));
+  }
+  insertRows(db, 'images', Object.entries(books).map(([hash, data]) => ({ hash, data })));
 }
 
 // Different UVTT variants can share one raster in the ZIP. SQLite keeps a
@@ -150,17 +238,18 @@ function mapBudget() {
   };
 }
 
-function snapshot(campaign: Campaign) {
-  const { owners, ...state } = campaign;
-  const scenes = state.scenes.map(({ pendingMove, casts, ...scene }) => scene);
-  const sheets = state.sheets && Object.fromEntries(
-    Object.entries(state.sheets).map(([id, { operation, access, ...binding }]) => [id, binding]));
-  const saved = { ...state, open: false, curtain: true, scenes, sheets };
+/** What leaves with the archive, checked by the rules of a stranger's file. */
+export function portableCampaign(campaign: Campaign) {
+  const scenes = campaign.scenes.map(scene => ({ ...portable(scene, sceneFields),
+    tokens: scene.tokens.map(token => portable(token, tokenFields)) }));
+  const sheets = campaign.sheets && Object.fromEntries(
+    Object.entries(campaign.sheets).map(([id, binding]) => [id, portable(binding, bindingFields)]));
+  const saved = { ...portable(campaign, campaignFields), curtain: true, scenes, sheets };
   return parseCampaign(json(Buffer.from(JSON.stringify(saved))));
 }
 
 export function exportCampaign(db: DatabaseSync, campaign: Campaign): Buffer {
-  const saved = snapshot(campaign);
+  const saved = portableCampaign(campaign);
   const files = new Map<string, Buffer>();
   let size = 22;
   function add(name: string, data: Buffer) {
@@ -169,6 +258,8 @@ export function exportCampaign(db: DatabaseSync, campaign: Campaign): Buffer {
     check(size <= archiveLimit && files.size < entryLimit, 'Кампания превышает лимит архива.');
     files.set(name, data);
   }
+  const own = writeHeroes(db, saved);
+  if (own) add(heroes, own);
   const image = db.prepare('SELECT data FROM images WHERE hash=?');
   for (const [id, limit] of images(saved)) {
     const data = image.get(id)?.data;
@@ -207,7 +298,7 @@ export function exportCampaign(db: DatabaseSync, campaign: Campaign): Buffer {
     scene.asset = remap.get(id)!;
   }
   const { owners, ...state } = saved;
-  const meta = Buffer.from(JSON.stringify({ format: 'dnd-vtt', version: 1, campaign: state, uvtt }));
+  const meta = Buffer.from(JSON.stringify({ format: 'dnd-vtt', version: schemaVersion, campaign: state, uvtt }));
   json(meta);
   add('campaign.json', meta);
   const out = zipSync(Object.fromEntries(files), { level: 0 });
@@ -228,11 +319,13 @@ export async function importCampaign(data: Buffer, db: DatabaseSync): Promise<Ca
   }
   const parsed = manifest.safeParse(json(take('campaign.json')));
   check(parsed.success, 'Неподдерживаемый формат архива кампании.');
-  const { uvtt } = parsed.data;
-  const saved = parseCampaign(parsed.data.campaign);
+  const { uvtt, version } = parsed.data;
+  if (version !== schemaVersion) throw Error(version > schemaVersion ? tooNew : tooOld);
+  const saved = parseCampaign(fromFormer(parsed.data.campaign));
   saved.owners = {};
-  saved.open = false;
   saved.curtain = true;
+  const own = files.has(heroes) ? readHeroes(take(heroes), saved) : undefined;
+  if (!own) for (const { saved: copy } of sheetsOf(saved)) if (copy?.books) leaveBooks(copy);
   const ids = new Set(saved.scenes.flatMap(s => s.asset ? [s.asset] : []));
   const rasters = new Map<string, string[]>();
   for (const id of ids) {
@@ -285,6 +378,7 @@ export async function importCampaign(data: Buffer, db: DatabaseSync): Promise<Ca
       }
     }
     check(!files.size, 'В архиве есть лишние файлы.');
+    if (own) insertHeroes(db, own);
     // A UVTT raster permits exactly one alignment. Avoid reparsing all its
     // geometry once for each copy of a scene.
     const alignments = new Map<string, string>();

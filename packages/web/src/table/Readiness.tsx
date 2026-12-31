@@ -1,7 +1,9 @@
-import { msg } from './i18n.ts';
+import { Button } from '@garizs/dnd-ui/Button';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { readiness } from './connection.ts';
+import { msg } from './i18n.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
 import './readiness.css';
 
 type Report = { files: number; problems: string[]; freeMiB: number | null; id: string };
@@ -18,12 +20,12 @@ function delay(ms: number) {
 function TimingResult({ timing }: { timing?: Timing }) {
   return <section className="check-timing">
     <strong>{msg('Задержка WebSocket')}</strong>
-    {timing ? <div data-testid="rtt-result" data-status={timing.status}>
-      <span>{msg('Ответов ')}<span data-testid="rtt-count">{msg`${timing.received} из 20`}</span></span>
+    {timing ? <div data-testid={testId('rtt-result')} data-status={timing.status}>
+      <span>{msg('Ответов ')}<span data-testid={testId('rtt-count')}>{msg`${timing.received} из 20`}</span></span>
       {timing.status === 'running' && <small>{msg`Идёт замер · запрос ${timing.sent} из 20`}</small>}
       {timing.median != null && timing.p95 != null &&
-        <strong>{msg('Медиана ')}<span data-testid="rtt-median">{delay(timing.median)}</span>
-          {msg(' · 95-й процентиль ')}<span data-testid="rtt-p95">{delay(timing.p95)}</span></strong>}
+        <strong>{msg('Медиана ')}<span data-testid={testId('rtt-median')}>{delay(timing.median)}</span>
+          {msg(' · 95-й процентиль ')}<span data-testid={testId('rtt-p95')}>{delay(timing.p95)}</span></strong>}
       {timing.status === 'partial' && <small className="check-partial">
         {msg('Не все ответы получены. Повторите замер на телефоне или откройте новый QR-код.')}
       </small>}
@@ -83,30 +85,30 @@ export function Readiness({ playUrl }: { playUrl?: string }) {
     return () => { window.removeEventListener('pagehide', release); release(); };
   }, [pass, playUrl, local]);
   const disk = report?.freeMiB;
-  return <div className="check-table" data-testid="readiness">
+  return <div className="check-table" data-testid={testId('readiness')}>
     <h3>{msg('Кампания на этом ПК')}</h3>
     {report ? <>
       {report.problems.length ? <div role="alert">{msg('Не найдены файлы')}
         <ul>{report.problems.map(label => <li key={label}>{label}</li>)}</ul></div>
         : <p>{report.files ? msg('Карты и изображения найдены · ') + report.files : msg('Внешних файлов у кампании нет')}</p>}
-      {disk == null ? <p>{msg('Не удалось измерить свободное место.')}</p> :
-        <p>{msg('Свободно ')}{disk > 1024
+      {disk == null ? <p data-part="disk">{msg('Не удалось измерить свободное место.')}</p> :
+        <p data-part="disk">{msg('Свободно ')}{disk > 1024
           ? msg`${(disk / 1024).toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ГиБ`
           : msg`${disk.toLocaleString('ru-RU')} МиБ`}
-          {disk < 512 && <b>{msg(' · Мало места для карт и резервных копий')}</b>}</p>}
+          {disk < 512 && <b>{msg(' · Мало места для карт и сохранений')}</b>}</p>}
     </> : !error && <p>{msg('Проверяем файлы…')}</p>}
     <h3>{msg('Связь с телефоном')}</h3>
     {local ? <p>{msg('Сейчас стол доступен только на этом ПК. Подключите ПК к домашней сети и перезапустите стол в сетевом режиме.')}</p>
       : network.socket ? <>
-        <p role="status" data-testid="link-ok">{msg('Страница открылась, связь для игры работает.')}</p>
+        <p role="status" data-testid={testId('link-ok')}>{msg('Страница открылась, связь для игры работает.')}</p>
         {(!error || (network.timing && network.timing.status !== 'running')) && <TimingResult timing={network.timing} />}
       </>
       : !error && <><p>{msg('Откройте этот QR с телефона в той же сети Wi-Fi. Проверка действует две минуты и не занимает место игрока.')}</p>
-        {qr && <img src={qr} alt={msg("Проверить связь со столом")} />}
+        {qr && <img src={qr} alt={msg("Проверить связь со столом")} data-testid={testId('readiness-qr')} />}
         {network.page ? <p role="status">{msg('Страница открылась. Ждём соединения для игры.')}</p>
           : <small>{msg('Если страница не открывается, сверьте Wi-Fi на обоих устройствах. Гостевая сеть может разделять участников.')}</small>}
       </>}
     {error && <p role="alert">{error}</p>}
-    <button className="wide" onClick={() => repeat(pass + 1)}>{msg('Проверить ещё раз')}</button>
+    <Button variant="secondary" data-testid={testId('readiness-repeat')} onClick={() => repeat(pass + 1)}>{msg('Проверить ещё раз')}</Button>
   </div>;
 }

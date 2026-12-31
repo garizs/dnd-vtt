@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { detectGrid } from '../grid/detect.ts';
 import { synthMap } from '../grid/synth.ts';
-import { adjustAlignment, fitGrid, measureSquare, printedStep, scaleGrid, suggestAlignment, suggestedFeet } from './calibration.ts';
+import { fitGrid, printedStep, scaleGrid, suggestAlignment, suggestedFeet } from './calibration.ts';
 import { distance } from './distance.ts';
 import { defaultGrid, grid } from './protocol.ts';
 
@@ -47,17 +47,13 @@ describe('table calibration in original image pixels', () => {
     expect(fitGrid(source, { ...defaultGrid, ...alignment })).toMatchObject({ cols: 39, rows: 29 });
   });
 
-  it('can mark one or nine squares in either direction, away from the origin', () => {
-    const anchor = { x: 135.25, y: 95.5 };
-    const alignment = { cellPx: 61.25, offsetX: 12.75, offsetY: 34.25 };
-    expect(measureSquare(size, anchor, { x: 196.5, y: 156.75 }, 1)?.alignment).toEqual(alignment);
-    expect(measureSquare(size, { x: 319, y: 279.25 }, anchor, 3)?.alignment).toEqual(alignment);
-    expect(measureSquare(size, anchor, anchor, 3)).toBeNull();
-  });
-
-  it('keeps a dragged square inside the map and snaps noisy edge estimates to zero', () => {
-    const measured = measureSquare(size, { x: 99.995, y: 600 }, { x: 700, y: 1000 }, 3);
-    expect(measured).toMatchObject({ side: 300, alignment: { cellPx: 100, offsetX: 0, offsetY: 0 } });
+  it('толщина нарисованной линии не стоит карте последнего столбца', () => {
+  const source = { name: 'Карта.png', width: 1400, height: 980 }, guess = { method: 'image' as const, cellPx: 70, offsetX: 0.7, offsetY: 1.5, confidence: 1, snapped: false };
+  const alignment = suggestAlignment(source, guess as never);
+  expect(alignment).toMatchObject({ cellPx: 70, offsetX: 0, offsetY: 0 });
+  expect(fitGrid(source, { ...defaultGrid, ...alignment })).toMatchObject({ cols: 20, rows: 14 });
+  // The picture has a margin: its cells do begin further in.
+  expect(suggestAlignment({ ...source, width: 1402 }, guess as never)).toMatchObject({ offsetX: 0.7, offsetY: 0 });
   });
 });
 
@@ -79,24 +75,6 @@ describe('printed and playable steps', () => {
   it('keeps the original pixel offsets and counts complete game cells at a partial printed edge', () => {
     const result = scaleGrid({ width: 583, height: 432 }, { ...print, offsetX: 8.5, offsetY: 12 }, 10);
     expect(result.grid).toMatchObject({ cellPx: 14, offsetX: 8.5, offsetY: 12, cols: 41, rows: 30 });
-  });
-
-  it('shifts a detected 28 px grid without changing pitch and wraps a line moved outside the artwork', () => {
-    const original = { cellPx: 28, offsetX: 7, offsetY: 11 };
-    const start = { x: 147, y: 151 };
-    expect(adjustAlignment(original, 'shift', start, { x: 149.5, y: 150 }))
-      .toEqual({ cellPx: 28, offsetX: 9.5, offsetY: 10 });
-    expect(adjustAlignment(original, 'shift', start, { x: 137, y: 139 }))
-      .toEqual({ cellPx: 28, offsetX: 25, offsetY: 27 });
-  });
-
-  it('corrects accumulated drift on either far edge and preserves the first crossing', () => {
-    const measured = { cellPx: 28.25, offsetX: 7, offsetY: 11 };
-    const start = { x: 7 + 40 * 28.25, y: 11 + 30 * 28.25 };
-    for (const end of [{ x: start.x - 10, y: start.y + 1 }, { x: start.x, y: start.y - 7.5 }]) {
-      expect(adjustAlignment(measured, 'stretch', start, end)).toEqual({ ...measured, cellPx: 28 });
-    }
-    expect(adjustAlignment(measured, 'stretch', { x: 7, y: 11 }, start)).toEqual(measured);
   });
 
   it('offers 10 ft only for new unlabelled art, keeping explicit filename hints and legacy geometry', () => {

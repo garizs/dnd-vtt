@@ -1,0 +1,52 @@
+/* A rest of the group over the map, beside the panels of the screen: gm-table.css says where. */
+.gm-rest {
+  position: fixed; z-index: 9; max-width: calc(100vw - 24px); color: var(--mobile-ink); color-scheme: dark;
+}
+.gm-rest-panel {
+  display: flex; flex-direction: column; width: 448px; max-width: 100%; max-height: calc(100dvh - 86px);
+  border: 1px solid var(--ui-frame); border-radius: 16px; background: var(--ui-panel); box-shadow: 0 10px 40px color-mix(in srgb, var(--ui-shade) 75%, transparent);
+}
+.gm-rest-panel > header { display: flex; align-items: center; gap: 10px; padding: 9px 10px 8px 14px; border-bottom: 1px solid var(--ui-edge-soft); }
+.gm-rest-panel > header > svg { flex: none; color: var(--mobile-gold); }
+.gm-rest-panel > header > div { flex: 1; min-width: 0; }
+.gm-rest-panel h3 { font: 700 17px/1.2 var(--mobile-font-title); }
+.gm-rest small { display: block; color: var(--mobile-secondary); font: 12.5px/1.3 var(--mobile-font-body); }
+.gm-rest-panel > .gm-rest-aside { margin: 0; padding: 7px 14px; background: var(--ui-picked); color: var(--mobile-gold); font-size: 13px; }
+
+/* Eight heroes fit at 1366 x 768 without scrolling. */
+.gm-rest-panel > ul { flex: 0 1 auto; min-height: 0; margin: 0; padding: 4px 10px 4px 14px; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+.gm-rest-panel li { display: flex; align-items: center; gap: 10px; min-height: 46px; padding-block: 3px; }
+.gm-rest-panel li + li { border-top: 1px solid var(--ui-edge-soft); }
+.gm-rest-panel li:is([data-state="wait"], [data-state="out"]) > .tb-face { opacity: .55; }
+.gm-rest-panel li[data-state="done"] small { color: var(--mobile-positive); }
+.gm-rest-who { flex: 1; min-width: 0; }
+/* The longest name takes two lines. */
+.gm-rest-who > b { display: block; font: 600 14px/1.25 var(--mobile-font-body); overflow-wrap: anywhere; }
+.gm-rest-who svg { margin-right: 4px; vertical-align: -2px; }
+.gm-rest-acts { display: flex; flex: none; gap: 6px; }
+.gm-rest-panel .gm-rest-acts > button { min-height: max(30px, var(--mobile-target)); padding: 3px 10px; border-color: var(--ui-edge); background: var(--ui-panel-low); font-size: 13px; white-space: nowrap; }
+
+.gm-rest-panel > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--ui-edge-soft); }
+.gm-rest-panel > footer > button { padding: 5px 16px; white-space: nowrap; }
+.gm-rest-panel > footer > button:not(.primary), .gm-rest-stop button:not([data-button="icon"]) { border-color: var(--ui-edge); background: var(--ui-panel-low); }
+.gm-rest-panel > footer > button:first-child { flex: 1 0 auto; }
+.gm-rest-panel > footer > small { flex-basis: 100%; overflow-wrap: anywhere; }
+/* Everybody who has not answered is named, so the line grows down and not out of the panel. */
+.gm-rest-panel > footer > button.gm-rest-late { flex: 1 1 100%; justify-content: space-between; min-width: 0; padding-inline: 12px; font-size: 14px; line-height: 1.3; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.gm-rest-late > svg { flex: none; }
+
+.gm-rest-stop { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--ui-edge-soft); }
+.gm-rest-stop > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-rest-stop > div:last-child { flex-wrap: nowrap; }
+.gm-rest-stop button { flex: none; min-height: max(34px, var(--mobile-target)); padding: 4px 11px; font-size: 13px; }
+.gm-rest-stop button[data-button="icon"] { min-width: max(34px, var(--mobile-target)); padding: 0; }
+.gm-rest-stop input { flex: 1; min-width: 0; min-height: 34px; padding: 5px 10px; border-color: var(--ui-edge); background: var(--ui-panel-deep); color: var(--mobile-ink); }
+
+.gm-rest button.gm-rest-fold, .gm-rest-word {
+  display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 6px 16px;
+  border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); color: var(--mobile-ink); font: 600 14px/1.3 var(--mobile-font-body);
+}
+:is(.gm-rest-fold, .gm-rest-word) > svg:first-child { flex: none; color: var(--mobile-gold); }
+
+@media (prefers-reduced-motion: no-preference) { .gm-rest > * { animation: gm-rest-in .2s ease-out; } }
+@keyframes gm-rest-in { from { opacity: 0; translate: 0 8px; } }

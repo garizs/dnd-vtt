@@ -1,10 +1,12 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { unzipSync, zipSync, type Unzipped } from 'fflate';
 import sharp from 'sharp';
 import { afterEach, expect, it } from 'vitest';
 import { exportCampaign, importCampaign } from '../src/archive.ts';
-import { copyScene, createScene, currentScene, loadCampaign, visibleIds, type Campaign } from '../src/locations.ts';
+import { createTable, schemaVersion } from '../src/schema.ts';
+import { copyScene, createScene, currentScene, loadCampaign, rosterIds, type Campaign } from '../src/locations.ts';
 import { MapTiles } from '../src/map-tiles.ts';
 import { fillFog } from '@vtt/shared/table/fog.ts';
 import { startInitiative } from '@vtt/shared/table/initiative.ts';
@@ -15,7 +17,7 @@ import { buildTag } from '@vtt/shared/table/reconcile.ts';
 const opened: DatabaseSync[] = [];
 function database() {
   const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE images (hash TEXT PRIMARY KEY, data TEXT)');
+  for (const table of ['images', 'texts', 'texts_past']) createTable(db, table);
   new MapTiles(db);
   opened.push(db);
   return db;
@@ -58,7 +60,7 @@ function game(db: DatabaseSync) {
       insight: 0, intimidation: 1, investigation: 4, medicine: 0, nature: 4, perception: 0,
       performance: 1, persuasion: 1, religion: 4, 'sleight-of-hand': 1, stealth: 1, survival: 0,
     },
-    attacksPerAction: 1, attacks: [], abilities: [], concentration: { id: 'veil', slot: 1 }, spells: [],
+    attacksPerAction: 1, attacks: [], abilities: [], concentration: null, spells: [],
   };
   const id = randomUUID(), operation = randomUUID();
   campaign.name = 'Город под водой';
@@ -73,9 +75,11 @@ function game(db: DatabaseSync) {
     kind: 'hero', id, name: profile.name, color: colors[0], portrait, x: 4, y: 5,
     movement: { speed: profile.speed, spent: 15, odd: true }, health: { max: 21, current: 13, temp: 2 }, healthRevision: 3,
     slots: { revision: 2, levels: [{ level: 1, max: 3, current: 1 }] },
-    actions: { action: 'used', bonus: true, reaction: false, prone: false, interaction: true, ready: 'pending', revision: 4 },
+    actions: { action: 'used', bonus: true, reaction: false, interaction: true, ready: 'pending', revision: 4 },
     inspiration: true, inspirationRevision: 3,
-    turnSpells: [{ level: 1, economy: 'action' }],
+    effects: [...fromFlags(id, { poisoned: true }, scene.tokens[0]!.id, id), { key: 'concentration', name: 'Завеса', art: 'spell:veil',
+      mods: [], conditions: [], until: [{ minutes: 60 }], uid: 'veil', concentration: 'veil', on: id, from: id, power: 1, rule: 'veil',
+      since: { round: 43, turn: id, n: 2 } }],
   });
   scene.tokens[0]!.group = scene.tokens[1]!.group = 'Дозор';
   scene.tokens[0]!.reveal = { name: false, health: 'bar', features: true };
@@ -84,7 +88,7 @@ function game(db: DatabaseSync) {
   scene.tokens[0]!.figure = { side: 'neutral', size: 'large', facing: 270 };
   scene.tokens[0]!.figureRevision = 3;
   scene.turn = id;
-  scene.initiative = startInitiative(visibleIds(scene), id);
+  scene.initiative = startInitiative(rosterIds(scene), id);
   scene.initiative.round = 4;
   scene.initiative.scores[id] = 18;
   scene.marks = [{ x: 3, y: 1, label: 'Сундук', note: 'Секрет', kind: 'trap', revealed: false }];
@@ -93,12 +97,16 @@ function game(db: DatabaseSync) {
     difficult: fillFog(defaultGrid, true),
   };
   scene.terrainRevision = 2;
+  campaign.clock = 40;
+  campaign.left = { fight: randomUUID(), effects: [randomUUID()] };
   campaign.alternating = true;
   campaign.strictness = 'warn';
   scene.fog = fillFog(defaultGrid, false);
   scene.area = { kind: 'cone', origin: { x: 5, y: 5 }, width: 5, angle: 90, size: 10 };
-  scene.pendingMove = { id, request: randomUUID(), cost: 5, at: { x: 5, y: 5 }, path: [], exits: [], overrun: false };
-  scene.casts = [{ id, operation, label: 'Завеса', level: 1, targets: [] }];
+  scene.waiting = {
+    id: randomUUID(), by: id, issued: { type: 'advance', id, context: scene.id, revision: scene.revision },
+    command: { type: 'move', actor: id, to: { x: 5, y: 5 } }, sequence: 1, answers: {}, asked: [], answered: [],
+  };
   createScene(campaign, { id: randomUUID(), name: 'Причал', music: null }, portrait);
   return campaign;
 }
@@ -120,17 +128,16 @@ it('restores current combat, sheets, private state and only referenced images in
   expect(Object.keys(files).sort()).toEqual(['campaign.json', ...ids.map(id => 'images/' + id + '.jpg')]);
   expect(Buffer.from(files['images/' + portrait + '.jpg']!)).toEqual(photo);
   for (const privateValue of ['owners', 'a'.repeat(48), 'old device and pin', hidden, unused.id,
-    active.pendingMove!.request, active.casts![0]!.operation]) expect(data.includes(privateValue)).toBe(false);
+    active.waiting!.id, original.sheets![active.turn!]!.operation!]) expect(data.includes(privateValue)).toBe(false);
   expect(state).not.toHaveProperty('owners');
-  // Even a repackaged manifest cannot reopen the room during import.
-  files['campaign.json'] = encode({ ...meta(files), campaign: { ...state, open: true, curtain: false } });
+  // Whatever an archive says, its map comes closed.
+  files['campaign.json'] = encode({ ...meta(files), campaign: { ...state, curtain: false } });
   const restored = await importCampaign(pack(files), dest);
   const expected = structuredClone(original);
-  Object.assign(expected, { open: false, curtain: true, owners: {} });
-  delete currentScene(expected).pendingMove;
-  delete currentScene(expected).casts;
+  Object.assign(expected, { curtain: true, owners: {} });
+  delete currentScene(expected).waiting;
   delete expected.sheets![active.turn!]!.operation;
-  expect(restored).toEqual(expected);
+  expect(restored).toEqual(JSON.parse(JSON.stringify(expected)));
   expect(contents(dest)).toEqual({ images: ids, maps: [] });
   expect(await importCampaign(exportCampaign(dest, restored), database())).toEqual(restored);
   await expect(importCampaign(data, dest)).rejects.toThrow(/пустая/);
@@ -250,7 +257,7 @@ it('rejects invalid JSON and campaign references, forged credentials, malformed 
   const badId = digest('data:image/jpeg;base64,' + badPicture.toString('base64'));
   const image = 'images/' + state.presentation!.image + '.jpg';
   for (const broken of [
-    encode({ ...root, version: 2 }), Buffer.from('{'), Buffer.from('{"version":0,' + JSON.stringify(root).slice(1)),
+    encode({ ...root, version: schemaVersion + 1 }), Buffer.from('{'), Buffer.from('{"version":0,' + JSON.stringify(root).slice(1)),
     encode({ ...root, campaign: { ...state, owners: gameState.owners } }),
     encode({ ...root, campaign: { ...state, pin: '123456' } }),
     encode({ ...root, campaign: { ...state, activeId: randomUUID() } }),

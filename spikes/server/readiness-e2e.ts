@@ -12,6 +12,9 @@ import sharp from 'sharp';
 import type { Response, View } from '@vtt/shared/table/protocol.ts';
 import { registerTable } from '@vtt/server/table.ts';
 import { DATA, ensureDir, WEB_DIST } from './paths.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { find } from './find.ts';
+import { until } from './hero-live.ts';
 
 const jsQR: typeof import('jsqr').default = createRequire(import.meta.url)('jsqr');
 const ethernet = 'http://192.168.87.20:8080';
@@ -58,7 +61,8 @@ async function scan(image: Locator) {
 async function capture(page: Page, name: string) {
   assert(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), name);
   if (name.endsWith('-1366')) {
-    const dialog = page.getByRole('dialog');
+    // Окно входа лежит поверх «Подготовки».
+    const dialog = page.getByRole('dialog').last();
     assert(await dialog.evaluate(el => el.scrollHeight <= el.clientHeight + 1), name + ' clips a control');
   }
   await page.screenshot({ path: resolve(screens, name + '.png'), animations: 'disabled' });
@@ -101,27 +105,26 @@ try {
     sockets.push(traffic);
   });
   await gm.goto(origin + '/gm#' + key);
-  const link = await gm.getByTestId('broadcast-open').getAttribute('href');
-  assert(link?.startsWith('/display#'));
-  await tv.goto(origin + link);
-  const code = await tv.locator('.invitation strong').innerText();
+  await tv.goto(origin + '/display#' + await until('ключ ТВ', () => master.latest()?.displayKey));
+  const code = await tv.getByTestId(testId('invite-code')).innerText();
   assert.match(code, /^\d{4}$/);
   const initialTokens = master.latest().tokens;
-  const chooser = gm.getByTestId('invite-addresses');
-  const check = gm.getByTestId('readiness');
-  const start = phone.getByTestId('rtt-start');
-  const result = (page: Page, status: string) => page.locator('[data-testid=rtt-result][data-status=' + status + ']');
-  const again = gm.getByRole('button', { name: 'Проверить ещё раз' });
+  // «Проверка перед игрой» лежит поверх страницы «Игроки», и выбор сети есть на обеих.
+  const chooser = gm.getByTestId(testId('invite-addresses')).last();
+  const check = gm.getByTestId(testId('readiness'));
+  const start = phone.getByTestId(testId('rtt-start'));
+  const result = (page: Page, status: string) => find(page, 'rtt-result', { status });
+  const again = gm.getByTestId(testId('readiness-repeat'));
 
   async function invitation(address: string, onMaster = true) {
     for (const page of onMaster ? [gm, tv] : [tv]) {
-      await page.getByTestId('invite-address').filter({ hasText: address }).waitFor();
+      await page.getByTestId(testId('invite-address')).filter({ hasText: address }).waitFor();
       const sheet = existsSync(resolve(WEB_DIST, 'sheet/index.html'));
-      assert.equal(await scan(page.locator('.invitation img')), address + (sheet ? '/sheet/?code=' : '/j/') + code);
+      assert.equal(await scan(page.getByTestId(testId('invite-qr'))), address + (sheet ? '/sheet/?code=' : '/j/') + code);
     }
     assert.equal(await chooser.inputValue(), address);
     assert.equal(master.latest().playUrl, address + '/play');
-    assert.equal(await tv.getByTestId('invite-addresses').count(), 0);
+    assert.equal(await tv.getByTestId(testId('invite-addresses')).count(), 0);
   }
   async function changeProbe(action: () => Promise<unknown>, address: string, previous?: string) {
     const issued = gm.waitForResponse(r => r.url() === origin + api && r.request().method() === 'POST');
@@ -131,7 +134,7 @@ try {
     assert.match(report.id, /^[a-f0-9]{32}$/);
     assert.deepEqual(report.problems, []);
     if (dropped) await dropped;
-    const url = await scan(check.getByRole('img'));
+    const url = await scan(check.getByTestId(testId('readiness-qr')));
     assert.equal(url, address + '/check/' + report.id);
     assert(!JSON.stringify(display.frames).includes(report.id));
     return url;
@@ -153,7 +156,7 @@ try {
       assert(!html.includes(secret), 'На телефоне появились данные стола');
     }
     await start.waitFor();
-    await gm.getByTestId('link-ok').waitFor();
+    await gm.getByTestId(testId('link-ok')).waitFor();
     const basic = sockets.at(-1)!;
     assert.equal(basic.ws.url(), url.replace('http:', 'ws:') + '/socket');
     assert.deepEqual(basic.incoming, ['ok']);
@@ -172,13 +175,13 @@ try {
     assert.equal(app.websocketServer.clients.size, 2, 'Должны остаться только мастер и ТВ');
   }
 
-  await gm.getByRole('button', { name: /Пригласить/ }).click();
+  await gm.getByTestId(testId('invite-open')).click();
   assert.deepEqual(master.latest().addresses, addresses);
   await invitation(ethernet);
   await chooser.selectOption(wifi);
   await invitation(wifi);
   await capture(gm, 'invite-1366');
-  const first = await changeProbe(() => gm.getByTestId('readiness-open').click(), wifi);
+  const first = await changeProbe(() => gm.getByTestId(testId('readiness-open')).click(), wifi);
   const active = await changeProbe(() => chooser.selectOption(ethernet), ethernet, first);
   await invitation(ethernet, false);
   await capture(gm, 'probe-1366');
@@ -196,9 +199,9 @@ try {
   assert(Number.isFinite(stats.median) && Number.isFinite(stats.p95) && stats.median >= 0 && stats.p95 >= stats.median);
   for (const page of [phone, gm]) {
     const complete = result(page, 'complete');
-    assert.match(await complete.getByTestId('rtt-count').innerText(), /20 из 20/);
+    assert.match(await complete.getByTestId(testId('rtt-count')).innerText(), /20 из 20/);
     for (const metric of ['median', 'p95'] as const) {
-      const value = await complete.getByTestId('rtt-' + metric).innerText();
+      const value = await complete.getByTestId(testId(`rtt-${metric}`)).innerText();
       assert.equal(value, stats[metric].toLocaleString('ru', { maximumFractionDigits: 1 }) + ' мс');
     }
   }
@@ -219,7 +222,7 @@ try {
   assert.equal(app.websocketServer.clients.size, 2);
   await capture(gm, 'interrupted-1366');
   const deleted = deletion(next);
-  await gm.getByRole('button', { name: 'К приглашению' }).click();
+  await gm.keyboard.press('Escape');
   await deleted;
   await invitation(ethernet);
 

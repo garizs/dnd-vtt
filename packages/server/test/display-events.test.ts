@@ -15,9 +15,10 @@ async function prepare(gm: Client, token: Token, temp = 3) {
   } as const;
 }
 
-// PHB 2014 pp. 196–198. Only disclose the actual deltas, never overkill or the balance.
-it.each([[3, 10, 7, 3], [12, 9, 0, 9], [2, 1234, 11, 2]])(
-  'shows damage with %i temporary HP and %i incoming just to present screens', async (temp, amount, lost, absorbed) => {
+// PHB 2014 pp. 196–198. Disclose the damage dealt, never what temporary HP
+// absorbed or how much was left before the last hit.
+it.each([[3, 10], [12, 9], [2, 1234]])(
+  'shows damage with %i temporary HP and %i incoming just to present screens', async (temp, amount) => {
     const { gm, player, tv, code, app } = await setup();
     ack(await player.send({ ...hero, code }));
     const target = gm.view.tokens.find(t => t.kind === 'mob' && !t.hidden)!;
@@ -31,10 +32,10 @@ it.each([[3, 10, 7, 3], [12, 9, 0, 9], [2, 1234, 11, 2]])(
     const hit = { ...cmd, revision: current.healthRevision!, change: { kind: 'damage', amount } } as const;
     ack(await gm.send(hit));
     expect(tv.view.impacts).toEqual([{
-      id: expect.any(String), token: target.id, lost, absorbed, expiresAt: expect.any(Number),
+      id: expect.any(String), token: target.id, amount, expiresAt: expect.any(Number),
     }]);
     expect(gm.view.preview).toEqual(tv.view);
-    expect(JSON.stringify(tv.traffic)).not.toMatch(/"health"|"healthRevision"|"max"|"current"|"temp"|"amount"/);
+    expect(JSON.stringify(tv.traffic)).not.toMatch(/"health"|"healthRevision"|"max"|"current"|"temp"|"lost"|"absorbed"/);
     expect(JSON.stringify(player.traffic)).not.toContain('"impacts"');
     const undo = gm.view.undo!.id;
     expect(JSON.stringify(tv.traffic)).not.toContain(undo);
@@ -48,7 +49,9 @@ it.each([[3, 10, 7, 3], [12, 9, 0, 9], [2, 1234, 11, 2]])(
     expect(tv.view.impacts).toEqual([{
       id: expect.any(String), token: target.id, corrected: true, expiresAt: expect.any(Number),
     }]);
-    expect(second.traffic).toHaveLength(counts[1]!);
+    // PHB 2014 p. 198. A mob dies at zero. A screen that came later sees only that it is back.
+    expect(second.traffic).toHaveLength(counts[1]! + Number(amount >= 11 + temp));
+    expect(second.view.impacts).toBeUndefined();
     expect(gm.view.tokens.find(t => t.id === target.id)?.health).toEqual({ max: 37, current: 11, temp });
   });
 

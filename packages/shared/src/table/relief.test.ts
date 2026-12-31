@@ -1,3 +1,4 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { expect, it } from 'vitest';
 import { compileWalls } from './barriers.ts';
 import { fillFog, paintFog } from './fog.ts';
@@ -64,7 +65,7 @@ it('charges steep crossings in either direction once per step without doubling d
   expect(route(relief, { ...actor, ...target }, at(2, 2)).path?.cost).toBe(10);
   const options = { ground: { relief, difficult } };
   expect(planMove([actor], actor, actor.id, target, false, board, undefined, options).path?.cost).toBe(10);
-  const crawling = { ...actor, actions: { action: null, bonus: false, reaction: false, prone: true, revision: 0 } };
+  const crawling = { ...actor, effects: fromFlags(actor.id, { prone: true }) };
   expect(planMove([crawling], crawling, actor.id, target, false, board, undefined, options).path?.cost).toBe(15);
 });
 

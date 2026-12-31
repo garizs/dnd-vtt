@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { copyScene, currentScene, loadCampaign, syncRoster } from '../src/locations.ts';
+import { copyScene, currentScene, loadCampaign, noteQueue, syncRoster } from '../src/locations.ts';
 import { applyGroup, groupCollision, groupCommand, mobGroups, type GroupCommand } from '@vtt/shared/table/groups.ts';
 import { colors, type Token } from '@vtt/shared/table/protocol.ts';
 
@@ -70,26 +70,25 @@ describe('private encounter groups', () => {
     expect(applyGroup(overlap, { ...edit, hidden })).toBe('occupied');
   });
 
-  it('updates initiative once, preserving the active turn and movement when reinforcements arrive', () => {
-    const scene = currentScene(loadCampaign());
+  it('numbers the queue once when the whole group is shown or hidden, without moving anybody in it', () => {
+    const campaign = loadCampaign(), scene = currentScene(campaign);
     scene.tokens = changed(structuredClone([a, b, c]), { ...create, hidden: true });
     scene.turn = c.id;
-    syncRoster(scene);
-    expect(scene.initiative?.order).toEqual([c.id]);
-    const revision = scene.revision;
-    scene.tokens = changed(scene.tokens, { ...edit, hidden: false });
-    syncRoster(scene);
-    expect(scene.revision).toBe(revision + 1);
-    expect(scene.initiative?.order).toEqual([c.id, a.id, b.id]);
-    expect(scene.turn).toBe(c.id);
-    expect(scene.tokens[2]!.movement!.spent).toBe(10);
+    syncRoster(campaign, scene);
+    const initiative = { order: [c.id, a.id, b.id], round: 1 };
+    expect(scene.initiative).toMatchObject(initiative);
+    const { revision } = scene;
+    function show(hidden: boolean) {
+      const before = structuredClone(scene);
+      scene.tokens = changed(scene.tokens, { ...edit, hidden });
+      noteQueue(before, scene);
+    }
+    show(false);
+    expect(scene).toMatchObject({ revision: revision + 1, turn: c.id, initiative });
     scene.turn = a.id;
-    scene.tokens = changed(scene.tokens, { ...edit, hidden: true });
-    syncRoster(scene);
-    expect(scene.revision).toBe(revision + 2);
-    expect(scene.initiative).toMatchObject({ order: [c.id], round: 2 });
-    expect(scene.turn).toBe(c.id);
-    expect(scene.tokens[2]!.movement!.spent).toBe(0);
+    show(true);
+    expect(scene).toMatchObject({ revision: revision + 2, turn: a.id, initiative });
+    expect(scene.tokens[2]!.movement!.spent).toBe(10);
   });
 
   it('retains the group across a scene copy but rejects commands with the original ids', () => {

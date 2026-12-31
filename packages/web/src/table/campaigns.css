@@ -1,24 +1,26 @@
-.brand .campaign-trigger {
-  max-width: clamp(148px, 16vw, 250px);
-  padding-inline: 10px;
-  gap: 8px;
-  background: transparent;
-}
-.brand .campaign-trigger:hover { background: #263435; }
-.brand .campaign-trigger svg { width: 17px; height: 17px; }
-.brand .campaign-trigger span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-dialog:has(.campaigns) { width: min(540px, calc(100vw - 28px)); }
-.campaigns, .campaigns form, .campaign-archive { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.campaigns p { margin: 0; font-size: 14px; }
+@import './windows.css';
+/* Narrower than that the header has two rows whatever is said in it. */
+/* One line where there is room. Otherwise the moment of a separate campaign goes under the name, and it is the name that is cut. */
+.campaign-name { flex: 0 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, max-content); text-align: left; line-height: 1.2; }
+.campaign-name > span { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.campaign-name i { font-size: 0; }
+
+/* ── The window: every campaign, the archive, the folder with copies ── */
+dialog.tb-window.campaigns-window[open] { width: min(560px, calc(100vw - 24px)); }
+.campaigns, .campaigns form, .campaign-archive { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.campaigns p { margin: 0; font-size: 14px; line-height: 1.45; }
+.campaigns small { color: var(--mobile-secondary); font-size: 13px; }
+.campaigns small[role=alert] { color: var(--ui-danger-text); font-size: 14px; }
+.campaigns small[role=status] { color: var(--mobile-positive); font-size: 14px; }
 .campaigns textarea { resize: vertical; max-height: 36dvh; }
-.campaign-count { justify-self: end; font-size: 12px; }
-.campaign-actions, .campaign-current { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.campaign-actions, .campaign-current { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.campaigns button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: max(38px, var(--mobile-target)); padding: 5px 16px; }
 .campaign-current > div { flex: 1 1 180px; min-width: 0; }
-.campaign-current h3 { margin-top: 4px; color: var(--gold); }
+.campaigns h3 { margin: 2px 0 0; font: 700 18px/1.25 var(--mobile-font-title); overflow-wrap: anywhere; }
+.campaign-current h3 { color: var(--mobile-gold); }
 .campaigns form .campaign-actions, .campaign-warning + .campaign-actions { justify-content: flex-end; }
-.campaign-list { max-height: min(26dvh, 194px); overflow: auto; display: grid; gap: 6px; padding: 4px; margin: -4px; }
-.campaign-list button { justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
-.campaign-archive { border-top: 1px solid var(--edge); padding-top: 16px; gap: 10px; }
-.campaign-archive .upload:has(:disabled) { opacity: .55; }
-.campaigns .campaign-warning { border-left: 2px solid var(--gold); padding-left: 12px; color: #e6c68f; }
-.campaigns [role=status] { color: #88debd; }
+.campaign-list { max-height: min(30dvh, 230px); overflow: auto; display: grid; gap: 6px; scrollbar-width: thin; }
+.campaign-list > button { justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
+.campaign-list > button > svg { flex: none; }
+.campaign-archive { gap: 9px; padding-top: 12px; border-top: 1px solid var(--ui-edge-soft); }
+.campaigns .campaign-warning { padding: 8px 12px; border-radius: 10px; background: var(--ui-picked); color: var(--mobile-gold); }

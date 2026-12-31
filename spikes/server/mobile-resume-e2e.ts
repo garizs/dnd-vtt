@@ -1,6 +1,5 @@
-/** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] · §13 */
+/** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] [--loopback] · §13 */
 import { battlePhone } from './battle-phone.ts';
-import { hud } from './hud.ts';
 import { strict as assert } from 'node:assert';
 import { on } from 'node:events';
 import { resolve } from 'node:path';
@@ -9,16 +8,20 @@ import Fastify from 'fastify';
 import type { WebSocket } from 'ws';
 import { registerTable } from '@vtt/server/table.ts';
 import type { Command, Response, View } from '@vtt/shared/table/protocol.ts';
+import { DATA, ensureDir } from './paths.ts';
 import { withOfflinePwa } from './pwa-fixture.ts';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { heroNameField, heroTitle, openTable } from './sheet-page.ts';
+import { atTable, battleHitPoints, heroMark, myTurn, until } from './hud.ts';
 
 const dist = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../../../work/pwa-release-dist');
 await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
   // Create the only save while the HTTPS site is still reachable.
   await warm.getByRole('button', { name: /Новый персонаж/ }).tap();
   await warm.getByRole('button', { name: /открыть обычный редактор/ }).tap();
-  await warm.locator('label:has-text("Имя персонажа") + input').fill('Лада');
+  await heroNameField(warm).fill('Лада');
   await warm.getByRole('button', { name: 'Готово', exact: true }).first().tap();
-  await warm.locator('.topbar').getByText('Лада', { exact: true }).waitFor();
+  await heroTitle(warm, 'Лада').waitFor();
   const character = await warm.evaluate<string>('JSON.parse(localStorage.getItem("dnd-sheet-v1")).state.currentId');
   assert(character);
   const page = await cold();
@@ -26,7 +29,8 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
   const views: View[] = [];
   const errors: Error[] = [];
   let navigations = 0;
-  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+  // Dialogs of the sheet add steps to the browser history. Only a new document is a reload.
+  page.on('domcontentloaded', () => navigations++);
   page.on('pageerror', e => errors.push(e));
   page.on('websocket', socket => {
     socket.on('framesent', ({ payload }) => sent.push(JSON.parse(String(payload))));
@@ -67,24 +71,27 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
       if (frame.type === 'view') { code = frame.view.invite?.slice(-4); break; }
     }
     assert(code);
-    await page.getByTestId('sheet-open-session').tap();
-    await page.getByTestId('sheet-address').fill(table);
-    await page.getByTestId('sheet-code').fill(code);
+    await openTable(page);
+    await page.getByTestId(testId('sheet-address')).fill(table);
+    await page.getByTestId(testId('sheet-code')).fill(code);
     await battlePhone(page);
-    await page.getByTestId('sheet-join').tap();
-    await page.getByTestId('sheet-connected').waitFor();
+    await page.getByTestId(testId('sheet-join')).tap();
+    await atTable(page);
     const id = views.at(-1)?.self;
     assert(id);
     send({ type: 'turn', id });
-    await hud(page, 'turn');
-    const turn = page.locator('.session-turn');
-    const bonus = turn.getByText('Бонус', { exact: true });
-    const ready = turn.locator('button:enabled').filter({ hasText: /^Действие$/ });
-    await ready.waitFor();
+    await myTurn(page).waitFor();
     const hero = () => views.at(-1)?.tokens.find(t => t.id === id);
     const before = hero()?.actions;
     assert(before && !before.bonus);
 
+    // Wait until the card has opened and the mark is reachable. Only the next, real tap
+    // belongs to the recovery interval. A trial tap must not spend the bonus action.
+    const bonus = await heroMark(page, 'bonus');
+    await bonus.tap({ trial: true });
+    const mark = await bonus.boundingBox();
+    assert(mark);
+    assert.deepEqual(sent.map(c => c.type), ['join']);
     // Lose all server replies to this one OPEN connection, including the
     // acknowledgement and committed view. The browser must retire it itself.
     const silent = sockets.at(-1)!;
@@ -92,15 +99,18 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     silent.send = data => { lost.push(JSON.parse(String(data))); };
     assert.equal(silent.readyState, silent.OPEN);
     const start = performance.now();
-    await bonus.tap();
-    const spent = turn.getByText('Бонус ✓', { exact: true });
-    await spent.waitFor({ timeout: 3000 });
+    await page.touchscreen.tap(mark.x + mark.width / 2, mark.y + mark.height / 2);
+    await until(() => hero()?.actions?.bonus, 'бонусное действие отмечено');
     const recovered = performance.now() - start;
-    assert(recovered < 3000 && await ready.isVisible() && await spent.isDisabled());
+    assert(recovered < 3000, 'Потеря подтверждения, мс ' + Math.ceil(recovered));
+    assert(await myTurn(page).isVisible(), 'После повтора не виден конец хода');
     assert(lost.some(r => r.type === 'ack'));
     assert(lost.some(r => r.type === 'view' && r.view.tokens.some(t => t.id === id && t.actions?.bonus)));
     assert(hero()?.actions?.bonus && hero()?.actions?.revision === before.revision + 1);
-    assert.deepEqual(sent.map(c => c.type), ['join', 'action', 'login']);
+    // The unanswered command goes out again with its identifier. The server
+    // answers from the first attempt: the revision above has grown by one.
+    assert.deepEqual(sent.map(c => c.type), ['join', 'action', 'login', 'action']);
+    assert.deepEqual(sent[3], sent[1]);
 
     // The first upgrade after returning stalls. A GM edit made while it is
     // pending distinguishes the new live view from the on-screen checkpoint.
@@ -109,22 +119,18 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     assert(hp && hp.current > 1 && !hp.temp);
     duringUpgrade = () => send({ type: 'health', id, revision: current.healthRevision ?? 0,
       change: { kind: 'damage', amount: 1 } });
-    // The turn drawer covers the HP button. Observe the live update on the map.
-    await hud(page, 'map');
-    const health = page.getByTestId('hud-hp');
-    await health.getByText(String(hp.current), { exact: true }).waitFor();
+    await battleHitPoints(page, hp.current).waitFor();
     const resume = performance.now();
     await page.evaluate("window.dispatchEvent(new Event('online'))");
-    await health.getByText(String(hp.current - 1), { exact: true }).waitFor({ timeout: 3000 });
-    await hud(page, 'turn');
-    await ready.waitFor({ timeout: 3000 });
+    await battleHitPoints(page, hp.current - 1).waitFor({ timeout: 3000 });
+    await myTurn(page).waitFor({ timeout: 3000 });
     const elapsed = performance.now() - resume;
     assert(elapsed < 3000, 'Возврат после зависшего подключения превысил 3 с');
-    assert(attempts >= 2 && await spent.isDisabled());
+    assert(attempts >= 2 && hero()?.actions?.bonus);
     assert.equal(hero()?.health?.current, hp.current - 1);
     assert.deepEqual(hero()?.actions, current.actions);
     assert(views.every(v => v.self === id && v.sheet?.characterId === character));
-    assert.deepEqual(sent.map(c => c.type), ['join', 'action', 'login', 'login']);
+    assert.deepEqual(sent.map(c => c.type), ['join', 'action', 'login', 'action', 'login']);
     assert.equal(navigations, 0);
     assert.equal(page.url(), url);
     assert.deepEqual(errors, []);
@@ -134,4 +140,4 @@ await withOfflinePwa(dist, async ({ warm, cold, origin, url, address }) => {
     gm.terminate();
     await app.close();
   }
-});
+}, process.argv.includes('--loopback') ? ensureDir(resolve(DATA, 'pwa-loopback')) : undefined);

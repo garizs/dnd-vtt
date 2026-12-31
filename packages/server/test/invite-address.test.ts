@@ -11,13 +11,13 @@ const select = { type: 'selectAddress' as const, origin: wifi.origin };
 
 async function withAdapters() {
   const file = database();
-  const { gm, tv, player: phone, code } = await setup(file, () => [wired, wifi]);
+  const { app, gm, tv, player: phone, code } = await setup(file, () => [wired, wifi]);
   ack(await phone.send({ type: 'join', code, name: 'Лио', color: colors[0], speed: exampleSpeed }));
-  return { gm, tv, phone, file, code };
+  return { app, gm, tv, phone, file, code };
 }
 
-it('updates only public invitation links and keeps existing seats and the session code', async () => {
-  const { gm, tv, phone, file, code } = await withAdapters();
+it('updates only public invitation links, keeps existing seats and the code, and survives a restart', async () => {
+  const { app, gm, tv, phone, file, code } = await withAdapters();
   expect(gm.view.addresses).toEqual([wired, wifi]);
   expect(gm.view.playUrl).toBe(wired.origin + '/play');
   expect(tv.view.invite).toBe(wired.origin + '/j/' + code);
@@ -42,6 +42,10 @@ it('updates only public invitation links and keeps existing seats and the sessio
     expect(entries).not.toContain(wifi.origin);
     expect(entries).not.toContain(select.type);
   } finally { db.close(); }
+  await app.close();
+  const next = await setup(file, () => [wired, wifi]);
+  expect(next.gm.view.playUrl).toBe(wifi.origin + '/play');
+  expect(next.tv.view.invite).toBe(wifi.origin + '/j/' + code);
 });
 
 it('cannot direct players to an arbitrary origin, bypass the curtain or change the address as a player', async () => {
@@ -52,15 +56,19 @@ it('cannot direct players to an arbitrary origin, bypass the curtain or change t
   }
   expect(tv.view.invite).toBe(wired.origin + '/j/' + code);
   ack(await gm.send({ type: 'curtain', closed: true }));
-  const count = tv.traffic.length;
+  const count = phone.traffic.length;
   ack(await gm.send(select));
-  expect(tv.traffic).toHaveLength(count);
-  expect(tv.view.invite).toBeUndefined();
+  // The QR stays on the curtain, and the phone behind it hears of no address.
+  expect(phone.traffic).toHaveLength(count);
+  // Of the players it has only their faces: who is at the table already.
+  expect(tv.view).toEqual({ curtain: true, paused: true, tokens: [], map: null, turn: null, invite: wifi.origin + '/j/' + code,
+    faces: [{ id: phone.view.self, name: 'Лио', color: expect.any(String), portrait: null }] });
   ack(await gm.send({ type: 'curtain', closed: false }));
   expect(tv.view.invite).toBe(wifi.origin + '/j/' + code);
-  ack(await gm.send({ type: 'invite', open: false }));
+  ack(await gm.send({ type: 'qr', show: false }));
   ack(await gm.send({ ...select, origin: wired.origin }));
   expect(tv.view.invite).toBeUndefined();
+  expect(gm.view.invite).toBe(wired.origin + '/j/' + code);
   expect(gm.view.playUrl).toBe(wired.origin + '/play');
 });
 

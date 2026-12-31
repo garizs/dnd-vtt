@@ -1,8 +1,10 @@
+import { fromFlags } from '@garizs/dnd-core/legacy';
 import { expect, it } from 'vitest';
 import { ack, database, setup } from './table-fixture.ts';
-import { colors, command, type Token } from '@vtt/shared/table/protocol.ts';
+import { colors, command, type Command, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
 import { enemyFor, type Reveal } from '@vtt/shared/table/reveal.ts';
+import { monsterDetails } from '../src/srd/catalog.ts';
 
 const masked = { name: false, portrait: false };
 const dossier = { defenses: 'Обсидиан', conditions: 'Иней', features: 'Похищает тени' };
@@ -51,6 +53,76 @@ it('sends neither the masked portrait nor a private edit to other roles and reje
   expect(gm.view.preview?.tokens.find(t => t.id === id)).toEqual(tv.view.tokens.find(t => t.id === id));
 });
 
+it('names the drawing of an SRD creature, and keeps it from the others with a hidden name or portrait', async () => {
+  const { gm, tv, player } = await encounter();
+  const { creature: _creature, portrait: _portrait, dossier: _dossier, reveal: _reveal, ...plain } = sample;
+  const id = ack(await gm.send(command.parse({ ...plain, at: { x: 3, y: 3 }, name: 'Серый волк', creature: { ...sample.creature, srd: 'wolf' } }))).id!;
+  const art = (client: typeof gm) => client.view.tokens.find(t => t.id === id)?.art;
+  expect([gm, tv, player].map(art)).toEqual(['beast:wolf', 'beast:wolf', 'beast:wolf']);
+  for (const [revision, hidden] of [{ portrait: false }, { name: false }].entries()) {
+    ack(await gm.send({ type: 'reveal', id, revision, reveal: hidden }));
+    expect([gm, tv, player].map(art)).toEqual(['beast:wolf', undefined, undefined]);
+  }
+  expect(JSON.stringify(player.view)).not.toContain('beast:wolf');
+  // Чужое имя прячет и рисунок: ГМ открывает его тем же глазом. Своя картинка ГМа вид не выдаёт и видна сразу.
+  const rename = (name: string) => gm.send({ type: 'edit', id, name, speed: 30, color: sample.color });
+  ack(await rename('Лесник'));
+  ack(await gm.send({ type: 'reveal', id, revision: 2, reveal: {} }));
+  expect([gm, tv, player].map(art)).toEqual(['beast:wolf', undefined, undefined]);
+  expect(player.view.studies![id]!.kind).toBeUndefined();
+  ack(await gm.send({ type: 'reveal', id, revision: 3, reveal: { portrait: true } }));
+  expect([gm, tv, player].map(art)).toEqual(['beast:wolf', 'beast:wolf', 'beast:wolf']);
+  ack(await gm.send({ type: 'reveal', id, revision: 4, reveal: {} }));
+  ack(await rename('Волк 3'));
+  expect(art(player)).toBe('beast:wolf');
+});
+
+/** Переключатель «Не опознан» из подготовки. Типы экрана знают о браузере, а типы сервера нет, поэтому он берётся по адресу. */
+type Asked = { apply(tokens: readonly Token[], wave: null): readonly Token[]; ask(view: View): Command };
+const { unknownStep }: { unknownStep: (scene: string, id: string, on: boolean) => Asked } = await import(/* @vite-ignore */ new URL('../../web/src/prep/figure-edits.ts', import.meta.url).href);
+
+it('«Не опознан» выключили: имя открыто, а вид моба под чужим именем ждёт глаза у портрета', async () => {
+  const { gm, tv, player } = await encounter(), out = [player, tv], { mob } = monsterDetails('oni')!;
+  const add = async (x: number, more: object) => ack(await gm.send({ ...mob, type: 'add', hidden: false, at: { x, y: 6 }, ...more } as Command)).id!;
+  const seen = (id: string) => out.map(client => client.view.tokens.find(t => t.id === id)!), mine = (id: string) => gm.view.tokens.find(t => t.id === id)!;
+  const turn = async (id: string, on: boolean) => {
+    const step = unknownStep(gm.view.locationId!, id, on), [shown] = step.apply([mine(id)], null);
+    ack(await gm.send(step.ask(gm.view)));
+    // Карта в очереди правок показывает то же, что потом ответит стол.
+    expect(shown!.reveal).toStrictEqual(mine(id).reveal);
+  };
+  const closed = (id: string) => {
+    expect(seen(id).map(({ art }) => art)).toEqual([undefined, undefined]);
+    expect(player.view.studies![id]!.kind).toBeUndefined();
+    for (const { traffic } of out) expect(JSON.stringify(traffic)).not.toMatch(new RegExp(`${mine(id).art}|великан|"oni`, 'i'));
+  };
+  const forester = await add(1, { name: 'Лесник' });
+  expect(mine(forester).art).toBeTruthy();
+  closed(forester);
+  await turn(forester, true);
+  expect(seen(forester).map(({ name }) => name)).toEqual(['???', '???']);
+  await turn(forester, false);
+  expect(seen(forester).map(({ name }) => name)).toEqual(['Лесник', 'Лесник']);
+  closed(forester);
+
+  // Поставлен «Неопознанными», переименован, и только потом опознан. Вид хитов, выбранный раньше, остаётся.
+  const guest = await add(4, { reveal: { ...masked, health: 'bar' } });
+  ack(await gm.send({ type: 'edit', id: guest, name: 'Паломник', speed: 30, color: mob.color }));
+  await turn(guest, false);
+  expect(seen(guest).map(({ name }) => name)).toEqual(['Паломник', 'Паломник']);
+  expect(mine(guest).reveal).toStrictEqual({ name: true, health: 'bar' });
+  closed(guest);
+
+  // Глаз у портрета открывает вид, а моб под своим именем виден сразу.
+  ack(await gm.send({ type: 'reveal', id: guest, revision: mine(guest).revealRevision ?? 0, reveal: { ...mine(guest).reveal, portrait: true } }));
+  expect(seen(guest).map(({ art }) => art)).toEqual([mine(guest).art, mine(guest).art]);
+  const plain = await add(7, { reveal: masked });
+  expect(seen(plain).map(({ art }) => art)).toEqual([undefined, undefined]);
+  await turn(plain, false);
+  expect(seen(plain).map(({ name, art }) => [name, art])).toEqual(Array(2).fill([mine(plain).name, mine(plain).art]));
+  expect(player.view.studies![plain]!.kind).toBe('Великан');
+});
+
 it('publishes only approved health detail, omits temp HP and keeps a GM decision separate from zero HP', async () => {
   const { gm, tv, player, id } = await encounter();
   const update = async (revision: number, reveal: Reveal) =>
@@ -68,7 +140,10 @@ it('publishes only approved health detail, omits temp HP and keeps a GM decision
   await update(2, { health: 'exact' });
   expect(publicHealth()).toEqual({ mode: 'exact', current: 51, max: 73 });
   await update(3, { health: 'status' });
+  // PHB 2014 p. 198. At zero the creature dies by itself, and the GM can still take the mark off.
   ack(await gm.send({ type: 'health', id, revision: 2, change: { kind: 'damage', amount: 51 } }));
+  expect(publicHealth()).toEqual({ mode: 'status', value: 'defeated' });
+  ack(await gm.send({ type: 'defeat', id, defeated: false }));
   expect(publicHealth()).toEqual({ mode: 'status', value: 'wounded' });
   ack(await gm.send({ type: 'defeat', id, defeated: true }));
   expect(publicHealth()).toEqual({ mode: 'status', value: 'defeated' });
@@ -99,7 +174,7 @@ it('restores a redacted card through undo and restart, rejecting late writes fro
 
 it('shows prone only with states, handles missing HP and never exposes a hero as an enemy', () => {
   const t: Token = { id: 'sample', name: 'Моб', x: 0, y: 0, portrait: null, color: colors[2], kind: 'mob', dossier };
-  t.actions = { ...actionsOf(t), prone: true };
+  t.effects = fromFlags(t.id, { prone: true });
   expect(enemyFor(t)).toBeUndefined();
   t.reveal = { health: 'bar', conditions: true };
   expect(enemyFor(t)).toEqual({ conditions: 'Лёжа · Иней' });
@@ -122,15 +197,17 @@ it('shares only confirmed condition labels and keeps changed levels, sizes and f
   const sizes = () => [tv.traffic.length, player.traffic.length];
   const before = sizes();
   await update(3, 'huge', source.id);
-  expect(sizes()).toEqual(before);
+  // Everybody sees the states of an enemy at once, but not where they come from.
+  expect(sizes()).toEqual(before.map(n => n + 1));
   ack(await gm.send({ type: 'reveal', id, revision: 0, reveal: { ...masked, conditions: true } }));
-  const conditions = 'Схвачен · Опутан · Парализован · Ошеломлён · Без сознания · Окаменел · Истощение · Тащит существо · Испуг · Иней';
+  const conditions = 'Лёжа · Схвачен · Опутан · Парализован · Ошеломлён · Без сознания · Окаменел · Истощение · Тащит существо · Испуг · Иней';
   for (const view of [gm.view.preview!, tv.view, player.view]) {
     const published = view.tokens.find(t => t.id === id)!;
     expect(published.enemy).toEqual({ conditions });
     expect(published).not.toHaveProperty('movement');
     expect(published).not.toHaveProperty('fearSource');
     expect(published).not.toHaveProperty('actions');
+    expect(published).not.toHaveProperty('effects');
     expect(JSON.stringify(view)).not.toContain(source.id);
   }
   const opened = sizes();
@@ -143,6 +220,6 @@ it('shares only confirmed condition labels and keeps changed levels, sizes and f
   for (const client of [tv, player]) {
     const wire = JSON.stringify(client.traffic);
     expect(wire).not.toContain(source.id);
-    expect(wire).not.toMatch(/fearSource|dragging|exhaustion|grappled|petrified/);
+    expect(wire).not.toMatch(/fearSource|dragging|exhaustion|mark:/);
   }
 });

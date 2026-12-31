@@ -34,5 +34,3 @@ dialog.token-menu {
 }
 .token-menu button:enabled:hover, .token-menu button:focus-visible { background: #314042; outline-offset: -2px; }
 .token-menu svg { color: var(--gold); width: 17px; height: 17px; }
-.token-menu-damage svg { color: #ffac98; }
-.token-menu-heal svg { color: #88dfbe; }

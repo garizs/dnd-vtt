@@ -1,3 +1,4 @@
+import { play } from './battle-play.ts';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
@@ -21,9 +22,9 @@ const profile: HeroProfile = {
   slots: { max: [4, 2, 0, 0, 0, 0, 0, 0, 0], used: [1, 1, 0, 0, 0, 0, 0, 0, 0] },
   pact: null, resources: [{ id: 'reserve', max: 1, used: 0, reset: 'long', unlimited: false }],
   attacksPerAction: 1, attacks: [], concentration: null,
-  abilities: [{ id: 'surge#1', addsAction: true, economy: 'free', perTurn: null, cost: { res: 'reserve', n: 1 } }],
+  abilities: [{ id: 'surge#1', key: 'action-surge-1-use', addsAction: true, economy: 'free', perTurn: null, cost: { res: 'reserve', n: 1 } }],
   spells: [{
-    id: 'light', classId: 'wizard', resourceId: null, level: 0, economy: 'action', concentration: false,
+    id: 'blade-ward', classId: 'wizard', resourceId: null, level: 0, economy: 'action', concentration: false,
     save: null, attack: null, fixedSlot: null, feature: null, ritual: false, ritualOnly: false,
   }],
   checks: stats, saves: stats, skills: {
@@ -47,15 +48,8 @@ it('round trips the SQLite journal with a linked sheet, independent locations an
     change: { kind: 'dash' } }));
   ack(await gm.send({ type: 'health', id, revision: 0, change: { kind: 'damage', amount: 6 } }));
   ack(await player.send({ type: 'slots', id, revision: 0, change: { kind: 'spend', level: 2 } }));
-  const revisions = () => ({
-    id, context, operation: randomUUID(), revision: player.view.sheet!.revision,
-    actionRevision: player.view.tokens.find(t => t.id === id)!.actions!.revision,
-    initiativeRevision: player.view.initiative!.revision, slotRevision: 1,
-  });
-  ack(await player.send({ type: 'act', ...revisions(), request: { kind: 'abilities', cards: [{ id: 'surge#1' }] } }));
-  ack(await player.send({ type: 'cast', ...revisions(), targets: [], label: 'Свет', request: {
-    spellId: 'light', classId: 'wizard', ritual: false, resourceId: null, source: null,
-  } }));
+  ack(await play(player, id, 'action-surge-1-use'));
+  ack(await play(player, id, 'blade-ward'));
   ack(await player.send({ type: 'roll', visibility: 'gm',
     roll: { kind: 'digital', formula: 'd20 + 2d4 - 2', mode: 'advantage' } }));
   ack(await gm.send({ type: 'roll', visibility: 'public', roll: { kind: 'physical', total: -1 } }));
@@ -71,7 +65,6 @@ it('round trips the SQLite journal with a linked sheet, independent locations an
   function portable(row: typeof journal[number]) {
     const { owners, ...snapshot } = JSON.parse(String(row.snapshot)) as Campaign;
     if (snapshot.sheets?.[id]) delete snapshot.sheets[id]!.operation;
-    for (const s of snapshot.scenes) delete s.casts;
     if (Object.keys(owners).length) reject({ ...snapshot, owners });
     return snapshot;
   }
@@ -111,6 +104,11 @@ it('rejects foreign fields and references at each archive boundary', () => {
     board({ area: { ...area, origin: { x: 17, y: 9 } } }), board({ area: { ...area, extra: 1 } }));
 });
 
+it('opens a save that still remembers the reward of a fight, and lets go of it', () => {
+  const game = loadCampaign(), old = { ...game, spoils: { id: randomUUID(), xp: { each: 50, ids: [] } } };
+  expect(parseCampaign(old)).toEqual(parseCampaign(game));
+});
+
 it('checks initiative, hidden layers, groups, marks, HP and slot capacities', () => {
   const game = loadCampaign();
   const scene = game.scenes[0]!;
@@ -127,6 +125,10 @@ it('checks initiative, hidden layers, groups, marks, HP and slot capacities', ()
     board({ marks: [{ ...mark, y: 9 }] }), board({ marks: [{ ...mark, revealed: true }] }),
     board({ tokens: [{ ...first, group: 'Волки' }, { ...second, group: 'волки' }] }),
     board({ tokens: [first, second, { ...hidden, hidden: false }] }));
+  // Two in one cell are a state of the table itself: a question or a fall has stopped one in the space of the other.
+  const shared = [first, second, { ...hidden, hidden: false }];
+  const queue = { ...initiative, order: [...order, hidden.id] };
+  expect(parseCampaign(board({ tokens: shared, initiative: queue })).scenes[0]!.tokens.map(({ x, y }) => ({ x, y }))).toEqual(shared.map(({ x, y }) => ({ x, y })));
   const token = (changes: object) => board({ tokens: [{ ...first, ...changes }, second] });
   const level = { level: 1, current: 1, max: 1 };
   const hero = (levels: object[]) => token({ kind: 'hero', stats: undefined, slots: { revision: 1, levels } });

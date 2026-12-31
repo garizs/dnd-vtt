@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import QRCode from 'qrcode';
 import { build, normalizePath } from 'vite';
+import { testId } from '@vtt/shared/table/test-ids.ts';
+import { shows } from './find.ts';
 
 // Keep this test independent of the real camera, network and the shared dist-web.
 const root = resolve(import.meta.dirname, '../../packages/web');
@@ -28,11 +30,11 @@ const result = await build({
           return () => box.close();
         }, []);
         window.disable = setDisabled;
-        return <dialog className="sheet-session-dialog" data-testid="sheet-session" ref={dialog}>
+        return <dialog className="sheet-session-dialog" data-testid="${testId('sheet-session')}" ref={dialog}>
           <div className="session-heading"><h2>Подключиться к столу</h2></div>
           <div className="session-card">
             <TableAddress {...{ address, setAddress, setCode, disabled }} />
-            <output>{code}</output>
+            <output data-testid="${testId('sheet-code')}">{code}</output>
           </div>
         </dialog>;
       }
@@ -50,7 +52,7 @@ assert(script?.type === 'chunk' && styles?.type === 'asset');
 const origin = 'http://192.168.1.20:8123';
 const qr = await QRCode.toDataURL(origin + '/j/0073', { width: 320 });
 const engine = process.argv.includes('--webkit') ? webkit : chromium;
-const browser = await engine.launch();
+const browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROMIUM_PATH : undefined });
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
   page.setDefaultTimeout(5000);
@@ -112,39 +114,39 @@ try {
   `);
   await page.goto('https://sheet.example/');
   assert.deepEqual(issues, []);
-  const address = page.getByTestId('sheet-address'), start = page.getByTestId('sheet-scan');
-  const stop = page.getByTestId('sheet-scan-stop'), code = page.locator('output');
-  const session = page.getByTestId('sheet-session');
+  const address = page.getByTestId(testId('sheet-address')), start = page.getByTestId(testId('sheet-scan'));
+  const stop = page.getByTestId(testId('sheet-scan-stop')), code = page.getByTestId(testId('sheet-code'));
+  const session = page.getByTestId(testId('sheet-session'));
   await start.waitFor();
   assert.equal(await page.evaluate('calls'), 0);
   await start.tap();
-  await page.getByText(/Нет доступа к камере/).waitFor();
+  await shows(page, 'sheet-address-hint', /Нет доступа к камере/).waitFor();
   await address.fill('10.0.0.1:8080/sheet/?code=0123');
   assert.equal(await address.inputValue(), 'http://10.0.0.1:8080');
   assert.equal(await code.innerText(), '0123');
   await page.evaluate('mock = "pixel"');
   await start.tap();
-  await page.getByText('0073').waitFor();
+  await shows(page, 'sheet-code', '0073').waitFor();
   assert.equal(await address.inputValue(), origin);
   assert.equal(await page.evaluate('ready()'), false);
   await page.evaluate(`mock = 'blank'; window.BarcodeDetector = class {
     detect() { return [{ rawValue: 'https://untrusted.example/gm#private' }]; }
   }`);
   await start.tap();
-  await page.getByText(/Нужен QR приглашения/).waitFor();
+  await shows(page, 'sheet-address-hint', /Нужен QR приглашения/).waitFor();
   assert.equal(await address.inputValue(), origin);
   assert.equal(await code.innerText(), '0073');
   await page.evaluate(`BarcodeDetector = class {
     detect() { return [{ rawValue: 'http://10.0.0.5:8091/j/4321' }]; }
   }`);
   await start.tap();
-  await page.getByText('4321').waitFor();
+  await shows(page, 'sheet-code', '4321').waitFor();
   assert.equal(await address.inputValue(), 'http://10.0.0.5:8091');
   await page.evaluate(`mock = 'pixel'; BarcodeDetector = class {
     detect() { throw new DOMException('No QR support', 'NotSupportedError'); }
   }`);
   await start.tap();
-  await page.getByText('0073').waitFor();
+  await shows(page, 'sheet-code', '0073').waitFor();
   assert.equal(await address.inputValue(), origin);
   await page.evaluate('BarcodeDetector = undefined; mock = "pending"');
   await start.tap();
@@ -155,7 +157,7 @@ try {
   const leave = () => page.evaluate('leave()');
   for (const cancel of [
     () => page.keyboard.press('Control'), () => page.keyboard.press('Escape'),
-    () => page.evaluate('document.querySelector(".table-address dialog").close()'),
+    () => page.getByTestId(testId('sheet-scan-dialog')).evaluate(dialog => { Reflect.get(dialog, 'close').call(dialog); }),
     () => page.evaluate('document.dispatchEvent(new Event("visibilitychange"))'),
     () => page.evaluate('window.dispatchEvent(new Event("pagehide"))'),
     () => page.evaluate('disable(true)'), leave,

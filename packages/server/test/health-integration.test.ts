@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { deathSave } from '../src/combat.ts';
+import { actor, initial, type Command as Instruction } from '@garizs/dnd-core/engine/world';
+import { library } from '@garizs/dnd-core/engine/library';
+import { resolve } from '@garizs/dnd-core/engine/battle';
+import { applyChanges } from '@garizs/dnd-core/engine/changes';
+import { battleMap } from '../src/battle-map.ts';
+import type { Scene } from '../src/locations.ts';
 import { colors, type Command } from '@vtt/shared/table/protocol.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
 
@@ -21,6 +26,27 @@ function health(client: Client, id: string, change: HealthChange) {
   return client.send({ type: 'health', id, revision: token(client, id).healthRevision ?? 0, change });
 }
 
+function deathSave(saves: { ok: number; fail: number; stable?: boolean } | undefined, face: number) {
+  const unit = actor('hero', { hp: 0, maxHp: 20, failed: saves?.fail ?? 0, success: saves?.ok ?? 0,
+    dead: saves?.fail === 3, stable: saves?.stable });
+  const state = initial([unit], []);
+  const scene: Scene = { id: 'room', name: 'Зал', tokens: [], map: null, music: null, blank: true, initiative: null, turn: null, revision: 0 };
+  const world = { book: library(), state, map: battleMap(scene, state.actors) };
+  const command: Instruction = { type: 'manual', actor: unit.id, change: { op: 'deathSave' } };
+  const answers: Record<string, number[]> = {};
+  let result = resolve(world, command, answers);
+  if (result.kind === 'invalid') return;
+  // После третьего успеха отдельно падает кость часов до сознания.
+  for (let next = face; result.kind === 'ask'; next = 1) {
+    answers[result.questions[0]!.key] = [next];
+    result = resolve(world, command, answers);
+  }
+  if (result.kind !== 'done') throw Error('Спасбросок не принят');
+  const after = applyChanges(state, result.changes).actors[unit.id]!;
+  return { current: after.hp, saves: after.hp ? undefined :
+    { ok: after.success, fail: after.failed, ...(after.stable && { stable: true }) } };
+}
+
 it('uses natural faces and stops on stabilization or death (PHB 2014 p. 197)', () => {
   expect(deathSave(undefined, 9)?.saves).toEqual({ ok: 0, fail: 1 });
   expect(deathSave(undefined, 10)?.saves).toEqual({ ok: 1, fail: 0 });
@@ -32,7 +58,7 @@ it('uses natural faces and stops on stabilization or death (PHB 2014 p. 197)', (
   expect(deathSave({ ok: 2, fail: 2 }, 20)).toEqual({ current: 1, saves: undefined });
 });
 
-it('shares a quick hero death roll only with the owner and GM, with stale protection and undo', async () => {
+it('shares a quick hero death roll with the owner and GM, and as an event with the shared screen, with stale protection and undo', async () => {
   const { gm, player, tv, code } = await setup();
   const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
   ack(await health(player, id, { kind: 'set', max: 20, current: 2, temp: 0 }));
@@ -46,6 +72,8 @@ it('shares a quick hero death roll only with the owner and GM, with stale protec
   expect(token(player, id).deathRoll).toBe(face);
   expect(token(player, id).deathSaves).toEqual(deathSave(undefined, face)?.saves);
   expect(JSON.stringify(tv.view)).not.toMatch(/deathRoll|deathSaves/);
+  expect(tv.view.outcome!.results).toMatchObject([{ id, save: { total: face }, saved: face >= 10 }]);
+  for (const client of [gm, player]) expect(client.view.outcome).toBeUndefined();
   expect(await player.send(roll)).toMatchObject({ type: 'reject', reason: 'stale' });
   ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
   expect(token(player, id).deathRoll).toBeUndefined();
@@ -73,7 +101,8 @@ it('applies damage to temporary HP first, caps healing and rejects stale health 
   expect(token(player, id).health?.temp).toBe(3);
   ack(await health(player, id, { kind: 'temp', amount: 0 }));
   expect(token(player, id).health?.temp).toBe(0);
-  ack(await health(player, id, { kind: 'damage', amount: 99 }));
+  // PHB 2014 p. 197. One point less than instant death: the rest is still below the maximum.
+  ack(await health(player, id, { kind: 'damage', amount: 39 }));
   expect(token(player, id).health).toEqual({ max: 20, current: 0, temp: 0 });
   expect(token(player, id).defeated).not.toBe(true);
   ack(await health(player, id, { kind: 'heal', amount: 5 }));

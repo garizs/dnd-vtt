@@ -27,30 +27,29 @@ assert.equal(files['Запуск.txt'].toString().replace(/^\uFEFF/, '').replace
   read(here, 'Запуск.txt').toString().replaceAll('\r\n','\n'));
 const game = JSON.parse(read(shots, 'party/night.json'));
 assert(game.passed && game.exe === sha && !game.issues.length);
-const terrain = JSON.parse(read(shots, 'terrain/terrain-showcase.json'));
-assert.equal(terrain.errors.length, 0);
-for (const [name, distance] of [['gm-route', 95], ['gm-stairs', 20]]) {
-  const check = terrain.summary.find(row => row.name === name);
-  assert(check.path[0] === 'M11' && check.path.at(-1) === 'M7' && check.cost === distance);
-}
+const terrain = JSON.parse(read(shots, 'terrain/clearing.json'));
+// Числа руководство берёт с самой поляны. Его слова верны, пока обхода на один ход не хватает, а лестницы хватает.
+const way = name => terrain.summary.find(row => row.name === name).cost, turn = 30;
+assert(way('route') > turn && way('stairs') <= turn, 'Поляна не показывает, зачем лестница');
 files['Дорога в Фандалин.zip'] = read(shots, 'terrain/clearing.zip');
 const ids = new Set();
 for (const [name, spell] of Object.entries({ Мира: 'fireball', Ивар: 'magic-missile', Норин: 'healing-word', Лира: 'shatter' })) {
   const data = read(shots, 'party/heroes/' + name + '.dnd.json');
   const hero = JSON.parse(data);
-  assert(hero.kind === 'dnd-game' && hero.profile.level === 5 && hero.character.name === name);
-  assert(!hero.character.notes && hero.profile.spells.some(s => s.id === spell));
-  assert(hero.transferId && !ids.has(hero.transferId));
-  ids.add(hero.transferId);
+  const { classes, notes, spells } = hero.character;
+  assert(hero.kind === 'dnd-hero' && classes.reduce((sum, c) => sum + c.level, 0) === 5 && hero.character.name === name);
+  assert(!notes && spells.some(s => s.id === spell));
+  assert(hero.file && !ids.has(hero.file));
+  ids.add(hero.file);
   files['Герои/' + name + '.dnd.json'] = data;
 }
-const template = read(here, 'gm-guide.html').toString().replaceAll('{{BUILD}}', code);
+const template = read(here, 'gm-guide.html').toString().replaceAll('{{BUILD}}', code).replaceAll('{{ROUTE}}', way('route')).replaceAll('{{STAIRS}}', way('stairs'));
 const guide = template.replace(/data-shot="([\w/-]+\.(jpg|png))"/g, (attr, path, ext) => {
   const bytes = read(shots, path);
   if (ext === 'png' && path.startsWith('party/09-')) assert(bytes.readUInt32BE(16) > bytes.readUInt32BE(20));
   return attr + ' data-image="data:image/' + (ext === 'jpg' ? 'jpeg' : 'png') + ';base64,' + bytes.toString('base64') + '"';
 });
-assert(guide.includes('data-image=') && !guide.includes('{{BUILD}}'));
+assert(guide.includes('data-image=') && !guide.includes('{{'));
 files['Руководство ГМа.html'] = Buffer.from(guide);
 const plain = lines => Buffer.from('\uFEFF' + lines.join('\r\n') + '\r\n');
 files['00 Начать здесь.txt'] = plain([
@@ -58,14 +57,15 @@ files['00 Начать здесь.txt'] = plain([
   '1. Полностью распакуйте внешний архив. Учебную кампанию внутри оставьте в ZIP.',
   '2. Откройте «Руководство ГМа.html» в браузере. Начните с раздела «Быстрый старт».',
   '3. Запустите DndVtt-win-x64.exe на ПК мастера. Окно сервера оставьте открытым.',
-  '4. Вверху слева нажмите название кампании → Импорт ZIP → Дорога в Фандалин.zip.',
-  '5. Дайте каждому игроку один разный файл из папки «Герои». В «Пригласить» начните сессию.',
-  '6. На телефоне откройте игровой QR, выберите файл, укажите ник и отправьте заявку.',
-  '7. Поверните телефон горизонтально. Подтвердите заявку на ПК. Карта занимает весь экран.', '',
-  'После игры завершите сессию, скачайте итоги и ZIP кампании. В консоли нажмите Ctrl+C.',
+  '4. Вверху слева нажмите «Стол» → «Кампании и архив» → «Импорт ZIP», выберите Дорога в Фандалин.zip.',
+  '5. Дайте каждому игроку один разный файл из папки «Герои». Нажмите «Игроки» → «Показать QR на ТВ».',
+  '6. На телефоне откройте игровой QR, выберите файл, укажите ник и нажмите «Войти».',
+  '7. Поверните телефон горизонтально. Игрок уже за столом, карта занимает весь экран.', '',
+  'Закройте программу, когда закончили: в консоли нажмите Ctrl+C. Игра продолжится с того же места.',
+  'Список сохранений открывает отметка «Сохранено» слева вверху. Там же выбирается вторая папка для копий.',
   'Раздел «Отзыв мастера» в руководстве создаёт текстовый файл. Передайте его автору сборки.', '',
   '«Показ.html» содержит примеры из партии. Для просмотра можно обойтись без EXE.',
-  '«Запуск.txt» описывает настройку соединения, резервные копии и восстановление.',
+  '«Запуск.txt» описывает настройку соединения, сохранения и перенос на другой компьютер.',
   'Комплект предназначен для доверенной локальной сети. EXE без цифровой подписи.',
   'Адрес окна мастера и архивы ваших кампаний храните у себя.',
 ]);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { displayCamera, fullMap, maxZoom, panCamera, zoomCamera } from './camera.ts';
+import { displayCamera, fullMap, maxZoom, panCamera } from './camera.ts';
 import { camera, colors, type Token } from './protocol.ts';
 
 const frame = { width: 800, height: 600 };
@@ -20,18 +20,6 @@ it('follows the centre of the current public footprint, without retaining coordi
   expect(camera.safeParse({ ...view.camera, x: 0.8 }).success).toBe(false);
   expect(camera.safeParse({ ...view.camera, turn: actor.id }).success).toBe(false);
   expect(camera.safeParse({ ...fullMap, follow: true }).success).toBe(false);
-});
-
-it('keeps the cell under the pointer in place when zooming both ways', () => {
-  const zoomed = zoomCamera(fullMap, frame, frame, 2, 200, -150);
-  expect(zoomed).toEqual({ x: 0.625, y: 0.375, zoom: 2 });
-  expect(zoomCamera(zoomed, frame, large, 0.5, 200, -150)).toEqual(fullMap);
-  expect(zoomCamera(zoomed, frame, large, 2, -100, 150)).toEqual({ x: 0.59375, y: 0.4375, zoom: 4 });
-});
-
-it('limits zoom to the fitted map and the maximum magnification', () => {
-  expect(zoomCamera(close, frame, large, 0.1, 400, 300)).toEqual(fullMap);
-  expect(zoomCamera(close, frame, large, 20)).toEqual({ ...close, zoom: maxZoom });
 });
 
 it('drags the board with the pointer and stops on all four edges', () => {

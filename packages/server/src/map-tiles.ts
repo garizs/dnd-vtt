@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { defaultGrid, maxAxis, type Grid } from '@vtt/shared/table/protocol.ts';
 import { maxUvttBytes, parseUvtt, type UvttMap } from '@vtt/shared/table/uvtt.ts';
 import { buildLevels } from '@vtt/shared/tiles/pyramid.ts';
+import { createTable } from './schema.ts';
 
 export class MapInputError extends Error {}
 
@@ -18,6 +19,8 @@ const legacyFrame = {
   crop: { left: 0, top: 0, width: legacyWidth, height: legacyHeight },
 };
 const jpegPrefix = 'data:image/jpeg;base64,';
+/** Maps of the list of scenes kept small. */
+const maxThumbs = 64;
 const cacheBytes = 64 * 1024 * 1024;
 const hash = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 export const uvttId = (raster: string, geometry: string | Uint8Array) => hash('uvtt-v1:' + raster + ':' + hash(geometry));
@@ -174,6 +177,7 @@ async function renderLegacy(source: string, tile: Tile, scale: number, frame: Fo
 export class MapTiles {
   #db: DatabaseSync;
   #libraryKeys = new Map<string, string>();
+  #thumbs = new Map<string, Promise<Buffer>>();
   #cache = new Map<string, Buffer>();
   #bytes = 0;
   #pending = new Map<string, Promise<Buffer | undefined>>();
@@ -182,9 +186,7 @@ export class MapTiles {
 
   constructor(db: DatabaseSync) {
     this.#db = db;
-    db.exec(`CREATE TABLE IF NOT EXISTS map_sources (
-      id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL,
-      uvtt TEXT, preview BLOB NOT NULL, source BLOB NOT NULL)`);
+    createTable(db, 'map_sources');
   }
 
   // Even a small compressed upload or zoomed-out tile can decode to 16k × 16k.
@@ -223,6 +225,20 @@ export class MapTiles {
     const row = this.#db.prepare('SELECT preview FROM map_sources WHERE id=?').get(id);
     if (!row) throw Error('Карта не найдена.');
     return url(row.preview as Uint8Array);
+  }
+
+  /** A small picture for the list of scenes. The same map often stands under several of them. */
+  thumb(id: string): Promise<Buffer> {
+    let made = this.#thumbs.get(id);
+    if (!made) {
+      const row = this.#db.prepare('SELECT preview FROM map_sources WHERE id=?').get(id);
+      if (!row) return Promise.reject(Error('Карта не найдена.'));
+      made = this.#enqueue(() => decode(Buffer.from(row.preview as Uint8Array)).resize(720, 720, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer());
+      this.#thumbs.set(id, made);
+      made.catch(() => this.#thumbs.delete(id));
+      if (this.#thumbs.size > maxThumbs) this.#thumbs.delete(this.#thumbs.keys().next().value!);
+    }
+    return made;
   }
 
   async import(data: Buffer, uvtt: boolean) {

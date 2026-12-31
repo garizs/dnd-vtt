@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
 import { colors, defaultGrid, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
-import { SignalLayer } from './Signals.tsx';
+import { canShare, SignalLayer } from './Signals.tsx';
 
 const at = { x: 15, y: 0 };
 const hero: Token = { id: 'hero', kind: 'hero', name: 'Ира', x: 1, y: 1, portrait: null, color: colors[0] };
@@ -46,4 +46,11 @@ it('leaves ruler drafts and shared paths distinct from pings', () => {
   const draft = render({}, [at]);
   expect(draft).toContain('ruler-draft');
   expect(draft).not.toContain('signal-arrow');
+});
+
+it('refuses a signal into what the own hero does not see: the table would show it to nobody', () => {
+  const view: View = { map: null, turn: null, tokens: [hero] }, dark = fillFog(defaultGrid, false);
+  const sightMask = paintFog(dark, defaultGrid, { kind: 'rect', radius: 0, points: [{ x: 0, y: 0 }, { x: 4, y: 0 }] }, true);
+  const line = (x: number): Cell[] => [{ x: 1, y: 0 }, { x, y: 0 }];
+  expect([canShare(view, line(6)), canShare({ ...view, sightMask }, line(4)), canShare({ ...view, sightMask }, line(6))]).toEqual([true, true, false]);
 });

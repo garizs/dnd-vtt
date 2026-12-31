@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
-import { ack, database, setup } from './table-fixture.ts';
+import { expect, it, vi } from 'vitest';
+import { ack, connect, database, setup } from './table-fixture.ts';
 import { colors, exampleSpeed, type View } from '@vtt/shared/table/protocol.ts';
 
 async function encounter(path?: string) {
@@ -23,13 +23,14 @@ function finish(view: View, ...remove: string[]) {
 it('keeps the entire roster by default and with an empty selection, even defeated and hidden mobs', async () => {
   const { gm, hero, guard } = await encounter();
   ack(await gm.send({ type: 'defeat', id: guard, defeated: true }));
-  const before = gm.view.tokens.filter(t => t.kind === 'mob');
+  // Расход хода кончается вместе с боем.
+  const mobs = () => gm.view.tokens.filter(t => t.kind === 'mob').map(({ actions: _actions, ...mob }) => mob), before = mobs();
   ack(await gm.send({ type: 'turn', id: null }));
-  expect(gm.view.tokens.filter(t => t.kind === 'mob')).toEqual(before);
+  expect(mobs()).toEqual(before);
   ack(await gm.send({ type: 'turn', id: hero }));
   ack(await gm.send(finish(gm.view)));
   expect(gm.view.turn).toBeNull();
-  expect(gm.view.tokens.filter(t => t.kind === 'mob')).toEqual(before);
+  expect(mobs()).toEqual(before);
 });
 
 it('ends combat and removes only selected mobs in one update, keeping wounds, positions and seats after restart', async () => {
@@ -108,6 +109,7 @@ it('cannot discard a pending decision by ending combat and removing the reacting
     type: 'add', name: 'Страж', hidden: false, at: { x: 1, y: 4 }, color: colors[1], speed: exampleSpeed,
     hp: null, ac: null, note: '',
   })).id!;
+  ack(await gm.send({ type: 'opportunities', enabled: true, by: 'gm' }));
   const end = finish(gm.view, guard);
   ack(await player.send({
     type: 'move', turn: hero, id: hero, from: { x: 2, y: 4 }, at: { x: 3, y: 4 },
@@ -115,7 +117,40 @@ it('cannot discard a pending decision by ending combat and removing the reacting
   }));
   const request = gm.view.pendingMove!.request;
   expect(await gm.send(end)).toMatchObject({ reason: 'pending' });
-  ack(await gm.send({ type: 'resolveMove', request, reactions: [guard] }));
+  ack(await gm.send({ type: 'answerPrompt' as const, id: 'gm', prompt: request, choice: 'choices', choices: [guard], context: gm.view.locationId }));
   expect(gm.view.turn).toBe(hero);
   expect(gm.view.tokens.find(t => t.id === guard)!.actions!.reaction).toBe(true);
+});
+
+it('shows the word of the GM to those who were in the fight for eight seconds, and takes it back with the fight', async () => {
+  const { app, gm, player, tv, hero } = await encounter();
+  const screens = { tv, player }, words = () => Object.values(screens).map(client => client.view.ending?.verdict);
+  expect(await gm.send({ type: 'turn', id: hero, verdict: 'victory' })).toMatchObject({ reason: 'access' });
+  expect(await player.send({ type: 'turn', id: null, verdict: 'victory' })).toMatchObject({ reason: 'access' });
+  const { order, round } = gm.view.initiative!, clock = vi.spyOn(Date, 'now');
+  ack(await gm.send({ ...finish(gm.view), verdict: 'victory' }));
+  expect(tv.view.ending).toEqual({ id: expect.any(String), verdict: 'victory', expiresAt: expect.any(Number) });
+  expect(player.view.ending).toEqual(tv.view.ending);
+  expect(gm.view.preview!.ending).toEqual(tv.view.ending);
+  const late = await connect(app);
+  ack(await late.send({ type: 'login', key: gm.view.displayKey! }));
+  expect(late.view.ending).toBeUndefined();
+  // An edit in between keeps the word, a fight taken back removes it together with the queue it had.
+  const mob = gm.view.tokens.find(t => t.kind === 'mob' && !t.hidden)!.id, end = gm.view.undo!.id;
+  ack(await gm.send({ type: 'hide', id: mob, hidden: true }));
+  expect(words()).toEqual(['victory', 'victory']);
+  ack(await gm.send({ type: 'undo', id: end }));
+  expect(words()).toEqual([undefined, undefined]);
+  expect(gm.view.initiative).toMatchObject({ order, round });
+  expect(gm.view.turn).toBe(hero);
+  ack(await gm.send({ ...finish(gm.view), verdict: 'defeat' }));
+  expect(words()).toEqual(['defeat', 'defeat']);
+  clock.mockReturnValue(Date.now() + 8001);
+  ack(await gm.send({ type: 'hide', id: mob, hidden: false }));
+  expect(words()).toEqual([undefined, undefined]);
+  clock.mockRestore();
+  // Without a word everything goes as before.
+  ack(await gm.send({ type: 'turn', id: hero }));
+  ack(await gm.send(finish(gm.view)));
+  expect(words()).toEqual([undefined, undefined]);
 });

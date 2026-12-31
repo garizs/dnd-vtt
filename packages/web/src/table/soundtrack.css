@@ -1,22 +1,14 @@
-.table-area { flex: 1; min-height: 0; display: flex; gap: 18px; }
 .soundtrack {
-  align-self: center; width: clamp(260px, 21vw, 360px); padding: 10px 12px 15px;
-  border: 1px solid var(--edge); border-radius: 12px; background: #141e1f;
+  align-self: center; box-sizing: border-box; width: clamp(260px, 21vw, 360px); padding: 7px 10px 10px;
+  border: 1px solid var(--ui-edge); border-radius: 12px; background: var(--ui-panel); color: var(--mobile-ink); color-scheme: dark;
 }
-.soundtrack header { gap: 4px; margin-bottom: 8px; }
-.soundtrack header > svg { color: var(--gold); margin-right: 4px; }
-.soundtrack strong { font-size: 14px; }
-.soundtrack .icon { min-width: 32px; min-height: 34px; padding: 6px; color: var(--muted); }
-.soundtrack .icon svg { width: 17px; height: 17px; }
-.music-frame { width: 100%; height: 204px; display: grid; place-items: center; background: #0b1011; }
+.soundtrack header { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.soundtrack header > svg { flex: none; margin-right: 4px; color: var(--mobile-gold); }
+.soundtrack strong { flex: 1; min-width: 0; font: 700 14px/1.25 var(--mobile-font-title); }
+.soundtrack header button { width: max(32px, var(--mobile-target)); height: max(32px, var(--mobile-target)); }
+/* YouTube asks for a player of 200 points at least. */
+.music-frame { width: 100%; height: 204px; display: grid; place-items: center; background: var(--ui-map-void); color: var(--mobile-secondary); }
 .music-frame iframe { width: 100%; height: 100%; border: none; }
-.soundtrack p { margin: 11px 0 8px; font-size: 13px; }
-.soundtrack a { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; text-decoration: none; color: var(--gold); }
-.soundtrack a:hover { text-decoration: underline; }
-.soundtrack a svg { width: 14px; height: 14px; }
-.music-resume { align-self: center; color: var(--gold); }
-@media (max-width: 980px), (max-height: 595px) {
-  .table-area { flex-direction: column; }
-  .table-area:has(.soundtrack) { overflow: auto; }
-  .table-area:has(.soundtrack) .stage { min-height: 250px; }
-}
+.soundtrack p { margin: 7px 0 4px; color: var(--mobile-secondary); font-size: 13px; line-height: 1.35; }
+.soundtrack a { display: inline-flex; gap: 6px; align-items: center; color: var(--mobile-gold); font-size: 13px; }
+.music-resume { display: inline-flex; align-items: center; justify-content: center; gap: 7px; align-self: center; min-height: max(36px, var(--mobile-target)); padding: 4px 14px; color: var(--mobile-gold); font-size: 14px; }

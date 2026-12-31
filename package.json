@@ -21,7 +21,7 @@
     "windows:package": "pnpm windows:build && node tools/windows/smoke.mjs --browser && node tools/windows/browser.mjs && node tools/windows/package.mjs"
   },
   "devDependencies": {
-    "@garizs/dnd-sheet-srd": "https://codeload.github.com/garizs/dnd-sheet/tar.gz/6b15182cc7d4580de33d5176866ff4688839a151",
+    "@garizs/dnd-sheet-srd": "https://github.com/garizs/dnd-sheet/releases/download/srd-1.1.0/garizs-dnd-sheet-srd-1.1.0-3c5fd0dd0dd2.tgz",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

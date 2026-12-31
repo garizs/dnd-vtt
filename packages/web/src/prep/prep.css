@@ -1,0 +1,244 @@
+/* The preparation covers the whole window. The table under it neither moves nor hears a key. */
+dialog.prep { position: fixed; inset: 0; box-sizing: border-box; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--ui-map-void); color: var(--mobile-ink); color-scheme: dark; outline: 0; }
+.prep-screen { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 100%; height: 100%; padding: 10px 14px 14px; overflow: hidden; background: radial-gradient(circle at 50% -20%, var(--ui-panel), var(--ui-map-void) 60%); }
+.prep-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.prep-top .prep-find { flex: 1 1 150px; max-width: 230px; }
+.prep-top > select { flex: none; width: auto; }
+/* The way back stays in the first line at 1366 too. */
+@media (min-width: 901px) and (max-width: 1500px) { .prep-top { column-gap: 10px; } .prep-top > .tb-slider > input { width: 74px; } }
+/* The tabs stay in their place while the mark changes its words. */
+.prep-top .gm-save-mark { min-width: 160px; }
+.prep-top > .prep-back { margin-inline-start: auto; }
+/* What the mark says at the bottom is measured from the window here, not from the fight under it. */
+.prep .prep-screen :is(.prep-top, .tb-editor) .gm-save-line { left: 50%; right: auto; bottom: 24px; translate: -50% 0; width: max-content; margin: 0; }
+.prep-alert { flex: none; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--ui-danger-bg); color: var(--ui-danger-ink); }
+.prep-none { display: grid; flex: 1; place-content: center; padding: 20px; color: var(--mobile-secondary); text-align: center; }
+
+.prep-book { display: grid; flex: 1; grid-template-columns: auto minmax(0, 1fr) 372px; gap: 14px; min-height: 0; }
+.prep-shelf, .prep-card { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.prep-shelf { padding: 2px 6px 2px 2px; }
+.prep-count { display: flex; align-items: center; gap: 12px; min-height: 36px; margin: 0 0 8px; color: var(--mobile-secondary); }
+.prep-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(222px, 1fr)); gap: 8px; }
+.prep-tiles > .tb-mob-tile { content-visibility: auto; contain-intrinsic-size: auto 82px; }
+.prep-card { box-sizing: border-box; padding: 14px; border: 1px solid var(--ui-edge); border-radius: 18px; background: var(--ui-panel); }
+.prep-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; color: var(--mobile-secondary); }
+.prep-wait > h2, .prep-wait > p { flex: 1 1 100%; margin: 0; }
+.prep-list { display: none; }
+@media (min-width: 1700px) { .prep-book { grid-template-columns: auto minmax(0, 1fr) 460px; gap: 20px; } }
+
+/* A narrow window holds either the list or the card. */
+@media (max-width: 900px) {
+  .prep-screen { padding: 8px; gap: 8px; }
+  .prep-top .prep-find { flex: 1 1 100%; max-width: none; order: 1; }
+  .prep-top > :is([data-part="cr"], [data-part="size"], :has(> [data-part="size"])) { order: 2; }
+  .prep-top .tb-pages > button > svg { display: none; }
+  .prep-top:has(+ .prep-book[data-open]) > :is(.prep-find, [data-part="cr"], [data-part="size"]) { display: none; }
+  .prep-book { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 8px; }
+  .prep-book > .prep-types { flex-direction: row; width: auto; max-width: 100%; overflow: auto hidden; }
+  .prep-book > .prep-card { display: none; grid-row: 1 / -1; }
+  .prep-book[data-open] > :not(.prep-card) { display: none; }
+  .prep-book[data-open] > .prep-card { display: block; }
+  .prep-list { display: inline-flex; margin-bottom: 10px; }
+}
+
+/* ── Scenes ── */
+.prep-top > .prep-new { margin-inline-start: auto; }
+.prep-top > .prep-new ~ .prep-back { margin-inline-start: 0; }
+.prep-scenes { flex: 1; min-height: 0; padding: 2px 6px 2px 2px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.prep-new-map { margin-bottom: 18px; padding: 12px; border: 1px solid var(--mobile-gold); border-radius: 18px; background: var(--ui-panel); }
+.prep-new-map .tb-maps { grid-template-columns: repeat(auto-fill, minmax(min(200px, 44%), 1fr)); gap: 12px; }
+.prep-new-map > :is(.prep-alert, .prep-wait) { margin-bottom: 10px; }
+.prep-scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 16px; }
+.prep-scene-grid > .tb-scene { content-visibility: auto; contain-intrinsic-size: auto 370px; }
+.prep-line, .prep-gone, .prep-band { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.prep-line > span, .prep-gone > span, .prep-band > span { min-width: 0; overflow-wrap: anywhere; }
+/* A long line folds beside its sign and its button, not under them. */
+.prep-line > span { flex: 0 1 auto; max-width: calc(100% - 100px); }
+.prep-gone, .prep-band { padding: 6px 12px; border: 1px solid var(--ui-edge); border-radius: 12px; background: var(--ui-panel); }
+:is(.prep-line, .prep-gone, .prep-band) > svg { flex: none; }
+.prep-band { flex-wrap: nowrap; }
+/* Over the page: neither a refusal nor a lost line pushes the map from under the mouse. */
+.prep-screen > .prep-alert { position: fixed; z-index: 20; left: 50%; bottom: 16px; translate: -50% 0; box-sizing: border-box; width: max-content; max-width: calc(100% - 24px); box-shadow: 0 8px 28px #000a; }
+.prep-screen > .prep-alert + .prep-line { bottom: 72px; }
+.prep-screen:has(> .prep-editor) > .prep-alert { left: calc((100% - 330px) / 2); max-width: calc(100% - 360px); }
+.prep-screen:has(> .prep-alert) .prep-hint { visibility: hidden; }
+:is(.prep-line, .prep-gone, .prep-band) > button { min-height: max(34px, var(--mobile-target)); padding: 4px 14px; }
+.prep-late { position: fixed; z-index: 20; left: 50%; bottom: 24px; translate: -50% 0; max-width: calc(100vw - 24px); }
+
+/* ── Editor of a scene ── */
+.prep-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: -10px -14px -14px; }
+.prep-bands { display: grid; flex: none; }
+.prep-bands > .prep-band { border-width: 0 0 1px; border-radius: 0; }
+.prep-field { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.prep-field > .prep-side { position: absolute; z-index: 2; top: 12px; right: 12px; bottom: 12px; }
+.prep-field > .prep-rail { position: absolute; z-index: 2; top: 12px; left: 12px; max-height: calc(100% - 24px); }
+.prep-field > .prep-fit { z-index: 1; pointer-events: auto; touch-action: none; }
+.prep-tried path { stroke: var(--mobile-gold); stroke-width: 1.5px; }
+.prep-field > .prep-bar { position: absolute; z-index: 3; box-sizing: border-box; max-width: min(430px, 100vw - 8px); translate: -50% 0; }
+.prep-field .prep-placing { cursor: crosshair; }
+.prep-hint { position: absolute; z-index: 2; left: calc((100% - 330px) / 2); bottom: 16px; translate: -50% 0; max-width: min(520px, calc(100% - 360px)); margin: 0; padding: 9px 16px; border: 1px solid var(--ui-frame); border-radius: 14px; background: var(--ui-panel); pointer-events: none; }
+.prep-opening { position: absolute; inset: 0; place-content: center; justify-content: center; }
+.prep-saved { display: inline-flex; margin-inline-end: 12px; align-items: center; gap: 6px; color: var(--mobile-secondary); font-size: 13px; white-space: nowrap; }
+/* An ordinary edit is saved before anybody could read about it. */
+.prep-saved[data-state="busy"] { animation: prep-later .7s step-end; }
+@keyframes prep-later { from { visibility: hidden; } }
+.prep-saved[data-state="bad"] { color: var(--ui-danger-ink); }
+/* «Сохраняем…» has a place of its own and does not lie over the arrows of undo. */
+@media (min-width: 901px) and (max-width: 1500px) { .prep-editor .tb-editor-title { flex-basis: 190px; } }
+.prep-eyes { display: grid; place-items: center; box-sizing: border-box; width: 100%; height: 100%; padding: 12px; }
+.prep-eyes > .broadcast-screen { width: min(100%, calc((100dvh - 120px) * 16 / 9)); }
+
+/* The creature in the hand over the cells it would take. */
+.prep-ghost { opacity: .6; pointer-events: none; }
+
+/* A narrow window: the map above, the list of creatures under it. */
+@media (max-width: 900px) {
+  .prep-screen:has(> .prep-editor) > .prep-alert { left: 50%; bottom: calc(45% + 10px); max-width: calc(100% - 24px); }
+  .prep-screen:has(> .prep-editor) > .prep-alert + .prep-line { bottom: calc(45% + 66px); }
+  .prep-top > .prep-new { margin-inline-start: 0; }
+  .prep-editor { margin: -8px; }
+  .prep-editor > .tb-editor { flex-wrap: wrap; padding-block: 6px; }
+  .prep-editor .tb-editor-about { flex: 0 1 auto; min-width: 0; }
+  .prep-field { display: flex; flex-direction: column; }
+  .prep-field > .bf-stage.scroller { position: relative; flex: 1 1 55%; min-height: 0; }
+  /* One row to scroll: columns would hide half of the map. */
+  .prep-field > .prep-rail { top: 8px; left: 8px; right: 8px; flex-wrap: nowrap; width: auto; max-height: none; overflow: auto hidden; writing-mode: horizontal-tb; scrollbar-width: none; }
+  .prep-field > .prep-rail > .tb-rail-gap { width: 1px; height: 30px; }
+  .prep-field > .prep-side { position: relative; inset: auto; flex: 0 1 45%; width: 100%; border-radius: 18px 18px 0 0; }
+  .prep-hint { left: 50%; bottom: calc(45% + 10px); max-width: calc(100% - 24px); }
+}
+
+/* The GM's own mobs: the acts over a card, the question before one is deleted, the editor. */
+.prep-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.prep-acts > button:not([aria-label]) { flex: 1 1 auto; }
+.prep-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--ui-danger-ink); border-radius: 12px; background: var(--ui-danger-bg); }
+.prep-sure > svg { flex: none; }
+.prep-sure > span { flex: 1 1 calc(100% - 40px); min-width: 0; overflow-wrap: anywhere; }
+.prep-from { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 0 10px; color: var(--mobile-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.prep-from > svg { flex: none; }
+.prep-stuck { display: block; }
+/* The same place as the other lines over the page, above them when there are any. */
+.prep-mob-lines { position: fixed; z-index: 20; left: 50%; bottom: 16px; translate: -50% 0; display: grid; gap: 8px; box-sizing: border-box; width: max-content; max-width: calc(100% - 24px); }
+.prep-mob-lines > .prep-alert { box-shadow: 0 8px 28px #000a; }
+.prep-alert + .prep-mob-lines { bottom: 72px; }
+.prep-alert + .prep-line + .prep-mob-lines { bottom: 128px; }
+.prep-late > .prep-mob-lines { position: static; width: auto; max-width: none; translate: none; }
+.prep-screen:has(> .prep-editor) > .prep-mob-lines { left: calc((100% - 330px) / 2); max-width: calc(100% - 360px); }
+.prep-empty-name { margin: 0 0 8px; color: var(--mobile-secondary); font-size: 13px; }
+.prep-mob { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; }
+.prep-mob-bar { flex: none; margin: -10px -14px 0; }
+.prep-mob-bar > .prep-from { flex: 0 1 auto; margin: 0; }
+.prep-mob-bar > .prep-from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prep-mob-bar > .tb-anchor:has(> .prep-mob-cr) { margin-inline-start: auto; }
+.prep-danger { display: grid; gap: 12px; box-sizing: border-box; width: min(360px, calc(100vw - 48px)); color: var(--mobile-ink); font-size: 14px; }
+.prep-danger p { margin: 0; color: var(--mobile-secondary); }
+.prep-danger h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font: 700 16px/1.3 var(--mobile-font-title); }
+.prep-danger h3 > b { color: var(--mobile-gold); }
+.prep-danger :is(dl, ul, dd) { margin: 0; }
+.prep-danger-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.prep-danger-own > h3 { margin: 0; }
+.prep-danger-own .tb-choice { width: auto; min-width: 84px; min-height: max(40px, var(--mobile-target)); padding: 0 8px; border: 1px solid var(--ui-edge-soft); background: var(--ui-panel-low); color: var(--mobile-ink); font-size: 16px; font-weight: 650; }
+.prep-danger-own .tb-choice[data-own] { border-color: var(--mobile-slot); color: var(--mobile-slot); }
+.prep-danger-own > small { color: var(--mobile-secondary); }
+.prep-danger ul { padding-inline-start: 18px; overflow-wrap: anywhere; }
+.prep-danger dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 3px 0; }
+.prep-danger dd { display: contents; }
+.prep-danger dd > small { flex: 1 0 100%; color: var(--mobile-secondary); }
+.prep-mob-work { display: grid; flex: 1; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr) 372px; gap: 14px; min-height: 0; }
+.prep-mob-body, .prep-mob-acts { box-sizing: border-box; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.prep-mob-body > .prep-alert { position: sticky; z-index: 5; top: 0; margin-bottom: 10px; box-shadow: 0 8px 28px #000a; }
+.prep-mob-body { padding: 14px; border: 1px solid var(--ui-edge); border-radius: 18px; background: var(--ui-panel); }
+.prep-mob-acts { padding: 2px; }
+.prep-mob-acts { display: flex; flex-direction: column; gap: 12px; }
+.prep-mob-acts > * { flex: none; }
+.prep-ways, .prep-magic { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; border: 1px solid var(--ui-edge-soft); border-radius: 14px; }
+.prep-ways > b, .prep-magic > b { color: var(--mobile-secondary); font-size: 13px; }
+.prep-magic > .tb-choice { flex: none; width: auto; min-height: max(40px, var(--mobile-target)); padding: 0 8px; border: 1px solid var(--ui-edge-soft); background: var(--ui-panel-low); font-size: 15px; font-weight: 650; }
+.prep-ways-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.prep-ways-set { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+.prep-ways-set > span, .prep-slots { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.prep-ways-set small, .prep-slots small { max-width: 180px; overflow: hidden; color: var(--mobile-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.prep-ways-none { color: var(--mobile-secondary); font-size: 13px; }
+.prep-spells-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.prep-spells-top > :first-child { flex: 1 1 200px; }
+.prep-spells-circles { margin-bottom: 10px; }
+.prep-spells-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.prep-spells-list > li { content-visibility: auto; contain-intrinsic-size: auto 54px; }
+.prep-spells-list button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: 100%; min-height: max(52px, var(--mobile-target)); padding: 6px 10px; border: 1px solid var(--ui-edge-soft); background: var(--ui-panel-low); text-align: start; }
+.prep-spells-list button > span:not(.game-art, .prep-spells-gm) { display: grid; flex: 1; min-width: 0; }
+.prep-spells-list small { color: var(--mobile-secondary); }
+.prep-spells-gm { color: var(--mobile-gold); }
+@media (max-width: 1280px) { .prep-mob-work { grid-template-columns: minmax(330px, 380px) minmax(0, 1fr); overflow: auto; } .prep-mob-work > .prep-card { grid-column: 1 / -1; } .prep-mob-work > * { min-height: auto; overflow: visible; } }
+@media (max-width: 900px) {
+  .prep-mob-bar { flex-wrap: wrap; margin: -8px -8px 0; padding-block: 6px; }
+  .prep-mob-work { grid-template-columns: minmax(0, 1fr); }
+  .prep-screen:has(> .prep-editor) > .prep-mob-lines { left: 50%; bottom: calc(45% + 10px); max-width: calc(100% - 24px); }
+}
+
+/* ── «Испытать» ── */
+dialog.prep-trial { position: fixed; inset: 0; box-sizing: border-box; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--ui-map-void); color: var(--mobile-ink); color-scheme: dark; }
+dialog.prep-trial[open] { display: flex; flex-direction: column; }
+.prep-trial > .tb-editor { flex: none; flex-wrap: wrap; }
+.prep-trial > iframe { flex: 1; width: 100%; min-height: 0; border: 0; }
+.prep-trial-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prep-trial-about { flex: 1 1 200px; min-width: 0; color: var(--mobile-secondary); font-size: 14px; }
+
+/* ── In which scenes a mob stands ── */
+.prep-places { display: flex; flex-wrap: wrap; gap: 7px; margin: 2px 0 12px; }
+.prep-places > button { display: inline-flex; align-items: center; gap: 6px; max-width: min(260px, 100%); min-height: max(36px, var(--mobile-target)); padding: 4px 13px; border: 1px solid var(--ui-edge); border-radius: 18px; background: var(--ui-panel-low); color: var(--mobile-secondary); font-size: 13.5px; font-weight: 600; }
+.prep-places > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prep-places > button > svg { flex: none; }
+.prep-places > button[aria-pressed="true"] { border-color: var(--mobile-gold); background: var(--ui-picked); color: var(--mobile-gold); }
+.prep-card > .tb-mob-places { margin-bottom: 12px; }
+.prep-sure[data-tone] { border-color: var(--ui-edge); background: var(--ui-panel-low); }
+
+/* ── How hard the scene is ── */
+/* The mark of saving stands level with the difficulty, whatever the height of that is. */
+.prep-editor .tb-editor-about { align-items: center; gap: 10px; }
+.prep-diff { min-width: 0; }
+.prep-diff-open { display: grid; align-content: center; gap: 2px; min-width: 150px; min-height: max(40px, var(--mobile-target)); padding: 4px 12px; border: 1px solid var(--ui-edge-soft); border-radius: 12px; background: var(--ui-panel-low); text-align: start; }
+.prep-diff-open > small { color: var(--mobile-secondary); font-size: 12px; line-height: 1.2; }
+.prep-diff-none { color: var(--mobile-secondary); font: 700 14px/1.2 var(--mobile-font-title); }
+.prep-diff > .tb-popover { left: auto; right: 0; }
+.prep-diff-panel { display: grid; gap: 14px; box-sizing: border-box; width: min(360px, calc(100vw - 48px)); color: var(--mobile-ink); font-size: 14px; }
+.prep-diff-panel > section { display: grid; gap: 6px; }
+.prep-diff-panel :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.prep-diff-panel h3 { font: 700 15px/1.3 var(--mobile-font-title); }
+.prep-diff-panel p { color: var(--mobile-secondary); }
+.prep-diff-warn { display: flex; align-items: flex-start; gap: 8px; }
+.prep-diff-warn > svg { flex: none; }
+.prep-diff-line { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: max(36px, var(--mobile-target)); }
+.prep-diff-line > span { min-width: 0; overflow-wrap: anywhere; }
+.prep-diff-line > span > small { display: block; color: var(--mobile-secondary); }
+.prep-diff-line > .tb-switch { flex: none; }
+@media (max-width: 900px) { .prep-diff > .tb-popover { right: auto; left: 0; } }
+
+/* Heights */
+.prep-relief { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; fill: #ffde7344; stroke: #ffeb94; stroke-width: .04; }
+.prep-way { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ui-edge-soft); border-radius: 10px; background: var(--ui-panel-low); }
+.prep-way > span { color: var(--mobile-secondary); }
+.prep-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.prep-picks > .tb-pick { min-width: 44px; padding: 4px 10px; font-size: 14px; }
+.prep-mark { justify-content: flex-start; gap: 8px; width: 100%; text-align: start; }
+.prep-mark > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* Light and music */
+.prep-lamp { position: absolute; z-index: 1; display: grid; place-items: center; pointer-events: none; color: var(--mobile-gold); filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); }
+.prep-lamp[data-chosen] { color: var(--mobile-ink); }
+.prep-lights { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; fill: #ffd97a1c; stroke: var(--mobile-gold); stroke-width: .05; stroke-dasharray: .22 .18; }
+.prep-lights circle + circle { stroke-dasharray: none; }
+.prep-lights [data-sun] { fill: #fff3b03a; }
+.prep-lights [data-chosen] { fill: #ffd97a40; stroke: var(--mobile-ink); }
+.prep-side .gm-places { padding: 0; }
+.prep-side a { align-self: center; color: var(--mobile-slot); }
+
+/* One figure */
+.prep-figure-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.prep-words > summary { min-height: max(36px, var(--mobile-target)); align-content: center; color: var(--mobile-slot); font-weight: 600; cursor: pointer; }
+.prep-words > div { display: grid; gap: 6px; margin-block: 8px; }
+.prep-side [data-part="facing"] > span:first-child { flex: 1; }
+.prep-side [data-part="portrait"] .tb-file { flex: 1 1 140px; padding-inline: 10px; }
+.prep dialog.token-menu { border: 1px solid var(--ui-frame); background: var(--ui-panel); color: var(--mobile-ink); }
+.prep .token-menu button { display: flex; align-items: center; gap: 10px; }
+.prep .token-menu svg { flex: none; color: var(--mobile-gold); }
+.prep .token-menu [data-id="remove"] :is(svg) { color: var(--ui-danger-text); }

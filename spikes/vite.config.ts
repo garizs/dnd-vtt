@@ -2,7 +2,7 @@ import { cpSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-const web = resolve(import.meta.dirname, 'web');
+const web = resolve(import.meta.dirname, 'web'), table = resolve(import.meta.dirname, '../packages/web'), out = resolve(import.meta.dirname, 'dist-web');
 
 export default defineConfig({
   root: web,
@@ -10,11 +10,11 @@ export default defineConfig({
     name: 'use-production-table',
     apply: 'build',
     closeBundle() {
-      cpSync(resolve(import.meta.dirname, '../packages/web/dist'), resolve(import.meta.dirname, 'dist-web'), { recursive: true });
+      cpSync(resolve(table, 'dist'), out, { recursive: true });
     },
   }],
   build: {
-    outDir: resolve(import.meta.dirname, 'dist-web'),
+    outDir: out,
     emptyOutDir: true,
     rollupOptions: {
       input: {
@@ -28,7 +28,7 @@ export default defineConfig({
   },
   test: {
     root: import.meta.dirname,
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
     testTimeout: 60_000,
   },
 });

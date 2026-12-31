@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ack, connect, database, setup } from './table-fixture.ts';
+import { ack, connect, database, mapClosed, setup } from './table-fixture.ts';
 import { colors } from '@vtt/shared/table/protocol.ts';
 import { slotChange, slotLimit, type SlotChange } from '@vtt/shared/table/slots.ts';
 
@@ -13,7 +13,7 @@ function update(client: Client, id: string, change: SlotChange, revision = get(c
   return client.send({ type: 'slots', id, revision, change });
 }
 
-it('accepts only levels 1–9, excluding cantrips (SRD 5.1 pp. 100–101), and validates all nine capacities', async () => {
+it('В формате v1 девять кругов, герою доступны круги I–VI, заговор не занимает ячейку (SRD 5.1, с. 100–101)', async () => {
   const { gm, code, player } = await setup();
   const id = ack(await player.send({ type: 'join', code, ...hero })).id!;
   expect(slotChange.safeParse({ kind: 'spend', level: 1, current: 7 }).success).toBe(false);
@@ -26,13 +26,14 @@ it('accepts only levels 1–9, excluding cantrips (SRD 5.1 pp. 100–101), and v
   }
   expect(await update(player, id, spend(1))).toEqual(denied);
   expect(get(gm, id)).toBeUndefined();
-  ack(await update(player, id, set(slotLimit, 0, 0, 0, 0, 0, 0, 0, 1)));
-  ack(await update(gm, id, spend(9)));
-  expect(await update(player, id, spend(9))).toEqual(denied);
+  for(const high of [7,8,9]) expect(await update(player,id,set(...Array(high-1).fill(0),1))).toEqual({type:'reject',reason:'invalid'});
+  ack(await update(player, id, set(slotLimit, 0, 0, 0, 0, 1)));
+  ack(await update(gm, id, spend(6)));
+  expect(await update(player, id, spend(6))).toEqual(denied);
   expect(await update(gm, id, spend(2))).toEqual(denied);
   expect(await update(gm, id, { kind: 'restore', level: 1 })).toEqual(denied);
   expect(get(player, id)).toEqual({ revision: 2, levels: [
-    { level: 1, current: slotLimit, max: slotLimit }, { level: 9, current: 0, max: 1 },
+    { level: 1, current: slotLimit, max: slotLimit }, { level: 6, current: 0, max: 1 },
   ] });
 });
 
@@ -75,16 +76,15 @@ it('isolates private slot traffic, authorizes the owner and GM, and revokes the 
   ack(await update(gm, id, spend(1)));
   expect([tv.traffic.length, other.traffic.length]).toEqual(before);
   ack(await gm.send({ type: 'curtain', closed: true }));
-  expect(await update(player, id, spend(1), 2)).toEqual({ type: 'reject', reason: 'paused' });
-  expect(player.view.tokens).toEqual([]);
+  ack(await update(player, id, spend(1), 2));
+  mapClosed(player, { curtain: true });
   ack(await gm.send({ type: 'curtain', closed: false }));
   expect(get(player, id)).toEqual(get(gm, id));
-  const pin = ack(await guest.send({ type: 'recover' })).pin!;
-  ack(await gm.send({ type: 'transfer', id, pin }));
-  expect(get(guest, id)).toEqual({ revision: 2, levels: [{ level: 1, current: 2, max: 3 }] });
+  ack(await guest.send({ type: 'returnHero', code, nickname: hero.name }));
+  expect(get(guest, id)).toEqual({ revision: 3, levels: [{ level: 1, current: 1, max: 3 }] });
   expect(await update(player, id, spend(1))).toEqual(denied);
   ack(await update(guest, id, spend(1)));
-  expect(get(gm, id)?.levels[0]?.current).toBe(1);
+  expect(get(gm, id)?.levels[0]?.current).toBe(0);
   for (const client of [tv, other]) expect(JSON.stringify(client.traffic)).not.toContain('"slots"');
   for (const msg of gm.traffic) {
     if (msg.type === 'view') expect(JSON.stringify(msg.view.preview)).not.toContain('"slots"');

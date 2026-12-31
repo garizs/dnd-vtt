@@ -4,50 +4,51 @@ import { assertBattleMap, battlePhone } from '../../spikes/server/battle-phone.t
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { cols, rows } from '../../packages/shared/src/table/protocol.ts';
 import { withOfflinePwa } from '../../spikes/server/pwa-fixture.ts';
+import { testId } from '../../packages/shared/src/table/test-ids.ts';
+import { hands, hurt, showScene } from '../../spikes/server/master.ts';
+import {
+  heroTitle, hitPointsAre, openMenu, openTable, sheetId, sheetTab,
+} from '../../spikes/server/sheet-page.ts';
+import { atTable, battle, battleHitPoints, hud } from '../../spikes/server/hud.ts';
 
 const require = createRequire(resolve(import.meta.dirname, '../../spikes/package.json'));
 const { chromium } = require('playwright');
 const sharp = require('sharp');
 let stage = 'параметры запуска';
 
-async function invitation(gm, launch) {
+async function invitation(stand, launch) {
   stage = 'вход мастера и загрузка карты';
+  const { page: gm } = stand.gm;
   await gm.goto(launch);
   const image = await sharp({ create: { width: cols * 64, height: rows * 64, channels: 3, background: '#344844' } })
     .png().toBuffer();
   const map = { format: 0.3, image: image.toString('base64'),
     resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: cols, y: rows }, pixels_per_grid: 64 } };
-  await gm.getByTestId('map-file').setInputFiles({
-    name: 'Поле.dd2vtt', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(map)),
-  });
-  await gm.getByText('Сетка из Universal VTT').waitFor();
-  await gm.getByTestId('calibration-save').click();
-  await gm.locator('.tile-layer img[src^="blob:"]').first().waitFor();
+  await showScene(stand, 'Поле', { name: 'Поле.dd2vtt', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(map)) });
+  await gm.getByTestId(testId('map-tile')).first().waitFor();
   stage = 'приглашение мастера';
-  await gm.getByRole('button', { name: /^Пригласить/ }).click();
-  await gm.getByTestId('lobby-start').click();
-  await gm.getByTestId('lobby').getByText('Вход с одобрением').waitFor();
-  const code = await gm.locator('.invitation strong').innerText();
+  await gm.getByTestId(testId('invite-open')).click();
+  const code = await gm.getByTestId(testId('invite-code')).innerText();
   assert(/^\d{4}$/.test(code));
+  await gm.keyboard.press('Escape');
   return code;
 }
 
-async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, url, origin }) {
+async function rehearsal(stand, { origin: table, gm: secret }, code, { warm, cold, url, origin }) {
   // Provision the synthetic save once, while the HTTPS site is still available.
   // Human fighter 1 (PHB 2014 pp. 31, 71). Temporary HP absorb damage first (p. 198).
   stage = 'подготовка героя';
   const hero = { v: 1, id: 'test', name: 'Мира', created: true, raceId: 'human',
     classes: [{ classId: 'fighter', level: 1 }], hp: { current: 9, temp: 2 }, notes: 'Личный дневник' };
   const picker = warm.waitForEvent('filechooser');
-  await warm.getByRole('button', { name: /Загрузить героя/ }).tap();
+  await warm.getByRole('button', { name: /Открыть файл/ }).tap();
   await (await picker).setFiles({ name: 'hero.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hero)) });
-  await warm.getByRole('dialog').getByRole('button', { name: /Добавить копи/ }).tap();
   await warm.getByRole('button', { name: 'Скрыть', exact: true }).tap();
   const saved = () => {
     const { currentId, chars } = JSON.parse(localStorage.getItem('dnd-sheet-v1')).state;
@@ -88,48 +89,40 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   async function reopen() {
     // cold closes the HTTPS server and restarts Chromium on the same temporary profile.
     const page = await cold('granted', observe);
-    await page.locator('.topbar').getByText(hero.name, { exact: true }).waitFor();
+    await heroTitle(page, hero.name).waitFor();
     await battlePhone(page);
     return page;
   }
   async function checkMap(page) {
-    await page.getByTestId('sheet-connected').waitFor();
-    const tile = page.getByTestId('table-map').locator('.tile-layer img[src^="blob:"]').first();
+    await atTable(page);
+    const tile = battle(page).getByTestId(testId('map-tile')).first();
     await tile.waitFor();
     assert(await tile.evaluate(async img => { await img.decode(); return img.naturalWidth > 1; }));
     assert(tiles > 0 && page.url() === url && !failed);
   }
   async function checkHero(page, hp) {
-    const health = await page.getByTestId('hud-hp').isVisible() ? page.getByTestId('hud-hp')
-      : page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Хиты', exact: true }) });
-    await health.getByText(String(hp), { exact: true }).waitFor();
-    const current = await page.evaluate(saved);
-    assert(current.id === original.id && current.notes === hero.notes && current.hp.current === hp && current.hp.temp === 0);
+    const inBattle = await battle(page).isVisible();
+    await (inBattle ? battleHitPoints(page, hp) : hitPointsAre(page, hp)).waitFor();
+    // The hero of the table lives at the table. The one at home waits as he was.
+    assert.deepEqual(await page.evaluate(saved), original);
     assert(page.url() === url && !failed);
   }
   async function damage(amount, current) {
-    const health = gm.locator('.list .row').filter({ hasText: hero.name }).getByTestId('health-button');
-    await health.click();
-    await gm.getByTestId('health-amount').fill(String(amount));
-    await gm.getByTestId('health-apply').click();
-    await health.filter({ hasText: current + '/' }).waitFor();
+    await hurt(stand, hero.name, amount);
+    assert.equal(stand.gm.ear.view.tokens.find(t => t.name === hero.name).health.current, current);
   }
 
   stage = 'холодный запуск без WAN';
   const page = await reopen();
-  await page.getByTestId('sheet-open-session').tap();
-  await page.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
-  await page.getByTestId('sheet-address').fill(new URL(table).host);
-  await page.getByTestId('sheet-code').fill(code);
-  stage = 'подключение и одобрение';
-  await page.getByTestId('sheet-join').tap();
-  await page.getByTestId('sheet-session').getByTestId('lobby-waiting').waitFor();
-  await gm.getByTestId('lobby-request').getByText(hero.name, { exact: true }).waitFor();
+  await openTable(page);
+  await page.getByTestId(testId('sheet-session')).waitFor();
+  await page.getByTestId(testId('sheet-address')).fill(new URL(table).host);
+  await page.getByTestId(testId('sheet-code')).fill(code);
   assert(tiles === 0);
-  await gm.getByTestId('lobby-accept').click();
-  await gm.keyboard.press('Escape');
+  stage = 'вход без одобрения';
+  await page.getByTestId(testId('sheet-join')).tap();
   stage = 'тайл карты и подтверждённые хиты';
-  await page.getByTestId('sheet-session').waitFor({ state: 'hidden' });
+  await page.getByTestId(testId('sheet-session')).waitFor({ state: 'hidden' });
   await assertBattleMap(page);
   await checkMap(page);
   await damage(5, 6);
@@ -139,25 +132,38 @@ async function rehearsal(gm, { origin: table, gm: secret }, code, { warm, cold, 
   await damage(2, 4);
   tiles = 0;
   const resumed = await reopen();
-  await resumed.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
+  await sheetTab(resumed, 'Бой').tap();
   await checkMap(resumed);
   await checkHero(resumed, 4);
   assert(joins === 1 && logins >= 1 && sockets >= 2);
   stage = 'сохранение и выход';
-  await resumed.getByTestId('hud-sheet').tap();
-  await resumed.getByTestId('sheet-open-session').tap();
-  await resumed.getByTestId('sheet-session').getByTestId('sheet-disconnect').tap();
-  await resumed.getByRole('button', { name: 'Сохранить и выйти' }).tap();
-  await resumed.getByTestId('sheet-connected').waitFor({ state: 'hidden' });
+  await hud(resumed, 'sheet');
+  await openTable(resumed);
+  const session = resumed.getByTestId(testId('sheet-session')), ready = resumed.waitForEvent('download');
+  await session.getByTestId(sheetId('hero-save')).tap();
+  // Taken at once: the folder of downloads goes away together with this browser.
+  const file = { name: 'Мира.dnd.json', mimeType: 'application/json', buffer: await readFile(await (await ready).path()) };
+  await session.getByTestId(testId('sheet-disconnect')).tap();
+  await resumed.getByTestId(testId('sheet-exit')).tap();
+  await resumed.getByTestId(testId('next-phone')).waitFor({ state: 'hidden' });
   const before = sockets;
   stage = 'автономный запуск после выхода';
   const left = await reopen();
-  await left.locator('.bottomnav').getByText('Бой', { exact: true }).tap();
-  await checkHero(left, 4);
-  assert.equal(await left.getByTestId('sheet-join').count(), 0);
-  await left.getByTestId('sheet-open-session').tap();
-  await left.getByRole('dialog', { name: 'Подключиться к столу' }).waitFor();
-  await left.getByTestId('sheet-join').waitFor();
+  await sheetTab(left, 'Бой').tap();
+  await hitPointsAre(left, 9).waitFor();
+  assert.deepEqual(await left.evaluate(saved), original);
+  stage = 'герой со стола из файла без сети';
+  await openMenu(left);
+  await left.getByTestId(sheetId('hero-file')).setInputFiles(file);
+  await left.getByTestId(sheetId('hero-replace')).tap();
+  await left.getByTestId(sheetId('hero-file-card')).waitFor({ state: 'detached' });
+  await hitPointsAre(left, 4).waitFor();
+  const home = await left.evaluate(saved);
+  assert(home.id === original.id && home.notes === hero.notes && home.hp.current === 4 && home.hp.temp === 0);
+  assert.equal(await left.getByTestId(testId('sheet-join')).count(), 0);
+  await openTable(left);
+  await left.getByTestId(testId('sheet-session')).waitFor();
+  await left.getByTestId(testId('sheet-join')).waitFor();
   assert(sockets === before);
 }
 
@@ -184,9 +190,10 @@ async function run(dist, source) {
         args: ['--no-proxy-server', '--disable-background-networking', '--host-resolver-rules=EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'] });
       const gm = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       gm.setDefaultTimeout(10_000);
-      const code = await invitation(gm, table.launch);
+      const stand = hands(gm, { origin: table.origin, key: table.gm });
+      const code = await invitation(stand, table.launch);
       stage = 'первая загрузка HTTPS PWA и установка service worker';
-      await withOfflinePwa(dist, fixture => rehearsal(gm, table, code, fixture), cwd);
+      await withOfflinePwa(dist, fixture => rehearsal(stand, table, code, fixture), cwd);
     } finally {
       try { await browser?.close(); }
       finally {
@@ -201,7 +208,7 @@ async function run(dist, source) {
 
 try {
   await run(process.argv[2], process.argv[3]);
-  console.log('Готово. EXE и отдельная HTTPS PWA без WAN, одобрение, тайлы, хиты, переподключение и автономный выход.');
+  console.log('Готово. EXE и отдельная HTTPS PWA без WAN, вход сразу, тайлы, хиты, переподключение и автономный выход.');
 } catch (error) {
   // A browser exception can include the launch ticket, room code or an endpoint.
   const line = error.stack?.match(/pwa\.mjs:(\d+):/)?.[1];
