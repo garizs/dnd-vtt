@@ -72,21 +72,24 @@ jobs:
           retention-days: 7
 
   release:
-    # The owner's decision of 31 December: the browser rehearsals of the test job do not hold this release.
-    # Put test back here together with the fix of repeat-e2e.
-    needs: windows
+    # Once, by the owner's decision of 31 December: publish the build of 5f7f0b1 that has passed smoke and browser checks
+    # in run 52888146956. The next commit puts back needs: [test, windows] and the artifact of its own run.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     concurrency: publish-windows
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: windows-x64
+          run-id: 52888146956
+          github-token: ${{ github.token }}
       - name: Publish only a tested build of the current main
         env:
           GH_TOKEN: ${{ github.token }}
-          SHEET_SHA: ${{ needs.windows.outputs.sheet }}
+          SHEET_SHA: 0f8289f4bf62a44894f6ea6dc179f746e2d150ac
         run: |
           sha256sum --check DndVtt-win-x64.zip.sha256
           if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) != "$GITHUB_SHA" ]]; then
@@ -94,7 +97,7 @@ jobs:
             exit 0
           fi
           gh release create "windows-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --repo "$GITHUB_REPOSITORY" --target 5f7f0b18894d4f0bbc72d3d4a694a7939185ed60 --latest \
             --title "DndVtt для Windows x64 · сборка $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             --notes "Распакуйте архив и откройте Запуск.txt. EXE без цифровой подписи. Встроенный лист содержит каталог SRD. [Исходники листа](https://github.com/garizs/dnd-sheet/tree/$SHEET_SHA)." \
             DndVtt-win-x64.zip DndVtt-win-x64.zip.sha256
