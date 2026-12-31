@@ -1,5 +1,5 @@
 /**
- * Grid detection prototype (ТЗ, раздел 4 «Порядок определения сетки», шаги 2–5).
+ * Finds the grid drawn on a map.
  * Pure functions over a grayscale image so the same code runs in a Web Worker and in Node tests.
  *
  * Image analysis: thin-line filter → column/row sums per band (3 bands per axis, weighted by
@@ -45,12 +45,12 @@ export interface ImageEstimate {
   confidence: number;
 }
 
-/** Below this the map is treated as a map without a grid (ТЗ, раздел 4, шаг 5). */
+/** Below this the map is treated as a map without a grid. */
 export const CONFIDENCE_MIN = 0.25;
 /** Search range for visible printed lines, in original pixels. */
 export const CELL_MIN_PX = MIN_PRINTED_CELL_PX;
 export const CELL_MAX_PX = 400;
-/** Analysis size (ТЗ, раздел 4, шаг 4). */
+/** Analysis size. */
 export const ANALYSIS_MAX_SIDE = 4096;
 
 const RESPONSE_CLAMP = 0.2;
@@ -336,7 +336,7 @@ export function analyzeImage(img: GrayImage, scale: number, scaleY = scale): Ana
       }
     }
     if (!peak) break;
-    // Harmonic suppression: prefer p/k when it keeps ≥ 85 % of the peak. The ТЗ names ½ and ⅓;
+    // Harmonic suppression: prefer p/k when it keeps ≥ 85 % of the peak. ½ and ⅓ are the usual ones;
     // checking every k (finest first) also catches JPEG blocks whose peak lands on 8 × prime.
     // The candidate's level is the mean of A at q, 2q … kq = peak, which is steadier than A(q) alone
     // on faint grids and does not depend on noisy lags beyond the peak.
@@ -429,7 +429,7 @@ export function detectGrid(input: DetectInput): GridGuess {
   const img = an.estimate;
   const hint = hintFromFilename(name, W, H);
   const imageOk = img.confidence >= CONFIDENCE_MIN;
-  // With no visible lines keep the established 30–400 px fallback (ТЗ §4).
+  // With no visible lines keep the established 30–400 px fallback.
   const divisors = imageOk ? divisorCandidates(W, H, CELL_MIN_PX, CELL_MAX_PX) : divisorCandidates(W, H);
   const drift = (pitch: number) => Math.abs(pitch - img.cellPx) * Math.max(W, H) / pitch;
 

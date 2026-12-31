@@ -5,7 +5,7 @@ import { inBounds, sameCell, type Cell, type Grid } from './protocol.ts';
 import { hasRelief, type Relief, type ReliefKind } from './relief.ts';
 import { onGrid, type Part, type Terrain, type Wall } from './terrain.ts';
 
-/* The picture has turned out to be of another scale: docs/terrain.md, «Импорт и масштаб». The printed cells lie where they lay, only
+/* The picture has turned out to be of another scale: docs/rules/terrain.md, «Сетка и масштаб». The printed cells lie where they lay, only
  * the feet in them are other ones, and so are the cells of the table. What is drawn on the picture keeps its place there. */
 
 type Board = Pick<Grid, 'cols' | 'rows'>;

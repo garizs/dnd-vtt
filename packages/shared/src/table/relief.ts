@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { revealedCells } from './fog.ts';
 import { span } from './footprint.ts';
 import type { Cell, Grid, Token } from './protocol.ts';
-// Which transitions let a figure through is explained in docs/terrain.md.
+// Which transitions let a figure through is explained in docs/rules/terrain.md, «Высоты и края».
 export {
   compileRelief, edgeKey, excludedCell, heightKey, reliefFits, reliefStep, spansExcluded, spansRelief,
 } from '@garizs/dnd-core/geometry/relief';

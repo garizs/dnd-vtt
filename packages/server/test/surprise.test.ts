@@ -63,7 +63,7 @@ it('К-3. Бдительный в сознании сохраняет первы
   ack(await step());
 });
 
-// PHB RU, с. 189, правило 8.5.
+// PHB RU, с. 189.
 it('застигнутый на первом ходу не ходит и не действует, а его товарищ — как обычно', async () => {
   const { gm, player, guest, mira, ivar, begin, step } = await ambush(['mira', 'ivar', 'goblin'], ['mira']);
   await begin();

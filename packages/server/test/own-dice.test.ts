@@ -49,7 +49,7 @@ async function table({ kind = 'veteran', path, own = 'hand' as const, ...options
   };
 }
 
-// M-13, dice.md. PHB RU, с. 173 и 196.
+// PHB RU, с. 173 и 196.
 it('атака и урон своими кубиками: число вне границ ничего не тратит, прибавку добавляет стол', async () => {
   const { gm, player, tv, guest, turn, swing, ask, roll, hero, foe } = await table();
   await turn(hero);
@@ -467,7 +467,7 @@ it('инициатива: прибавку знает лист, гость на�
   ack(await enter(gm, foe, { kind: 'physical', total: 999 }));
 });
 
-// around-combat.md. Сложность и ответы знает только ГМ, бой просьбы не ждёт.
+// Сложность и ответы знает только ГМ, бой просьбы не ждёт.
 it('ГМ просит проверку: каждый бросает сам, чужих итогов и сложности не видит никто', async () => {
   const { gm, player, guest, tv, turn, roll, hero, friend, foe, act } = await table();
   await turn(foe);

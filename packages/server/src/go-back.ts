@@ -8,7 +8,7 @@ import { bindingFields, campaignFields, dropAssets, everyone, sceneFields, token
 import { currentScene, freshHero, partyChanged, syncParty, trimAside, type Campaign, type Scene } from './locations.ts';
 import { baseOf } from './rest.ts';
 
-/* A return to a save: docs/rework/saves.md. The fight, the hit points and the sheets come from the save. The
+/* A return to a save: docs/rules/saves.md. The fight, the hit points and the sheets come from the save. The
  * phones, the name of the campaign and whoever has joined since stay as they are now: see `back` in fields.ts.
  * Nothing sent before the return may act after it, so every counter is above both of its former values. */
 

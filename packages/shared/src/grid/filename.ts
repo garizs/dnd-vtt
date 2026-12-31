@@ -1,5 +1,5 @@
 /**
- * Grid hints from the file name (ТЗ, раздел 4, шаг 2): «C x R» (10–200 cells) and «NNNpx» / «NNNppi».
+ * Grid hints from the file name: «C x R» (10–200 cells) and «NNNpx» / «NNNppi».
  * A «C x R» hint is accepted only if W/C and H/R agree within 2 %.
  */
 export interface FilenameHint {
@@ -41,7 +41,7 @@ export function gcd(a: number, b: number): number {
   return a;
 }
 
-/** Common sizes go first (ТЗ, раздел 4, шаг 3). */
+/** Common sizes go first. */
 export const COMMON_CELL_PX = [70, 100, 128, 140, 150, 200, 256, 300];
 
 /** Divisors of gcd(width, height) in 30–400 px: exported maps have an integer number of pixels per cell. */

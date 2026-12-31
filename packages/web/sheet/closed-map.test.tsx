@@ -77,7 +77,7 @@ it('сбор на бой под занавесом остаётся на экр�
   expect([muster, ways[0]![1], muster].map(show)).toEqual(Array(3).fill([false, true, null]));
 });
 
-/* В-45: экран боя приходит со сбором, сразу, и держится, пока занавес прячет карту. */
+/* Экран боя приходит со сбором, сразу, и держится, пока занавес прячет карту. */
 it('бой зовёт лист к себе от сбора до конца', () => {
   const show = phone(), called = (frame: Partial<View>) => { show(frame); return box.told.called; };
   const calling = { initiativeCall: { entries: {} } as View['initiativeCall'] }, muster = { muster: {} as View['muster'] };
@@ -111,7 +111,7 @@ it.each([['лист читается', ''], ['лист не загрузился
   expect([box.told.seated, typeof box.told.commit]).toEqual([true, 'function']);
 });
 
-/* The owner, В-46: between fights the player has the same screen as in a fight. */
+/* The owner: between fights the player has the same screen as in a fight. */
 it('между боями открыта та же карта, пока герой на ней стоит', () => {
   const show = phone(), hero = { id: 'h', kind: 'hero', movement: { speed: 30, spent: 0 } } as View['tokens'][number], here = { tokens: [hero] };
   const open = [false, true, null];
@@ -123,7 +123,7 @@ it('между боями открыта та же карта, пока геро
     { ...here, aside: ['h'] }].map(show)).toEqual(Array(2).fill(off));
 });
 
-/* В-45: экран боя один и у того, чей герой погиб: до сбора, на сборе, в бою. */
+/* Экран боя один и у того, чей герой погиб: до сбора, на сборе, в бою. */
 it('погибший герой: сбор инициативы не уводит с экрана боя', () => {
   const show = phone(), dead = { id: 'h', kind: 'hero', defeated: true, movement: { speed: 30, spent: 0 } } as View['tokens'][number], here = { tokens: [dead] };
   expect([here, { ...here, ...gathering }, { ...here, ...fight }].map(f => show(f)[1])).toEqual([true, true, true]);
@@ -162,7 +162,7 @@ it('стол назвал по ключу места копию: телефон 
     .toEqual([['c.k', 'copy', 'Мира 2', 'Аня'], ['c.h', 'mira', 'Мира', 'Аня']]);
 });
 
-/* В-21: the window of a new level comes by the word of the GM, not by what was open before the place was closed. */
+/* The window of a new level comes by the word of the GM, not by what was open before the place was closed. */
 const grown = (more: object) => ({ sheet: { characterId: 'mira', build: 'b', revision: 0, root: 'c/h', level: 5, ...more } as unknown as View['sheet'] });
 
 it('окно повышения не открывается само после того, как место закрыли', () => {
@@ -213,7 +213,7 @@ it('место закрыли: карты и боя нет, и слова не �
   expect(told()).toEqual([false, true, true, true]);
 });
 
-/* В-45: вопрос, который держит бой, зовёт на карту. Номер зова слышит лист, см. TableBridge.asked. */
+/* Вопрос, который держит бой, зовёт на карту. Номер зова слышит лист, см. TableBridge.asked. */
 const ask = (id: string, kind = 'save') => ({ id, kind, ...(kind === 'check' && { asked: true as const }), to: 'h', label: 'Концентрация', at: 0, choices: [] });
 const asks = (...prompts: ReturnType<typeof ask>[]): Partial<View> => ({ prompts });
 const calmly: Partial<View> = { tokens: [{ id: 'h', kind: 'hero', movement: {} }] as unknown as View['tokens'] };

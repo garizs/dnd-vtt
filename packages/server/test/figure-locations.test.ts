@@ -5,7 +5,7 @@ import { fits, footprint, sizeOf, tinyCapacity, type Figure } from '@vtt/shared/
 import { applyGroup, groupCollision } from '@vtt/shared/table/groups.ts';
 import { colors, defaultGrid, exampleSpeed, type Cell, type Token } from '@vtt/shared/table/protocol.ts';
 
-// PHB 2014 pp. 191–192. Tiny sharing and custom spaces use the table convention in §6.
+// PHB 2014 pp. 191–192. Tiny sharing and custom spaces use the table convention.
 function piece(x: number, y: number, size: Figure['size'] = 'medium', space?: number): Token {
   return {
     id: randomUUID(), kind: 'hero', name: 'Ада', portrait: null, color: colors[0], x, y,

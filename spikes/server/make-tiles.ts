@@ -1,5 +1,5 @@
 /**
- * Spike (в): cut a map into a pyramid of WebP 1024 px tiles (ТЗ, раздел 4 «Большие карты»).
+ * Cut a map into a pyramid of WebP 1024 px tiles.
  *
  *   pnpm --filter @vtt/spikes tiles --synthetic 8192 [--name synthetic-8k]
  *   pnpm --filter @vtt/spikes tiles --in "D:\maps\Big Map.jpg" --name bigmap [--quality 80]

@@ -404,7 +404,7 @@ function link({ mode, core, sheet, packs }) {
   remember('core', coreSources(core), rules.version);
   for (const repo of [vtt, sheet]) pin(repo, rules);
 
-  // 2. Components appear next to the rules with task U-02. They name the rules they were built with.
+  // 2. Components appear next to the rules. They name the rules they were built with.
   const ui = join(core, 'packages/ui');
   if (existsSync(join(ui, 'package.json'))) {
     since = performance.now();

@@ -1,5 +1,5 @@
 /**
- * Spike (а): HTTPS in the LAN via DuckDNS + Let's Encrypt DNS-01 (ТЗ, раздел 9 «HTTPS в домашней сети»).
+ * HTTPS in the LAN via DuckDNS + Let's Encrypt DNS-01.
  *
  *   pnpm --filter @vtt/spikes cert --domain <name> [--ip 192.168.x.y] [--staging] [--email you@example.com]
  *   pnpm --filter @vtt/spikes cert --domain <name> --update-ip     only move the A record to this PC's IP

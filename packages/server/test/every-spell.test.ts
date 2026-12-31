@@ -25,11 +25,11 @@ it('редактор содержит 477 заклинаний, на лист г
 });
 
 it('для проверенных героических заклинаний в реестре указаны дата и пример', () => {
-  const rows = new Map(readFileSync(join(import.meta.dirname, '../../../docs/rework/spec/spells-checked.tsv'), 'utf8')
+  const rows = new Map(readFileSync(join(import.meta.dirname, 'spells-checked.tsv'), 'utf8')
     .trim().split('\n').map(line => line.split('\t')).map(([id, ...rest]) => [id, rest]));
   expect(allowed.filter(s => !(rows.get(s.id)?.[0] && rows.get(s.id)?.[1])).map(s => s.id).sort())
     .toEqual([
-      // Раньше эти долгие заклинания вёл мастер. Их нет в реестре заключительных проверок вехи 4.
+      // Раньше эти долгие заклинания вёл мастер. Их нет в реестре заключительных проверок.
       'awaken', 'conjure-elemental', 'conjure-fey', 'create-undead', 'dream', 'infernal-calling', 'magic-jar',
       'phantom-steed', 'planar-ally', 'planar-binding', 'scrying', 'tiny-servant', 'wind-walk',
     ]);

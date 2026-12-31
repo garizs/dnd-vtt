@@ -25,7 +25,7 @@ function route(relief?: Relief, who = actor, end = target, waypoints?: Cell[], f
 }
 
 // Horizontal 5 ft steps and diagonal costs: PHB 2014 p. 192. The GM
-// defines the height, pass and slope types (docs/terrain.md).
+// defines the height, pass and slope types (docs/rules/terrain.md).
 it('routes around the marked face of a raised clearing and prefers stairs when they are shorter', () => {
   const detour = route(cliff);
   expect(detour.path?.cost).toBe(25);

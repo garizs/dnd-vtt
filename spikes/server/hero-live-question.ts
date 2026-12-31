@@ -1,5 +1,5 @@
 /**
- * В-45 «вопрос стола виден из листа» on the living stand of hero-live.ts: the player reads something in the sheet, his hero
+ * «вопрос стола виден из листа» on the living stand of hero-live.ts: the player reads something in the sheet, his hero
  * is hurt, and the table asks about his concentration. The question takes the phone to the map, the answer leads back.
  *
  *   node spikes/server/hero-live-question.ts     two minutes, the pictures are in the folder it names

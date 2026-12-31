@@ -31,7 +31,7 @@ try {
   const stand = hands(gm, { origin, key });
   await gm.goto(origin + '/gm#' + key);
   await gm.getByTestId(testId('next-gm')).waitFor();
-  // Mira of the mockups in a file: beside the public checkout there are no sources of the sheet to make her from.
+  // Mira of stand-heroes.ts in a file: beside the public checkout there are no sources of the sheet to make her from.
   const game = readFileSync(resolve(import.meta.dirname, 'mira.dnd.json'), 'utf8'), { name } = JSON.parse(game).character as { name: string }, mage = { name, file: { name: name + '.dnd.json' }, game };
   await battlePhone(sheet);
   await bringFile(sheet, origin + '/sheet/?code=' + stand.gm.ear.view!.invite!.slice(-4), mage, 'Лена');

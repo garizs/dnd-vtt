@@ -1,4 +1,4 @@
-/** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] [--loopback] · §13 */
+/** node spikes/server/mobile-resume-e2e.ts [standalone sheet build] [--loopback] */
 import { battlePhone } from './battle-phone.ts';
 import { strict as assert } from 'node:assert';
 import { on } from 'node:events';

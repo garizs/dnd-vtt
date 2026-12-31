@@ -1,4 +1,4 @@
-/** Grid detection off the main thread (ТЗ, раздел 4, шаг 4: Web Worker). */
+/** Grid detection off the main thread. */
 import { ANALYSIS_MAX_SIDE, detectGrid, rgbaToGray } from '@vtt/shared/grid/detect.ts';
 
 self.onmessage = async (e: MessageEvent<{ id: number; file: File; original?: { width: number; height: number } }>) => {

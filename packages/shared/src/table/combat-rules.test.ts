@@ -59,7 +59,7 @@ it('keeps a manually entered initiative total separate from generated rolls', ()
   }
 });
 
-// Table convention (§6). Revealing a group is one operation across both layers.
+// Table convention. Revealing a group is one operation across both layers.
 it('reveals a fourth tiny creature but rejects a fifth without revealing part of the group', () => {
   const tokens = Array.from({ length: 5 }, (_, n) => ({
     ...piece(n), hidden: n >= 3, figure: { size: 'tiny', side: 'enemy', facing: 0 } as const,

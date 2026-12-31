@@ -2,7 +2,7 @@
  * Run from the repository root after building @vtt/web.
  *   node spikes/server/capacity-e2e.ts                # one sheet + GM
  *   node spikes/server/capacity-e2e.ts --smoke-tv     # one sheet + display
- *   node spikes/server/capacity-e2e.ts --full         # §13, 11 Chromium contexts
+ *   node spikes/server/capacity-e2e.ts --full         # 11 Chromium contexts
  * The full probe exits with code 1 if either p95 exceeds the threshold.
  * Local browser rendering only. Test the LAN, phones and casting separately.
  */

@@ -1,6 +1,5 @@
 /**
- * Synthetic maps with a known grid, for testing the detector (ТЗ, раздел 14: эталонный набор
- * + синтетические карты). Texture = value noise of several octaves + random rooms with hard
+ * Synthetic maps with a known grid, for testing the detector. Texture = value noise of several octaves + random rooms with hard
  * edges (not aligned to the grid) + pixel noise; optional JPEG-like 8×8 blocking.
  */
 import type { GrayImage } from './detect.ts';

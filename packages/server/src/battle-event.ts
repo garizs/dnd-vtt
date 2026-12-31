@@ -387,7 +387,7 @@ export function shownBattle(event: CombatEvent, seat: Audience, view: View) {
     }
   }
   if (projected) {
-    // В-13. У существа на открытом столе виден только итог броска.
+    // У существа на открытом столе виден только итог броска.
     // Имя берём от объявленного действия, а не от наложения или применённой защиты.
     if (place) { projected.label=event.label; projected.cause='place'; projected.art=event.art; }
     const actor = view.tokens.find(t => t.id === event.actor);

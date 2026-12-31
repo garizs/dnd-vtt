@@ -1,6 +1,6 @@
 import type { SaveKind, SaveRow } from '@vtt/shared/table/saves.ts';
 
-/* Which saves stay and which go: docs/rework/saves.md, «Сколько хранить». Only lists in and out: no disk and no clock here.
+/* Which saves stay and which go: docs/rules/saves.md, «Сколько хранить». Only lists in and out: no disk and no clock here.
  * Hours and days are counted by play, not by the calendar: neither a month without a game nor the GM preparing alone
  * pushes the former games out. */
 

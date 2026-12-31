@@ -14,7 +14,7 @@ export function fearLimit(actor: Token, visible: readonly Token[], alternating =
   const held = leashes(actor.effects).flatMap(({ from, feet }) =>
     visible.filter(t => t.id === from && !t.hidden).map(t => ({ keeper: spaceOf(t), feet })));
   if (!feared.length && !flee.length && !held.length) return;
-  // The table handles fear of an undisclosed source privately (spec §7).
+  // The table handles fear of an undisclosed source privately.
   const threats = visible.filter(t => feared.includes(t.id) && !t.hidden && t.id !== actor.id).map(t => spaceOf(t));
   if (!threats.length && !flee.length && !held.length) return;
   const away = (at: Cell, threat: Space) => gap(spaceOf(actor, at), threat, alternating);

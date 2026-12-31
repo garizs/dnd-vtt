@@ -1,4 +1,4 @@
-// The three heroes of the mockups as files of the real sheet. The sources of the sheet lie beside this
+// The heroes of stand-heroes.ts as files of the real sheet. The sources of the sheet lie beside this
 // checkout. They are read with the SRD alone: the sheet inside the table knows nothing of other books,
 // and a hero counted by a fuller catalogue would be another hero for the table.
 import { execFileSync } from 'node:child_process';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 import { heroProfile, type HeroProfile } from '@vtt/shared/table/profile.ts';
+import { standHeroes } from './stand-heroes.ts';
 
 export type StandHero = {
   id: string; name: string;
@@ -20,7 +21,6 @@ type Hero = { id: string; name: string; slotsUsed: number[]; spells: { id: strin
 /** Spells this hero has prepared besides the usual ones, with every slot unspent. */
 export type Prepared = Readonly<Record<string, { classId: string; ids: readonly string[] }>>;
 const slash = (path: string) => path.replaceAll('\\', '/');
-const mockups = slash(resolve(import.meta.dirname, '../../docs/rework/mockups/battle-src/heroes.ts'));
 
 /** The sheet of a neighbouring checkout, as a module of this program. srd: with the books of the table alone.
  * The client of the table finds it by the name it is packed under. */
@@ -40,7 +40,6 @@ export async function openSheet(srd: boolean, sheet = resolve(import.meta.dirnam
       name: 'srd-heroes', enforce: 'pre',
       async resolveId(source, importer, options) {
         const from = importer && slash(importer);
-        if (from === mockups && source === '../rules/character') return slash(join(sheet, 'src/rules/character.ts'));
         const found = await this.resolve(source, from?.startsWith(book + '/') ? home + from.slice(book.length) : importer, { ...options, skipSelf: true });
         return found && (generated(slash(found.id)) ?? found);
       },
@@ -58,7 +57,7 @@ export async function openSheet(srd: boolean, sheet = resolve(import.meta.dirnam
 export async function sheetHeroes(sheet?: string, prepared: Prepared = {}): Promise<StandHero[]> {
   const { load, close } = await openSheet(true, sheet);
   try {
-    const { heroes } = await load<{ heroes: Record<string, Hero> }>(mockups);
+    const { blankCharacter } = await load<{ blankCharacter(): object }>('/src/rules/character.ts');
     const { writeHeroFile } = await load<{ writeHeroFile(hero: Hero): string }>('/src/table/heroFile.ts');
     const { exportFile } = await load<{ exportFile(text: string, name: string): Promise<void> }>('/src/state/download.ts');
     const { heroProfile: derive } = await load<{ heroProfile(hero: Hero, sheet: undefined, items: true): unknown }>('/src/table/profile.ts');
@@ -68,7 +67,7 @@ export async function sheetHeroes(sheet?: string, prepared: Prepared = {}): Prom
     const shared: File[] = [];
     Object.assign(navigator, { canShare: () => true, share: async ({ files }: { files: File[] }) => { shared.push(...files); } });
     const ready: StandHero[] = [];
-    for (const drawn of Object.values(heroes)) {
+    for (const drawn of standHeroes<Hero>(blankCharacter)) {
       const { classId, ids } = prepared[drawn.id] ?? { ids: [] }, fresh = ids.filter(id => !drawn.spells.some(s => s.id === id));
       const hero = !classId ? drawn : { ...drawn, slotsUsed: drawn.slotsUsed.map(() => 0),
         spells: [...drawn.spells, ...fresh.map(id => ({ id, classId, prepared: true }))] };

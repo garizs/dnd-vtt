@@ -121,7 +121,7 @@ const silent = (raws: string[], ...words: string[]) => { for (const raw of raws)
 // Удар из завесы раненый чувствует, а кто ударил, где он стоит и что выбросил, не знает никто, кроме мастера.
 it('враг из тумана: урон и промах видны над героем, а сам враг, его имя и бросок нет', async () => {
   const { gm, hero, foe, strike, raw, events, out } = await smoke([cell]);
-  // В-55. В тумане атакующий тоже не видит героя.
+  // В тумане атакующий тоже не видит героя.
   dice(2,11);
   ack(await strike());
   const mark = { actor: '', unseen: true, label: 'Удар из завесы' };

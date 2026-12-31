@@ -173,7 +173,7 @@ it('shows and sends the habits of the player', () => {
   expect(pressed({ dice: 'self', chase: 'ask' })).toEqual(['self', 'ask']);
 });
 
-// В-13. PHB RU p. 203: the damage asks about the concentration at once, and its window lies over the map with the outcome.
+// PHB RU p. 203: the damage asks about the concentration at once, and its window lies over the map with the outcome.
 it('в окне следующего броска виден исход прошлого, и так два раза подряд', () => {
   const save = { kind: 'physical', total: 11 } as const, feed = createCombatFeeds('play');
   const gas = ask({ id: uuid(7), kind: 'save', label: 'Ядовитый газ', ability: 'con', event: undefined, target: undefined, plan: planD20({ kind: 'save', label: 'Спасбросок', bonus: 2 }) });
@@ -276,7 +276,7 @@ it('tells who else is throwing now', () => {
   expect(draw(signsUnder({ ...edge, tokens: edge.tokens.map(token => ({ ...token, x: 0 })) })(lev))).toContain('data-side="left"');
 });
 
-// В-45. На открытой карте спрашивает она сама, в листе только метка. Карта закрыта: вопрос целиком в листе.
+// На открытой карте спрашивает она сама, в листе только метка. Карта закрыта: вопрос целиком в листе.
 it('в листе от вопроса метка, а без карты он сам, проверка же всегда ждёт меткой', () => {
   const held: Prompt = { id: call, kind: 'save', to: mira, label: 'Дребезги', ability: 'con', at: 0, plan: planD20({ kind: 'save', label: 'Дребезги', bonus: 2 }), choices: [{ id: 'roll' }] };
   const check: Prompt = { ...held, id: goblin, kind: 'check', asked: true, label: 'Внимательность', ability: undefined }, props = { send: nothing, disabled: false, onCall: nothing };

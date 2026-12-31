@@ -16,7 +16,7 @@ const hero: Token = {
 const grid = { cols: 3, rows: 3 };
 
 // PHB 2014 pp. 191–192 / SRD 5.1 p. 92. Check the physical dimensions
-// independently of the pathfinder. Tiny shares one anchor by agreement (§6).
+// independently of the pathfinder. Tiny shares one anchor by agreement.
 it('places every size on the five-foot grid, including custom gargantuan figures', () => {
   const widths = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
   for (const size of figure.shape.size.options) {

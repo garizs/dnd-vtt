@@ -20,7 +20,7 @@ export function fitGrid(size: Size, settings: Omit<Grid, 'cols' | 'rows'>): Grid
   return grid.safeParse({ ...settings, ...dimensions(size, settings) }).data ?? null;
 }
 
-// docs/terrain.md, § «Импорт и масштаб». Offer 10 ft for unlabelled
+// docs/rules/terrain.md, «Сетка и масштаб». Offer 10 ft for unlabelled
 // artwork. Preserve saved settings and explicit dimensions from the file.
 export function suggestedFeet(initial: Grid | undefined, method: GridGuess['method']) {
   return initial ? initial.printedFeet ?? feetPerCell : method === 'filename' ? feetPerCell : 10;

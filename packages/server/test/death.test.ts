@@ -51,7 +51,7 @@ async function table(options: Parameters<typeof battle>[0] = {}) {
   };
 }
 
-// PHB RU, с. 198, правило 5.11.
+// PHB RU, с. 198.
 it('гоблин на нуле погибает сам, очередь его пропускает, отмена возвращает всё', async () => {
   const { gm, tv, foe, friend, hero, put, turn, add, names, shoot, advance, undo } = await table();
   await put(foe, 8, 4);
@@ -102,7 +102,7 @@ it('с гоблином кончаются его концентрация и з
   expect(token(gm, foe).defeated).toBeFalsy();
 });
 
-// Пример M-18. PHB RU, с. 197, правила 5.5 и 5.7: любой урон на нуле — провал, урон не меньше максимума — смерть.
+// Пример M-18. PHB RU, с. 197: любой урон на нуле — провал, урон не меньше максимума — смерть.
 it.each([[60, { ok: 1, fail: 1 }], [27, { ok: 1, fail: 3 }]])('«Огненный шар» по герою на нуле, максимум %i', async (max, expected) => {
   const { gm, player, hero, friend, foe, health, put, saves } = await table();
   await put(friend, 10, 4);
@@ -165,7 +165,7 @@ it.each(['стол', 'вручную', 'прежний лист'])('Сопрот
   expect(names(hero)).toContain('Сопротивление');
 });
 
-// PHB RU, с. 197, 212 и 291, правило 5.2. Спасбросок от смерти — тоже спасбросок.
+// PHB RU, с. 197, 212 и 291. Спасбросок от смерти — тоже спасбросок.
 it('спасбросок от смерти считает «Благословение» и истощение, а 1 и 20 решает сама грань', async () => {
   const { gm, player, hero, friend, health, turn, add, saves } = await table();
   await turn(hero);
@@ -323,7 +323,7 @@ it('спасбросок героя в тумане не знают ни ТВ, �
   expect(token(tv, hero).deathSaves).toEqual({ ok: 0, fail: 1 });
 });
 
-// PHB RU, с. 197, правило 5.9.
+// PHB RU, с. 197.
 it('мёртвого не поднимает ни лечение мастера, ни заклинание, ни лист, а только правка мастера', async () => {
   const { gm, player, guest, hero, friend, foe, health, turn, saves } = await table();
   await turn(friend);
@@ -374,7 +374,7 @@ it('погибший вчера и поднятый дома возвращае�
   }
 });
 
-// PHB RU, с. 197, правило 5.10. Медицина Лии +4, Мудрость гоблина −1.
+// PHB RU, с. 197. Медицина Лии +4, Мудрость гоблина −1.
 it('первая помощь: Сл 10, действие уходит при любом исходе, бросок героя виден всем, моба — только исход', async () => {
   const { gm, player, guest, tv, hero, friend, foe, health, put, turn, aid, names, saves, undo } = await table();
   await put(friend, 2, 5);
@@ -491,7 +491,7 @@ it('стабильного видят ТВ и чужие телефоны, а с
   expect(player.view.atHand).toEqual([{ id: friend, name: 'Ивар', x: 2, y: 5 }]);
 });
 
-// PHB RU, с. 197–198, правило 5.6.
+// PHB RU, с. 197–198.
 it('стабильный через к4 часа приходит в себя с 1 хитом, а урон снимает стабильность', async () => {
   const { gm, hero, friend, health, put, aid, names, saves } = await table();
   const wait = async (minutes: number) => ack(await gm.send({ type: 'time', minutes }));
@@ -537,7 +537,7 @@ it('PHB RU, с. 198, 227. Защита от смерти оставит хит, 
   expect(token(g.gm, g.foe).effects?.some(e => e.key === 'death-ward')).toBe(true);
 });
 
-// PHB RU, с. 198, правило 5.12.
+// PHB RU, с. 198.
 it('добивая мечом, герой решает, убить или оглушить, вопрос переживает перезапуск', async () => {
   const path = database(), game = await table({ path });
   const { foe, hero, login } = game;

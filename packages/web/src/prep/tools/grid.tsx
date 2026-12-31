@@ -24,7 +24,7 @@ const lineColors = [
   { value: '#ffffff', name: msg('Белые') }, { value: '#101418', name: msg('Чёрные') }, { value: '#ffcd72', name: msg('Золотые') },
   { value: '#68dcca', name: msg('Бирюзовые') }, { value: '#ff8869', name: msg('Красные') },
 ];
-/** How maps are usually drawn: docs/terrain.md, «Импорт и масштаб». */
+/** How maps are usually drawn: docs/rules/terrain.md, «Сетка и масштаб». */
 const scales = [5, 10, 15, 20];
 /** Without a map. */
 export const bare = 'none';

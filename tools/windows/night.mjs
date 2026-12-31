@@ -134,7 +134,7 @@ async function personal(p, { warm, cold }) {
   assert.equal(p.file.character.notes, p.initial.notes);
   if (process.argv.includes('--heroes')) {
     mkdirSync(join(shots, 'heroes'), { recursive: true });
-    // The heroes of the kit are for anybody, see gm-kit.mjs.
+    // These files may be given to anybody, so they have no diary.
     writeFileSync(join(shots, 'heroes', p.name + '.dnd.json'), JSON.stringify({ ...p.file, character: { ...p.file.character, notes: '' } }));
   }
   assert(p.file.character.spells.some(spell => spell.id === p.spell), p.name + ': нет заклинания в файле');

@@ -66,7 +66,7 @@ it('uses declared sides even when token kinds disagree and applies the rough sur
   expect(planMove([actor, opponent], actor, null, at(1), false, grid).reason).toBe('occupied');
 });
 
-// Table convention, spec §6. Tiny creatures share a square with up to three other Tiny creatures.
+// Table convention. Tiny creatures share a square with up to three other Tiny creatures.
 it('agrees with placement at every tiny capacity, ignoring the moving token and the other visibility layer', () => {
   const actor = piece('actor', 0, 0, 'tiny');
   const tokens = [actor, { ...piece('secret', 1), hidden: true }];

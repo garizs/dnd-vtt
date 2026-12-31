@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { feetPerCell } from './distance.ts';
 
-// Universal VTT 0.2/0.3 (.dd2vtt, .df2vtt, .uvtt), docs/spec.md §§4, 10.
+// Universal VTT 0.2/0.3 (.dd2vtt, .df2vtt, .uvtt).
 // Check file.size or the upload limit before reading the file into a string.
 export const maxUvttBytes = 160 * 1024 * 1024;
 const maxPoints = 50_000;

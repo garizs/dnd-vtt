@@ -4,7 +4,7 @@ import { creatures } from '@garizs/dnd-core/data/creatures';
 import { library } from '@garizs/dnd-core/engine/library';
 import { describe, expect, it } from 'vitest';
 
-/* Договор 5 вехи 4. Отличия заклинаний, мобов и умений лежат в данных Core, код не называет их по имени.
+/* Отличия заклинаний, мобов и умений лежат в данных Core, код не называет их по имени.
  * Что называл раньше, записано в fixtures/names.json: файл, имя и сколько раз. Список только убывает: новое имя роняет проверку,
  * а убранное надо вычеркнуть. Записывать туда новое нельзя, для отличия заводят поле в записи. */
 const root = join(import.meta.dirname, '../../../..');

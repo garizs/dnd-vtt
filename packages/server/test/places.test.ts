@@ -173,7 +173,7 @@ it('о скрытом месте знает мастер, а открытое и
   expect([player, guest, tv].map(client => names(client))).toEqual([['Лава'], ['Лава'], ['Лава']]);
 });
 
-// PHB RU, с. 224; правило 2.11.
+// PHB RU, с. 224.
 it('аура замедляет стоящих внутри, своих не трогает и в журнал не пишет', async () => {
   const { gm, tv, player, guest, hero, friend, foe, cast, own, speed, put, undo } = await table();
   await cast(foe, 'spirit-guardians', { exempt: [foe, friend] });

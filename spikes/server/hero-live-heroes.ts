@@ -45,8 +45,7 @@ export const emptyOnPurpose: Readonly<Record<string, string>> = {
   portrait: 'на снимках знак класса; портрет ставит live(путь, { portraits: true })',
 };
 
-/** Where the table says the words of a player aloud already now, before S-17. Only in these places: the same word anywhere
- * else is a leak. S-17 decides which of them stay. */
+/** Where the table says the words of a player aloud. Only in these places: the same word anywhere else is a leak. */
 export const saidAloud: readonly { to: 'gm' | 'everyone'; word: string; where: RegExp; what: string }[] = [
   { to: 'everyone', word: mark('mira-rapier-name'), where: /^view\/view\/(?:preview\/)?outcome\/label$/, what: 'своё название оружия в минуту удара' },
   { to: 'gm', word: mark('mira-rapier-name'), where: /^view\/view\/(?:heroTurn\/attacks\/#\/name|log\/#\/.+)$/, what: 'своё название оружия в ход героя и в журнале' },

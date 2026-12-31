@@ -34,7 +34,7 @@ async function table(options: Parameters<typeof battle>[0] = {}) {
 }
 const parts = (client: Client, id: string) => Object.keys(client.view.studies![id]!).filter(key => !['ways', 'kind', 'speed', 'none', 'like'].includes(key)).sort();
 
-// TCE RU, с. 148: зверь ПО 1/4, Сл 10. Ступени +5 и +10 — examine.md.
+// TCE RU, с. 148: зверь ПО 1/4, Сл 10. Ступени +5 и +10: docs/rules/combat.md, «Осмотр врага».
 it('осмотр стоит действия и открывает ровно то, что выпало: 9, 10, 15 и 20', async () => {
   const { gm, tv, player, guest, hero, foe, turn, study, learn, note } = await table();
   expect(player.view.studies![foe]).toEqual({ kind: 'Зверь', ways: [{ key: 'lore', skill: 'survival', bonus: 4 },
@@ -240,7 +240,7 @@ it('своего призванного зверя хозяин не изуча�
   // Числа своего спутника открыты группе.
   expect(token(guest, pet.id).enemy).toMatchObject({ hp: { mode: 'exact' }, ac: pet.stats!.ac });
   expect(JSON.stringify(tv.view.studies ?? {})).toBe('{}');
-  // В его ход у хозяина та же дуга: spec/04-screens.md, «Призванное существо».
+  // В его ход у хозяина та же дуга.
   ack(await play(player, hero, /Приказ/));
   await turn(pet.id);
   expect(player.view.battle?.find(row => row.id === pet.id)?.cards.some(card => card.art === 'mob:bite' && !card.reason), JSON.stringify(player.view.battle?.map(b => [b.id === pet.id, b.cards.map(c => [c.name, c.reason])]))).toBe(true);

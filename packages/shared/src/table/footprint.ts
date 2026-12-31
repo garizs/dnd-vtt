@@ -16,7 +16,7 @@ export const figure = z.strictObject({
   size: z.enum(geometry.sizes),
   side: z.enum(['party', 'enemy', 'neutral']),
   facing: z.int().min(0).max(359),
-  // The upper limit for gargantuan figures is a table convention, §6.
+  // The upper limit for gargantuan figures is a table convention.
   space: z.int().min(4).max(8).optional(),
 }).refine(f => f.space === undefined || f.size === 'gargantuan');
 export type Figure = z.infer<typeof figure>;
@@ -58,7 +58,7 @@ export function fullyVisible(t: Token, grid: Bounds, open?: ReadonlySet<number>)
 export const overlaps = (t: Token, other: Token, at?: Cell) => geometry.overlaps(spaceOf(t, at), spaceOf(other));
 export const swarm = (t: Token) => !!t.stats?.creature?.shares || sharesSpace(t.stats?.creature?.srd);
 /** One of the two is a body and they lie in one place. That happens to whoever has died there, and nobody else gets onto a body:
- * docs/rework/around-combat.md, «Тела». */
+ * docs/rules/combat.md, «Тела». */
 export const onBody = (t: Token, other: Token) => (!!t.defeated || !!other.defeated) && !t.away && !other.away && other.id !== t.id && overlaps(t, other);
 // A hero who is not on the map yet takes no cell and needs none. A swarm and anybody else stand in one while both are alive.
 export function canPlace(tokens: readonly Token[], t: Token, at: Cell = t) {

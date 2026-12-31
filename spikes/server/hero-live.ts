@@ -1,5 +1,5 @@
 /**
- * The living stand of S-17 «Герой за столом и дома»: the real server in a process of its own, a base of its own, and in
+ * The living stand of a hero at the table and at home: the real server in a process of its own, a base of its own, and in
  * one browser the GM, the television, two phones of 390 × 844 with the sheet of the table (the SRD alone) and the
  * personal sheets of the players with every book, at an address of their own.
  *
@@ -29,11 +29,7 @@
  *   asGm                                  any command of the GM that has no step here
  *
  * «Новый уровень» has a way of its own: hero-live-level.ts. A fight over any open window of the sheet: hero-live-windows.ts.
- *
- * TO BE WRITTEN by whoever accepts S-17, when the program has the buttons:
- *   earlier       «Прежние версии» of the hero
- *   giveDiary     the diary comes to another phone of the same player
- * When S-17 decides whose words may be said aloud, saidAloud in hero-live-heroes.ts follows it.
+ * Whose words may be said aloud is listed in saidAloud of hero-live-heroes.ts.
  */
 import { spawn, fork, type ChildProcess } from 'node:child_process';
 import { strict as assert } from 'node:assert';

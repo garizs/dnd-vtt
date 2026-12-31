@@ -298,7 +298,7 @@ try {
   await panel('export').click();
   const bytes = readFileSync(await (await downloading).path());
   assert(!bytes.includes(key), 'Ключ мастера в архиве');
-  // Decided on 24 December, docs/rework/open.md: the notes of a player go into every copy. No screen but his own is told them, see frames below.
+  // Decided on 24 December, docs/decisions.md: the notes of a player go into every copy. No screen but his own is told them, see frames below.
   assert(bytes.includes(hero.notes), 'Архив потерял заметки игрока');
   await panel('import').setInputFiles({ name: 'test.zip', mimeType: 'application/zip', buffer: bytes });
   await panel('select').filter({ hasText: 'копия' }).click();

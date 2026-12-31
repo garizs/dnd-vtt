@@ -146,7 +146,7 @@ it('says beside the feet that the hero crawls', () => {
   expect(renderToStaticMarkup(<MovementMeter left={30} max={30} />)).not.toContain('ui-move-note');
 });
 
-/* The owner, В-46: between fights the same map, without a queue, a price and the end of the turn. */
+/* The owner: between fights the same map, without a queue, a price and the end of the turn. */
 it('gives between fights the sheet, the things and the arc that is closed instead of ending the turn', () => {
   const calm = { acting: false, onActs: nothing, onSheet: nothing, onItems: nothing }, free = table({}, { turn: null, initiative: undefined });
   const pad = mode(free, { calm });

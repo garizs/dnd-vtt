@@ -1,5 +1,5 @@
 /**
- * В-45 «в бою у игрока всегда экран боя» on the living stand of hero-live.ts: something is open in the sheet when the GM
+ * «в бою у игрока всегда экран боя» on the living stand of hero-live.ts: something is open in the sheet when the GM
  * calls to a fight. It leaves the screen at once, the fight is played with the finger, and afterwards it is there again.
  *
  *   node spikes/server/hero-live-windows.ts     two minutes, the pictures are in the folder it names

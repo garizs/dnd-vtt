@@ -14,8 +14,8 @@ export function diceOf(text: string): (Dice | { fixed: number })[] | undefined {
     return dice.map(({ n, d }, i) => ({ n, d, ...(!i && flat && { plus: flat }) }));
   } catch { return; }
 }
-/** The GM's own place. It strikes for every cell and at the start of a turn, like the ready ones (rule 14.1). A trap has
- * gone off on the step (rule 14.6), and the start of a turn is nothing to it.
+/** The GM's own place. It strikes for every cell and at the start of a turn, like the ready ones: docs/rules/combat.md, «Места на поле». A trap has
+ * gone off on the step, and the start of a turn is nothing to it.
  * The formula has been checked: see the command. */
 export function customPlaced({ name, art, damage, save, condition: state, difficult, heavy, closed, height, trap }: CustomPlace): Placed {
   const effects: Effect[] = [

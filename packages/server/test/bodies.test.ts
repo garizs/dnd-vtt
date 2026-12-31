@@ -5,7 +5,7 @@ import type { Cell } from '@vtt/shared/table/protocol.ts';
 import { battle, token } from './battle-fixture.ts';
 import { ack } from './table-fixture.ts';
 
-// Решение владельца, around-combat.md, «Тела»: по телу убитого нельзя ни пройти, ни встать на него. Рой делит клетку, пока жив: SRD 5.1, с. 389.
+// Решение владельца, docs/decisions.md, «Бой»: по телу убитого нельзя ни пройти, ни встать на него. Рой делит клетку, пока жив: SRD 5.1, с. 389.
 const kill = { kind: 'damage', amount: 999 } as const;
 async function table(kind: string) {
   const game = await battle({ kind }), { gm, hero } = game;

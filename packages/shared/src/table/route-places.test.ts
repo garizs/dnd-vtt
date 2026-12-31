@@ -121,7 +121,7 @@ it('adds the difficult ground of a place to the painted one, and looks at the he
   expect(fly(lava(cell(1)), { ...flying, effects: fromFlags('hero', { prone: true }) }).hazards).toMatchObject([{ count: 1 }]);
 });
 
-// The owner's decision, rule 2.4: nobody walks over a body. A hero at zero hit points is alive.
+// The owner's decision, docs/decisions.md: nobody walks over a body. A hero at zero hit points is alive.
 it('a body closes the way for everybody, a hero at zero does not', () => {
   const start = hero({ y: 0 }), grid = lane(3);
   const walk = (others: Token[], actor = start, turn: string | null = actor.id) => route(actor, cell(2), [], { grid, others, turn });

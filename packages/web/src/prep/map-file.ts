@@ -33,7 +33,7 @@ export async function gridFor(source: CalibrationSource, signal: AbortSignal, lo
   // is no cell found on it either, only a step that fits without a remainder.
   const blank = method === 'none' || method === 'divisor', { grid } = scaleGrid(source, { ...found, ...looks(look) }, blank ? feetPerCell : suggestedFeet(undefined, method));
   if (!grid) throw new MapReadError(msg('Карту не удалось разделить на клетки: проверьте размер картинки.'));
-  // Nothing on the picture tells the scale: docs/terrain.md, «Импорт и масштаб», offers ten feet and leaves the choice to the GM.
+  // Nothing on the picture tells the scale: docs/rules/terrain.md, «Сетка и масштаб», offers ten feet and leaves the choice to the GM.
   const { printedFeet: feet } = grid, cells = feet && feet / feetPerCell;
   const scale = feet && msg`Клетка рисунка принята за ${feet} футов, это ${cells} × ${cells} игровые. Если на карте 5 футов, поменяйте.`;
   const note = blank ? msg('Клеток на картинке не нашлось, сетка поставлена примерно: одна клетка — 5 футов. Если клетки там нарисованы, нажмите «Подогнать под рисунок».') : scale;

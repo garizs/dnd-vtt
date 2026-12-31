@@ -97,7 +97,7 @@ const reach = z.int().min(0).max(999).optional();
 
 const imageHash = z.string().regex(/^[0-9a-f]{64}$/);
 // Editor convenience for demo tokens and older saves, not a monster stat.
-// Example speed from docs/spec.md §6, PHB 2014 ch. 9, pp. 190–192.
+// Example speed, PHB 2014 ch. 9, pp. 190–192.
 export const exampleSpeed = 30;
 export const maxGroup = 12;
 /** Мест в группе. Считаются те, кто играет сейчас: погибшие и те, кто не с нами, места не занимают. */

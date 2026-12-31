@@ -96,7 +96,7 @@ for (const later of [false,true]) it('Ячейка кары расходуетс
     expect(last().id).not.toBe(id);
   }
   ack(await gm.send({ type: 'undo', id }));
-  // Спека 02, § 6. После другого действия оплаченная атака не возвращает цену.
+  // После другого действия оплаченная атака не возвращает цену.
   expect(slots()).toBe(later ? 3 : 4);
   expect(!!token(gm,hero).actions?.bonus).toBe(later);
   expect(player.view.sheet!.resources[0]!.used).toBe(later ? 3 : 2);

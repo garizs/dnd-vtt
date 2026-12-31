@@ -1,5 +1,5 @@
 /**
- * Tile pyramid of WebP 1024 px tiles, levels 1, ½, ¼… (ТЗ, раздел 4 «Большие карты»).
+ * Tile pyramid of WebP 1024 px tiles, levels 1, ½, ¼….
  * Level 0 is full resolution; level L has scale 1 / 2^L. The last level fits into one tile.
  */
 export interface PyramidLevel {

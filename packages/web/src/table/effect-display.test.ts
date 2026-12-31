@@ -21,7 +21,7 @@ const table = (effects: ActiveEffect[], more: Partial<View> = {}): View => ({
   tokens: [mira, norin, wolf].map(t => ({ ...t, effects: effects.filter(e => e.on === t.id) })), ...more,
 });
 describe('what acts on a creature', () => {
-  it('В-44. На себе одна строка для концентрации и прибавки, отдельная для чужого заклинания', () => {
+  it('На себе одна строка для концентрации и прибавки, отдельная для чужого заклинания', () => {
     const self = { ...bless, on: 'norin' };
     const another = { ...bless, on: 'norin', from: 'mira', uid: 'other', concentration: 'else' };
     const scene = table([self, hold, another], { fogRevision: 0 }), phone = { ...scene, fogRevision: undefined, self: 'norin' };

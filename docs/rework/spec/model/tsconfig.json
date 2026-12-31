@@ -1,2 +1,0 @@
-{ "compilerOptions": { "strict": true, "noEmit": true, "module": "ESNext", "moduleResolution": "Bundler", "target": "ES2022", "skipLibCheck": true, "types": [],
-  "paths": { "@garizs/dnd-core/*": ["../../../../packages/shared/node_modules/@garizs/dnd-core/dist/*"] } }, "files": ["types.ts", "cases.ts"] }

@@ -15,7 +15,6 @@
     "cert": "node server/cert.ts",
     "tiles": "node server/make-tiles.ts",
     "grid": "node server/grid-cli.ts",
-    "summary": "node server/summary.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
     "lab:build": "pnpm --filter @vtt/web build && pnpm run build"
   },

@@ -8,7 +8,7 @@ import { currentScene, fromFormer, type Campaign } from './locations.ts';
 import { aboutOf, fights } from './moments.ts';
 import { answer, momentWord, savedRow, stepAt, wait, whyNoCopy } from './saves-api.ts';
 
-/* Back to a save on the spot, docs/rework/saves.md. The present game becomes a save first, and until the last step is
+/* Back to a save on the spot, docs/rules/saves.md. The present game becomes a save first, and until the last step is
  * written it is what the table plays: whatever fails on the way, nothing is lost. */
 
 const gone = 'Этого сохранения уже нет';

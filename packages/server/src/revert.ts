@@ -657,7 +657,7 @@ function settle(current: Campaign, draft: Campaign, main: string, spent: Readonl
       if (actor && !still) {
         actor.position = { ...actor.position, x:token.x, y:token.y };
         // Цена на фигуре и в снимке исполнителя не может расходиться. Тот,
-        // кто уже действовал снова, сохраняет прежнюю оплату (§ 6).
+        // кто уже действовал снова, сохраняет прежнюю оплату.
         const paid = prior?.engine?.actors[token.id];
         if (paid && spent.has(token.id)) {
           actor.slots = paid.slots;

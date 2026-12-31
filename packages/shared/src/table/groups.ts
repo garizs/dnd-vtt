@@ -34,7 +34,7 @@ export function mobGroups(tokens: readonly Token[]) {
   return groups;
 }
 
-// PHB 2014 pp. 191–192 for space. Tiny capacity is a table convention (§6).
+// PHB 2014 pp. 191–192 for space. Tiny capacity is a table convention.
 // Hidden and public layers can overlap. Moving the whole group onto either
 // layer must also catch a collision *between* two members of a mixed group.
 export function groupCollision(tokens: readonly Token[], members: ReadonlySet<string>, hidden: boolean): Cell | undefined {
