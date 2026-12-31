@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кубики и проверки · Стол ГМа</title>
+<meta name="description" content="Свой бросок, тайный бросок и просьба «киньте Внимательность»."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html" aria-current="page">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Бой</p><h1>Кубики и проверки</h1><p class="lead">Свой бросок, тайный бросок и просьба «киньте Внимательность».</p>
+<h2 id="бросить-самому">Бросить самому</h2>
+<figure><button class="shot" type="button" data-big="dice"><img src="img/dice.webp" alt="Инструмент «Кубики»." loading="lazy"></button><figcaption>Инструмент «Кубики».</figcaption></figure>
+<p><kbd>G</kbd>. Нажмите готовый кубик или впишите формулу: 1к20+5, 2к6+1к4. Рядом преимущество и помеха.</p>
+<ul><li><b>Только мне:</b> видите только вы.</li><li><b>Всем:</b> бросок покажет телевизор.</li></ul>
+<p>Последние броски остаются в окне и в журнале.</p>
+<h2 id="попросить-проверку">Попросить проверку</h2>
+<p>Инструмент «Проверка» слева, значок с вопросом.</p>
+<ol><li>Выберите, что проверяем.</li><li>Отметьте, кого просите: одного, нескольких, всех.</li><li>Сложность необязательна. Без неё стол просто покажет итог.</li></ol>
+<p>На телефоне появится «ГМ просит проверку» с готовым бонусом, игроку остаётся бросить. Кто не отвечает, за того есть <span class="ui">Бросить за игрока</span>.</p>
+<h2 id="игрок-бросает-сам">Игрок бросает сам</h2>
+<p>Между боями у него кнопка «Проверка» со списком навыков. В бою спрятаться и помочь можно со страницы общих действий.</p>
+<p>Бросок игрока может быть открытым или только для вас двоих.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="places.html"><span>Раньше</span>Опасные места</a><a href="legends.html"><span>Дальше</span>Легендарные враги и логово</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#бросить-самому">Бросить самому</a></li><li><a href="#попросить-проверку">Попросить проверку</a></li><li><a href="#игрок-бросает-сам">Игрок бросает сам</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

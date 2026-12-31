@@ -54,6 +54,8 @@ const named = ({ gm }: Stand, name: string): Token => {
 /** Выбрать фигуру на карте мастера: у неё открываются быстрые правки. */
 export async function chooseFigure(stand: Stand, name: string): Promise<Locator> {
   const { page } = stand.gm, table = find(page, 'next-gm'), { id, x, y } = named(stand, name), quick = part(page, 'quick');
+  // Стол сообщает клетку раньше, чем экран её нарисует: щёлкать рано, пока фигура не там.
+  await table.locator(`[data-token="${id}"][data-at="${x}:${y}"]`).first().waitFor({ state: 'attached' });
   if (!await table.locator(`[data-token="${id}"][data-selected]`).count()) await clickAt(stand.gm, table, { x, y });
   await quick.waitFor();
   return quick;
@@ -117,14 +119,18 @@ export async function beginFight({ gm }: Stand) {
   await until('бой начался', () => gm.ear.view!.initiative);
 }
 /** Мастер передаёт ход дальше: моба кнопкой, героя «Пропустить», которое переспрашивает. */
-export async function passTurn({ gm }: Stand) {
-  const before = gm.ear.view!.initiative!.revision, skip = part(gm.page, 'bench').locator('[data-part=skip]');
+export async function passTurn({ gm: { page, ear } }: Stand) {
+  const { turn, initiative } = ear.view!, before = initiative!.revision, moved = () => ear.view!.initiative!.revision !== before;
+  const bench = part(page, 'bench'), skip = part(bench, 'skip');
+  // Стол сообщает новый ход раньше, чем экран его нарисует: на прежней панели ещё кнопка прошлого. Изгнанного на поле нет, он только в очереди.
+  await turnAt(page, turn!).or(part(page, 'queue').locator(`[data-id="${turn}"][data-now]`)).first().waitFor({ state: 'attached' });
   if (await skip.isVisible()) {
     await skip.click();
-    await gm.page.waitForTimeout(350);
-    if (gm.ear.view!.initiative!.revision === before) await skip.click();
-  } else await part(gm.page, 'bench').locator('[data-part=next]').click();
-  await until('ход дальше', () => gm.ear.view!.initiative!.revision !== before);
+    await page.waitForTimeout(350);
+    // Ход мог перейти и сам. Кнопка следующего ещё не переспрашивает, лишнего хода это нажатие не передаст.
+    if (!moved()) await skip.and(page.locator('[data-sure]')).click({ timeout: 3000 }).catch(() => {});
+  } else await part(bench, 'next').click();
+  await until('ход дальше', moved);
 }
 /** Ячейки героя, сколько осталось из скольких, как их видит мастер. */
 export function slotsLeft(stand: Stand, name: string): string {

@@ -72,24 +72,19 @@ jobs:
           retention-days: 7
 
   release:
-    # Once, by the owner's decision of 31 December: publish the build of 5f7f0b1 that has passed smoke and browser checks
-    # in run 52888146956. The next commit puts back needs: [test, windows] and the artifact of its own run.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     concurrency: publish-windows
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: windows-x64
-          run-id: 52888146956
-          github-token: ${{ github.token }}
       - name: Publish only a tested build of the current main
         env:
           GH_TOKEN: ${{ github.token }}
-          SHEET_SHA: 0f8289f4bf62a44894f6ea6dc179f746e2d150ac
+          SHEET_SHA: ${{ needs.windows.outputs.sheet }}
         run: |
           sha256sum --check DndVtt-win-x64.zip.sha256
           if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) != "$GITHUB_SHA" ]]; then

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import type { Cell } from '@vtt/shared/table/protocol.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
 import { find } from './find.ts';
@@ -15,21 +15,28 @@ export const atTable = (page: Page) => battle(page).or(page.getByTestId(sheetId(
 /** The field itself, from the first cell to the last. */
 export const battleField = (page: Page) => page.locator('[data-part=cells]');
 
+/** The table takes such a button away by itself, even between the look and the finger. What is waited for after it is the proof. */
+async function tapIfThere(button: Locator) {
+  if (await button.isVisible()) await button.tap({ timeout: 3000 }).catch(() => {});
+}
+
 /** From the sheet to the map or back, by the same touches as a player's. No DOM or state shortcuts. */
 export async function hud(page: Page, where: 'map' | 'sheet') {
   const tabs = sheetTabs(page), field = battle(page), turn = uprightHint(page).getByRole('button', { name: 'Открыть лист' });
   await field.or(tabs).or(turn).filter({ visible: true }).first().waitFor();
   if (where === 'map') {
-    if (await tabs.isVisible()) await sheetTab(page, 'Бой').tap();
+    await tapIfThere(sheetTab(page, 'Бой'));
     const marks = page.locator('[data-part=to-battle]');
     await field.or(marks).first().waitFor();
-    if (await marks.isVisible()) await marks.tap();
+    await tapIfThere(marks);
     return field.waitFor({ state: 'attached' });
   }
   if (await tabs.isVisible()) return;
   if (await turn.isVisible()) await turn.tap();
   else await heroBadge(field).tap();
-  if (!await tabs.isVisible()) await page.getByRole('dialog').getByRole('button', { name: /^(?:Открыть лист|Хиты и отметки)$/ }).tap();
+  const enter = page.getByRole('dialog').getByRole('button', { name: /^(?:Открыть лист|Хиты и отметки)$/ });
+  await tabs.or(enter).filter({ visible: true }).first().waitFor();
+  if (!await tabs.isVisible()) await enter.tap();
   await tabs.waitFor();
 }
 
@@ -38,7 +45,7 @@ export async function battleTile(page: Page, name: string | RegExp) {
   await hud(page, 'map');
   const field = battle(page), tile = field.getByRole('button', { name }).first(), pages = field.getByRole('navigation').locator('[data-key]');
   const calm = field.getByRole('button', { name: 'Действия', exact: true });
-  if (await calm.isVisible()) await calm.tap();
+  await tapIfThere(calm);
   for (let i = 0; !await tile.isVisible() && i < await pages.count(); i++) {
     await pages.nth(i).tap();
     await page.waitForTimeout(300);

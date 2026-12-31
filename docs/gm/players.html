@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подключить игроков · Стол ГМа</title>
+<meta name="description" content="Игрок сканирует QR, выбирает героя и сразу сидит за столом. Одобрять никого не нужно."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html" aria-current="page">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Начало</p><h1>Подключить игроков</h1><p class="lead">Игрок сканирует QR, выбирает героя и сразу сидит за столом. Одобрять никого не нужно.</p>
+<h2 id="окно-игроки">Окно «Игроки»</h2>
+<p>Кнопка <span class="ui">Игроки</span> стоит слева под инструментами. Справа QR, код из четырёх цифр и адрес. <span class="ui">Показать QR на ТВ</span> выводит их на общий экран, <span class="ui">Убрать QR с ТВ</span> убирает. Войти по коду можно и без показа, в том числе посреди боя и под заставкой.</p>
+<figure><button class="shot" type="button" data-big="lobby"><img src="img/lobby.webp" alt="Окно «Игроки»: слева герои и кнопки, справа QR и код." loading="lazy"></button><figcaption>Окно «Игроки»: слева герои и кнопки, справа QR и код.</figcaption></figure>
+<p>В бою телевизор занят картой, поэтому опоздавшему покажите QR со своего монитора. Камера не справляется? Продиктуйте адрес с портом и четыре цифры.</p>
+<aside class="warn"><b>Важно.</b> Телефон и компьютер должны быть в одной сети. Гостевая сеть часто не пускает устройства друг к другу.</aside>
+<h2 id="как-входит-игрок">Как входит игрок</h2>
+<div class="phones"><figure><button class="shot" type="button" data-big="enter"><img src="img/enter.webp" alt="Телефон: вход за стол" loading="lazy"></button><figcaption>Первый экран по QR</figcaption></figure><figure><button class="shot" type="button" data-big="check"><img src="img/check.webp" alt="Телефон: проверка героя" loading="lazy"></button><figcaption>Проверка героя и ник</figcaption></figure></div>
+<div class="scroll"><table><thead><tr><th>Способ</th><th>Когда</th></tr></thead><tbody><tr><th>Герой из файла</th><td>Основной. Файл сделан в личном листе: меню героя, «Сохранить в файл».</td></tr><tr><th>Вернуться к герою</th><td>Игрок уже играл: другой телефон, другой браузер, новый адрес. Нужен ник или имя героя.</td></tr><tr><th>Быстрый герой</th><td>Лист на бумаге. Имя, портрет, скорость. Хиты и броски человек ведёт сам.</td></tr><tr><th>Взять свободного героя</th><td>Готовый герой, за которого никто не играет.</td></tr><tr><th>Создать героя с листом</th><td>По шагам прямо за столом, числа считаются сами.</td></tr></tbody></table></div>
+<p>После входа на том же телефоне игрок возвращается сам, достаточно открыть страницу.</p>
+<h2 id="что-в-строке-героя">Что в строке героя</h2>
+<ul><li><span class="ui">Сохранить в файл</span> отдаёт героя целиком с хитами и вещами этой минуты. Дневник и заметки сохраняет сам игрок со своего телефона.</li><li><span class="ui">Дать золото</span> кладёт монеты в кошелёк героя. Отменяется в журнале.</li><li><span class="ui">Не с нами</span> убирает героя с карты и из очереди, но оставляет в кампании. <span class="ui">Снова с нами</span> возвращает, в бою он бросит инициативу.</li><li><span class="ui">Пересадить</span> даёт этому телефону другого героя.</li><li><span class="ui">Закрыть место</span> отключает телефон. Героя сможет взять любой игрок.</li></ul>
+<h2 id="герой-без-игрока">Герой без игрока</h2>
+<p><span class="ui">Новый герой</span> вверху окна создаёт героя без листа: имя, портрет, скорость. Вести его можете вы или любой игрок. Он встанет рядом с группой, а если идёт бой, бросит инициативу.</p>
+<h2 id="если-связь-пропала">Если связь пропала</h2>
+<p>Через десять секунд появится «нет связи» и знак у портрета. Бой идёт дальше: стол ждёт, только когда сейчас ход этого героя или вопрос к нему. <span class="ui">Веду я</span> передаёт героя вам, пока телефон не вернётся. Вернулся, и ожидание снимается само.</p>
+<h2 id="проверка-перед-игрой">Проверка перед игрой</h2>
+<p><span class="ui">Проверить связь и файлы</span> в этом же окне покажет, найдены ли карты, сколько места на диске и доходит ли телефон до стола. Если у компьютера несколько сетей, там же выбирают нужную: сменится только адрес в QR, код и места игроков останутся.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="screen.html"><span>Раньше</span>Экран мастера</a><a href="tv.html"><span>Дальше</span>Телевизор и показ</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#окно-игроки">Окно «Игроки»</a></li><li><a href="#как-входит-игрок">Как входит игрок</a></li><li><a href="#что-в-строке-героя">Что в строке героя</a></li><li><a href="#герой-без-игрока">Герой без игрока</a></li><li><a href="#если-связь-пропала">Если связь пропала</a></li><li><a href="#проверка-перед-игрой">Проверка перед игрой</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>

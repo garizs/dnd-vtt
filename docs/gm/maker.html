@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Свой моб · Стол ГМа</title>
+<meta name="description" content="Собрать врага с нуля или переделать книжного, испытать и поставить на карту."><meta name="theme-color" content="#0a1017">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#text">К тексту</a>
+<header class="bar"><a class="brand" href="index.html">Стол ГМа</a>
+<button class="find" type="button" data-find><span>Найти в руководстве</span><kbd>/</kbd></button>
+<a class="get" href="https://github.com/garizs/dnd-vtt/releases/latest">Скачать</a>
+<button class="burger" type="button" data-menu aria-expanded="false">Меню</button></header>
+<div class="page"><nav class="side" aria-label="Руководство"><h2>Начало</h2><ul><li><a href="start.html">Первая игра</a></li><li><a href="screen.html">Экран мастера</a></li><li><a href="players.html">Подключить игроков</a></li><li><a href="tv.html">Телевизор и показ</a></li></ul><h2>Подготовка</h2><ul><li><a href="scenes.html">Сцены и карта</a></li><li><a href="tools.html">Инструменты карты</a></li><li><a href="enemies.html">Враги на карте</a></li><li><a href="bestiary.html">Бестиарий</a></li><li><a href="maker.html" aria-current="page">Свой моб</a></li></ul><h2>Бой</h2><ul><li><a href="fight-start.html">Начало боя</a></li><li><a href="turn.html">Ход за врага и за игрока</a></li><li><a href="decisions.html">Стол ждёт решения</a></li><li><a href="edits.html">Хиты и состояния руками</a></li><li><a href="death.html">Ноль хитов и смерть</a></li><li><a href="places.html">Опасные места</a></li><li><a href="dice.html">Кубики и проверки</a></li><li><a href="legends.html">Легендарные враги и логово</a></li><li><a href="fight-end.html">Конец боя</a></li></ul><h2>Между боями</h2><ul><li><a href="rest.html">Отдых</a></li><li><a href="growth.html">Уровень, золото, время</a></li></ul><h2>Кампания</h2><ul><li><a href="log.html">Журнал и отмена</a></li><li><a href="saves.html">Сохранения и копии</a></li><li><a href="campaigns.html">Кампании и перенос</a></li><li><a href="rules.html">Правила стола</a></li></ul><h2>Игроку</h2><ul><li><a href="phone.html">Телефон в бою</a></li><li><a href="sheet.html">Герой дома и между боями</a></li></ul><h2>Справка</h2><ul><li><a href="keys.html">Клавиши</a></li><li><a href="help.html">Неполадки</a></li><li><a href="limits.html">Что стол считает, а что нет</a></li></ul></nav>
+<main id="text"><div class="cols"><article><p class="crumb">Подготовка</p><h1>Свой моб</h1><p class="lead">Собрать врага с нуля или переделать книжного, испытать и поставить на карту.</p>
+<p><span class="ui">Подготовка</span>, вкладка <span class="ui">Мои мобы</span>. <span class="ui">С нуля</span>, <span class="ui">Из файла</span> или <span class="ui">Взять из бестиария</span>. Ваши мобы общие для всех кампаний.</p>
+<figure><button class="shot" type="button" data-big="maker"><img src="img/maker.webp" alt="Конструктор: слева тело, посередине приём, справа готовая карточка." loading="lazy"></button><figcaption>Конструктор: слева тело, посередине приём, справа готовая карточка.</figcaption></figure>
+<h2 id="тело">Тело</h2>
+<p>Имя, цвет, размер, тип, КД, хиты или кости хитов, шесть характеристик. Ниже скорости (ходьба, полёт, плавание, лазание, копание), чувства, навыки, бонус мастерства, пассивная Внимательность, инициатива.</p>
+<p><b>Защита от урона:</b> нажимайте на вид урона, он меняется с обычного на сопротивление, иммунитет и уязвимость. Рядом иммунитет к состояниям. Портрет берётся из файла или из ваших портретов.</p>
+<h2 id="приём-по-шагам">Приём по шагам</h2>
+<p>Плюс вверху добавляет действие. Дальше сверху вниз:</p>
+<ol><li><b>Цена:</b> действие, бонусное, реакция, легендарное действие, без цены.</li><li><b>Запас:</b> сколько угодно, перезарядка на к6, несколько раз в день, за ячейку.</li><li><b>Куда:</b> одна цель, на себя, конус, линия, сфера, куб, цилиндр. Дальность и размер в футах.</li><li><b>Проверка:</b> бросок атаки, спасбросок цели или без проверки. Бонус и сложность стол предлагает по характеристике, можно вписать свои.</li><li><b>Урон:</b> кости, прибавка, вид. Частей может быть несколько. «Половина при успехе» для спасбросков.</li><li><b>Последствие:</b> состояние, на сколько, с каким спасброском.</li></ol>
+<p>Кубик внизу бросает приём для пробы.</p>
+<h2 id="мультиатака-заклинания-легенды">Мультиатака, заклинания, легенды</h2>
+<ul><li><b>Мультиатака:</b> наборы ударов. Нажмите ×0 под действием, оно войдёт в набор.</li><li><b>Заклинания:</b> выберите из каталога, чем платит моб: за ячейку, несколько раз в день, сколько угодно.</li><li><b>Легендарные действия и сопротивление:</b> включите и задайте, сколько их за раунд. См. <a href="legends.html">Легендарные враги</a>.</li><li><b>Особенности:</b> стая, против магии, регенерация, магическое оружие и другие, которые стол понимает.</li></ul>
+<h2 id="опасность">Опасность</h2>
+<p>Стол считает её по книге: три раунда, средний урон, область бьёт двоих. Нажмите на число, чтобы увидеть, из чего она сложилась и что не учтено. Можно поставить своё.</p>
+<h2 id="испытать">Испытать</h2>
+<p><span class="ui">Испытать</span> открывает бой с копией группы, а если её нет, против двойника. В кампании ничего не меняется. <span class="ui">Заново</span> начинает пробу сначала.</p>
+<h2 id="правки-уже-расставленных">Правки уже расставленных</h2>
+<p>Поменяли моба, который стоит в сценах? Стол предложит <span class="ui">Обновить</span> тех, кто остался прежним. Удаление моба с полки фигуры на картах не трогает.</p>
+<p>Мобов можно унести на другой компьютер: <span class="ui">В файл</span> у одного или <span class="ui">Всех в файл</span>.</p>
+<nav class="near" aria-label="Соседние страницы"><a href="bestiary.html"><span>Раньше</span>Бестиарий</a><a href="fight-start.html"><span>Дальше</span>Начало боя</a></nav></article><nav class="toc" aria-label="На этой странице"><b>На странице</b><ul><li><a href="#тело">Тело</a></li><li><a href="#приём-по-шагам">Приём по шагам</a></li><li><a href="#мультиатака-заклинания-легенды">Мультиатака, заклинания, легенды</a></li><li><a href="#опасность">Опасность</a></li><li><a href="#испытать">Испытать</a></li><li><a href="#правки-уже-расставленных">Правки уже расставленных</a></li></ul></nav></div></main></div>
+<dialog id="ask" aria-label="Поиск"><form method="dialog"><input type="search" placeholder="Например: туман, спасбросок, отменить" aria-label="Что найти" autocomplete="off"><button class="close" aria-label="Закрыть">×</button></form><ul></ul><p class="none" hidden>Ничего не нашлось. Попробуйте одно слово: туман, дверь, ход, отдых.</p></dialog>
+<dialog id="big" aria-label="Кадр крупно"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form><img alt=""></dialog>
+<script src="search.js" defer></script><script src="app.js" defer></script>
+</body>
+</html>
