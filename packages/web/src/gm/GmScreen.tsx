@@ -1,4 +1,4 @@
-import { AreaMark, CellMarks, ReachRing, RouteLayer } from '@garizs/dnd-ui/Field';
+import { CellMarks, ReachRing, RouteLayer } from '@garizs/dnd-ui/Field';
 import type { Spot, TokenView } from '@garizs/dnd-ui/play';
 import { EndFight, WaveCalls } from '@garizs/dnd-ui/table/FightTools';
 import { InitiativeTrack } from '@garizs/dnd-ui/table/InitiativeTrack';
@@ -51,7 +51,7 @@ import { useMuster } from './useMuster.tsx';
 import { useTools } from './useTools.tsx';
 import { useBattleHand, byName, byReaction } from '../table/battle.ts';
 import { isRuled } from '../table/links.ts';
-import { useAnswerMap } from '../table/BattleInput.tsx';
+import { AnswerPlace, PickedPlace, useAnswerMap } from '../table/BattleInput.tsx';
 import './gm-screen.css';
 
 export type GmScreenProps = { view: View; images: Pictures; send: Send; disabled: boolean; error: string };
@@ -98,7 +98,7 @@ export function GmScreen({ view: received, images, send: dispatch, disabled, err
   const leading = actor?.kind === 'mob' || asPlayer ? actor : traveler;
   const picked = useMemo(() => chosenIds.filter(id => tokens.some(t => t.id === id)), [chosenIds, tokens]);
 
-  const answer = useAnswerMap(view);
+  const answer = useAnswerMap(view, send);
   const free = !locked && !turnBlocked(view);
   /** Моб отвечает и в чужой ход: мастер выбирает его на карте и жмёт реакцию. Пока она в руке, прицел её. */
   const reactor = view.initiative && picked.length === 1 ? tokens.find(t => t.id === picked[0] && t.kind === 'mob' && t.id !== leading?.id) : undefined;
@@ -337,10 +337,8 @@ export function GmScreen({ view: received, images, send: dispatch, disabled, err
         <Lamps view={view} />
         {muster.under}{tools.under}
         {steps && <><CellMarks cells={steps.safe} look="move" /><CellMarks cells={steps.risky} look="risk" /><CellMarks cells={steps.danger} look="hazard" /></>}
-        {answer.picked.point && <CellMarks look="jump" cells={[answer.picked.point]} />}
-        {(hand.card?.aim.strike || hand.card?.aim.loose) && hand.pick.point && <CellMarks look="jump" cells={[hand.pick.point]} />}
-        {hand.overlay && <AreaMark draft {...hand.overlay} label={aimed?.name} />}
-        {!!hand.pick.cells?.length && <CellMarks look="jump" cells={hand.pick.cells} />}
+        <AnswerPlace map={answer} view={view} />
+        <PickedPlace hand={hand} />
       </>}
       over={<>
         {muster.over}{tools.over}

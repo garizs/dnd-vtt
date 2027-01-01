@@ -48,7 +48,7 @@ export function useHealthPanel(view: View, send: Send, disabled: boolean, error:
   // reopen with our own result once the matching revision has arrived.
   const result = edit?.rolled && (target?.healthRevision ?? 0) >= edit.rolled ? edit.rolled : 0;
   const dialog = target && !view.paused && <HealthDialog key={target.id + ':' + result} token={target}
-    canSave={!view.initiative || (view.turn === target.id && !target.deathWait)}
+    canSave={!view.initiative}
     initial={edit?.initial} send={save} disabled={disabled} error={error} close={() => setEdit(undefined)} />;
   const revert = updated && undo && { type: 'health' as const, id: undo.id, revision: undo.revision, change: undo.change };
   const undoButton = updated && revert && <button type="button" className="plain hp-undo" disabled={disabled}

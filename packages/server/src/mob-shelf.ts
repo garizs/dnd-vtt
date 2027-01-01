@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Creature } from '@garizs/dnd-core/mechanic';
 import { buildMob, isMobRecipe, plainMobRecipe } from '@garizs/dnd-core/mob';
 import { handKeys, type Creature as Plain, type FigureOrigin, type Hand, type HandKey, type MobTemplate } from '@vtt/shared/table/bestiary.ts';
-import { figureOf, sizeOf } from '@vtt/shared/table/footprint.ts';
+import { figureOf } from '@vtt/shared/table/footprint.ts';
 import { startingHealth } from '@vtt/shared/table/health.ts';
 import type { StuckMob } from '@vtt/shared/table/library.ts';
 import type { Token } from '@vtt/shared/table/protocol.ts';
@@ -137,10 +137,10 @@ function renew(scene: Scene, token: Token, mob: OwnMob, strict: boolean, image: 
   if (!token.record && (own?.srd !== was?.srd || !same(own?.attacks, was?.attacks))) return 'edited';
   const hand = token.record && token.hand || differing(token, old), free = (key: HandKey) => !Object.hasOwn(hand, key);
   const size = own && !free('size') ? own.size : plain.size;
-  if (size !== sizeOf(token)) {
-    const { figure, figureRevision, stats } = token, { side, facing, emblem } = figureOf(token);
+  if (size !== figureOf(token).size) {
+    const { figure, figureRevision, stats, size: grown } = token, { side, facing, emblem } = figureOf(token);
     if (setFigure(scene, token, { size, side, facing, ...(emblem && { emblem }) }, strict)) {
-      Object.assign(token, { figure, figureRevision, stats });
+      Object.assign(token, { figure, figureRevision, stats, size: grown });
       return 'size';
     }
   }

@@ -10,6 +10,7 @@ import { visibleCell } from '@vtt/shared/table/fog.ts';
 import { defaultGrid, type Cell } from '@vtt/shared/table/protocol.ts';
 import { placesFor, zoneAt } from './places.ts';
 import { masterView, ownerView } from './battle-flags.ts';
+import { ownerOf, spokenWords } from './guise.ts';
 import { battlePrompts, type BattleSeat } from './battle-prompts.ts';
 import type { Campaign, Scene } from './locations.ts';
 import { friendsAtHand } from './battle-senses.ts';
@@ -74,6 +75,12 @@ export function battleSeat(campaign: Campaign, scene: Scene, world: World, seat:
       return token && !gm && token.reveal?.name === false ? '???' : token?.name ?? personal.get(id);
     },
     action: key => world.book.get(key)?.name,
+    aloud(who, key, said) {
+      if (gm) return said;
+      const owner = ownerOf([scene], who, key);
+      // Наложившего уже нет за столом: был ли он под чужим именем, проверить не по кому.
+      return owner !== 'gone' ? spokenWords(owner, said) : key && 'label' in said && said.label === world.book.get(key)?.name ? { ...said, label: 'Эффект', art: undefined } : said;
+    },
     effect(id, key) {
       const live = world.state.active.find(a => a.key === key);
       if (!gm && (!live || live.hidden)) return;
@@ -135,11 +142,11 @@ function showCard(scene: Scene, seat: BattleSeat, card: Card): BattleCard {
     costs: card.costs.map(({ kind, count }) => ({ kind, count })),
     ...(card.reason && { reason: 'Недоступно' }),
   };
-  const { name, art, part, weapon, level, category, costs, aim, reason, gives } = card;
+  const { name, art, part, weapon, level, category, costs, time, aim, reason, gives } = card;
   return { id: address(scene, seat, card), name, art, part, weapon, level, category,
     ...(card.icon && { icon: card.icon }), ...(card.hides && { hides: true as const }), ...(gives && { gives }),
     ...(card.command.weapon && { arm: card.command.weapon }), ...(card.command.magic && { source: card.command.magic }), ...(card.command.item && { item: card.command.item }),
-    costs: price(seat, costs),
+    costs: price(seat, costs), ...(time && { time }),
     aim: { ...aim, ...(aim.targets && { targets: aim.targets.filter(id => seat.visible(id) || aim.touch && seat.near?.(card.actor,id)) }) }, reason };
 }
 
@@ -158,7 +165,8 @@ export function battleView(scene: Scene, world: World, seat: BattleSeat, covered
     for (const id of Object.keys(show.state.actors)) {
       if (show.state.actors[id]?.detached || !seat.controls(id) || !seat.visible(id)) continue;
       const available = availableTo(world, show, seat, id, !scene.turn && !scene.initiative);
-      if (available.length) battle.push({ id, revision: revision(scene, seat, id),
+      // Без приказа призванный не действует, но ходит сам: ход его хозяина остаётся на телефоне и без карточек.
+      if (available.length || id === scene.turn) battle.push({ id, revision: revision(scene, seat, id),
         initiativeRevision: scene.initiative ? scene.revision : null, cards: available.map(card => showCard(scene, seat, card)) });
     }
   }
@@ -243,8 +251,8 @@ export function previewBattle(scene: Scene, world: World, seat: BattleSeat, cmd:
   // сосед не выдаёт себя преимуществом, помехой или условием для удара.
   const seen = seat.asHero?.(cmd.id);
   const preview = seen ? openWorld(world, [...seen], [...seen]) : publicWorld(world, seat);
-  const { legal, reason, costs, targets, extra, dis, why } = forecast(preview, picked.command);
+  const { legal, reason, costs, targets, extra, dis, why, width } = forecast(preview, picked.command);
   return { query, legal, reason, costs: price(seat, costs), // Кого накроет область в тумане, зависит от скрытых стен: этого прицел не говорит.
     targets: picked.blind ? [] : targets.filter(t => seat.visible(t.id)),
-    ...(dis && { dis, why }), ...(extra && !picked.blind && targets.every(t => seat.visible(t.id)) && { extra }) };
+    ...(width && { width }), ...(dis && { dis, why }), ...(extra && !picked.blind && targets.every(t => seat.visible(t.id)) && { extra }) };
 }

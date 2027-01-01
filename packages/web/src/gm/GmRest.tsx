@@ -11,18 +11,12 @@ import { msg } from '../table/i18n.ts';
 import { restCount, restNames, restOpen, useRestEnd } from '../table/rest-show.ts';
 import { GmUi } from '../table/Ui.tsx';
 import type { Part } from './GmTurn.tsx';
-import { restAside, restCommand, restLate, restNote, restRows, type RestRow } from './rest.ts';
+import { restAside, restCommand, restLate, restNote, restRows } from './rest.ts';
 import './gm-rest.css';
 
 type Rest = NonNullable<View['rest']>;
 const lasts = 6000;
 const symbols = { short: 'system:coffee', long: 'system:moon' } as const satisfies Record<RestKind, string>;
-const hints: Record<RestRow['acts'][number]['key'], string> = {
-  ready: msg('Отметить за игрока. Стол посчитает отдых по общим правилам, если игрок не выберет сам'),
-  wait: msg('Снять отметку. Группа будет ждать ответа игрока'),
-  out: msg('Отдых пройдёт без этого героя'),
-  done: msg('Стол посчитает отдых этого героя по общим правилам'),
-};
 
 /** Who rests and who is still awaited, over the map. It opens by itself with every new rest. */
 export function GmRest({ view, images, send, disabled }: Part): ReactNode {
@@ -76,7 +70,7 @@ function RestPanel({ view, images, send, disabled, rest, onFold }: Part & { rest
     <ul role="list">{restRows(view, images).map(({ face, state, note, acts }) => <li key={face.id} data-id={face.id} data-state={state}>
       <Face unit={face} size={32} />
       <span className="gm-rest-who"><b data-hint={face.name}>{face.name}</b><small>{state === 'done' && <Sign id="check" size={13} stroke={3} />}{note}</small></span>
-      {acts.length > 0 && <span className="gm-rest-acts">{acts.map(({ key, label }) => <ToolButton key={key} data-part="seat" data-id={key} hint={hints[key]}
+      {acts.length > 0 && <span className="gm-rest-acts">{acts.map(({ key, label, hint }) => <ToolButton key={key} data-part="seat" data-id={key} hint={hint}
         label={label + ': ' + face.name} disabled={off} onClick={() => act({ hero: face.id, as: key })}>{label}</ToolButton>)}</span>}
     </li>)}</ul>
     {stopping ? <StopForm word={refuse} disabled={off} onStop={why => act({ stop: why })} onClose={() => stop(false)} /> : <footer>

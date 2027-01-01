@@ -64,7 +64,8 @@ function questionTitle(prompt: Prompt, by?: string) {
   if (kind === 'chase') return msg`Удар вслед · ${label}`;
   if (kind === 'knockout') return msg`${label} падает`;
   const what = kind === 'concentration' ? msg('Концентрация') : ability && plan?.kind !== 'check' && msg`Спасбросок ${abilities[ability]}`;
-  if (plan?.kind === 'damage') return msg`Урон · ${label}`;
+  // Healing and a die of something else come with the same plan of plain dice.
+  if (kind === 'damage') return msg`Урон · ${label}`;
   return (what || label) + (dc === undefined ? '' : msg`, Сл ${dc}`);
 }
 

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { actionsOf, type ActionChange } from '@vtt/shared/table/actions.ts';
 import { conditionsOf, fallen } from '@vtt/shared/table/effects.ts';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
-import { saveDue, unitOf, type Pictures } from '../table/battle-model.ts';
+import { unitOf, type Pictures } from '../table/battle-model.ts';
 import type { Send } from '../table/connection.ts';
 import { msg } from '../table/i18n.ts';
 import { isRuled } from '../table/links.ts';
@@ -32,7 +32,7 @@ function useThrown(view: View, actor?: Token): Pick<Token, 'deathRoll' | 'deathT
   const turn = actor && actor.id + ':' + view.initiative?.round, revision = actor?.healthRevision ?? 0;
   const began = useRef({ turn, revision });
   if (began.current.turn !== turn) began.current = { turn, revision };
-  if (!actor || saveDue(view, actor) || !actor.deathWait && began.current.revision === revision) return {};
+  if (!actor || !actor.deathWait && began.current.revision === revision) return {};
   const { deathRoll, deathTotal } = actor;
   return { deathRoll, deathTotal };
 }
@@ -70,7 +70,7 @@ export function GmTurn({ view, images, send, disabled, traveler, hand, aim = han
       {aim.ways && <Segmented data-part="mode" label={msg('Бросок атаки')} value={aim.ways.mode} disabled={disabled} options={modes} onChange={aim.ways.onMode} />}
       {aim.division && <SharePicker {...aim.division} />}
       {aim.wall && <WallPicker {...aim.wall} />}
-      <Button disabled={disabled || !aim.can || !!waits} onClick={() => aim.commit()}>{msg('Применить')}</Button>
+      <Button disabled={disabled || !aim.can || !!waits || aim.forecast?.legal === false} onClick={() => aim.commit()}>{msg('Применить')}</Button>
       <Button onClick={aim.drop}>{msg('Назад')}</Button>
     </div>}
   </div></div>;
@@ -81,8 +81,7 @@ export function GmTurn({ view, images, send, disabled, traveler, hand, aim = han
       <HeroPanel key={id} {...base} busy={base.busy || !!waits} offline={offline} onSkip={pass} onTakeOver={canLead(actor) ? () => onAsPlayer(true) : undefined}
         status={waits ? msg('Ждём ответа') : led ? msg('Ведёте вы') : undefined}
         slots={slots?.levels.map(({ level, current, max }) => ({ level, source: 'spell', left: current, max }))}
-        {...thrown} onDeathSave={saveDue(view, actor) ? () => send({ type: 'health', id, revision: actor.healthRevision ?? 0, change: { kind: 'deathSave' } }) : undefined}
-        death={fallen(actor) ? { ok: deathSaves?.ok ?? 0, fail: deathSaves?.fail ?? 0 } : undefined} />
+        {...thrown} death={fallen(actor) ? { ok: deathSaves?.ok ?? 0, fail: deathSaves?.fail ?? 0 } : undefined} />
       {windows}
     </div>;
   }

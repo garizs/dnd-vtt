@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { contains, crossingFrom, openCells, openField, straight } from '@garizs/dnd-core/engine/arena';
-import { widthOf } from '@garizs/dnd-core/engine/sources';
-import type { Actor, Geometry, Point } from '@garizs/dnd-core/engine/world';
+import { Run } from '@garizs/dnd-core/engine/runtime';
+import { wide } from '@garizs/dnd-core/engine/sources';
+import type { Actor, Geometry, Point, State } from '@garizs/dnd-core/engine/world';
 import { coverOf } from '@garizs/dnd-core/geometry/cover';
 import { cellsOf, distance, traveled, inBounds, samePoint, type Board } from '@garizs/dnd-core/geometry/grid';
+import { spansWall } from '@garizs/dnd-core/geometry/path';
 import { excludedCell, reliefStep } from '@garizs/dnd-core/geometry/relief';
 import { sees } from '@garizs/dnd-core/geometry/senses';
 import { blockedStep, compileWalls, lineOfSight, type Wall } from '@garizs/dnd-core/geometry/walls';
 import { revealedCells, visibleCell } from '@vtt/shared/table/fog.ts';
 import { daylight } from '@vtt/shared/table/lighting.ts';
 import { defaultGrid } from '@vtt/shared/table/protocol.ts';
-import { travelMode } from './battle-flags.ts';
+import { bookOf, travelMode } from './battle-flags.ts';
 import type { Scene } from './locations.ts';
 import { heavyCells, lightGrid, openWalls, sunCells } from './vision.ts';
 
@@ -42,7 +44,8 @@ function cut(walls: readonly Wall[], board: Board, alternating: boolean): Geomet
 /** Поле для показа: только расстояния и стены. */
 export const plainMap = (scene: Scene): Geometry => ({ ...openField, opens: cut(openWalls(scene), scene.grid ?? defaultGrid, false) });
 
-export function battleMap(scene: Scene, actors: Record<string, Actor>, alternating = false, checkWalls = true): Geometry {
+export function battleMap(scene: Scene, state: State, alternating = false, checkWalls = true): Geometry {
+  const { actors } = state;
   const board = scene.grid ?? defaultGrid;
   const walls = openWalls(scene), relief = scene.terrain?.relief;
   const blocked = compileWalls(walls, board);
@@ -51,7 +54,11 @@ export function battleMap(scene: Scene, actors: Record<string, Actor>, alternati
   const settings = scene.lighting ?? daylight, light = lightGrid(scene, board, settings, alternating), sun = sunCells(scene, board, settings, alternating);
   const level = (p: Point) => (light?.[p.y * board.cols + p.x] ?? 2) as 0 | 1 | 2;
   const bounds = (p: Point) => inBounds(p, board) && !excludedCell(relief, p);
-  const space = (at: Point, u?: Actor) => ({ ...at, width: u ? widthOf(u.size) : 1 });
+  // Снимок на время команды не меняется, а ширину спрашивают на каждом шаге пути.
+  const widths = new Map<Actor, number>();
+  let sizes: Run | undefined;
+  const wideOf = (u: Actor) => widths.get(u) ?? (widths.set(u, wide(sizes ??= new Run({ book: bookOf(scene), state, map: plainMap(scene) }, {}, true), u)), widths.get(u)!);
+  const space = (at: Point, u?: Actor) => ({ ...at, width: u ? wideOf(u) : 1 });
   const body = (p: Point) => Object.values(actors).find(u => samePoint(u.position, p));
   const gap = (a: Point, b: Point) => Math.max(distance([a, b], alternating), Math.abs((a.z ?? 0) - (b.z ?? 0)));
   const secret = new Set(scene.tokens.filter(t => t.hidden).map(t => t.id));
@@ -65,6 +72,7 @@ export function battleMap(scene: Scene, actors: Record<string, Actor>, alternati
       return { ...stride, feet:Math.max(gap(a,b),stride.feet) };
     },
     walkable: bounds,
+    holds: (p, width) => !spansWall({ ...p, width }, board, checkWalls ? blocked : undefined, relief),
     unknownTerrain: { stone:'Камень', earth:'Земля', mud:'Грязь', wood:'Дерево', sand:'Песок',
       water:'Вода', ice:'Лёд', runningWater:'Проточная вода', plants:'Растения', tree:'Дерево', forest:'Лес',
       outdoors:'Под открытым небом', underground:'Под землёй', corridor:'Коридор', door:'Дверь',

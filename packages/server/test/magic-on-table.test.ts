@@ -120,3 +120,26 @@ it('Изгнанного нет на поле ни у кого из игроко
   for (const client of [back.gm, back.player, back.tv]) expect(token(client, foe)).toMatchObject({ x: 3, y: 4 });
   expect(token(back.gm, foe).away).toBeUndefined();
 });
+
+// PHB RU, с. 215. Стол не знает, от чего умер герой, и спрашивает. Честное «Нет» не должно запирать бой: дела просто не было.
+it('«Возрождение»: живому и лежащему не предлагают, «Нет» на вопрос стола снимает действие, ячейка цела', async () => {
+  const { gm, player, hero, friend, foe, put, health, turn, cast, slots } = await table({ spells: [...profile.spells, spell('revivify', 3)] });
+  const aim = () => player.view.battle!.find(t => t.id === hero)!.cards.find(c => c.art === 'revivify')!.aim.targets;
+  await put(friend, 2, 5);
+  ack(await health(friend, { kind: 'set', current: 20, max: 20, temp: 0 }));
+  await turn(hero);
+  expect(aim()).toEqual([]);
+  ack(await health(friend, { kind: 'damage', amount: 20 }));
+  expect(aim()).toEqual([]);
+  ack(await health(friend, { kind: 'damage', amount: 90 }));
+  expect(aim()).toEqual([friend]);
+  const before = slots();
+  ack(await cast('revivify', [friend], 3));
+  expect(player.view.prompts).toMatchObject([{ label: 'Умер не от старости', choices: [{ label: 'Да' }, { label: 'Нет' }] }]);
+  ack(await answer(player, 'Нет'));
+  expect([player.view.prompts, gm.view.prompts, slots(), !!token(gm, friend).defeated]).toEqual([undefined, undefined, before, true]);
+  ack(await cast('revivify', [friend], 3));
+  while (player.view.prompts?.length) ack(await answer(player, player.view.prompts[0]!.choices[0]!.label!));
+  expect([token(gm, friend).health!.current, !!token(gm, friend).defeated, slots()[2]]).toEqual([1, false, before[2]! - 1]);
+  expect(token(gm, foe).defeated).toBeFalsy();
+});

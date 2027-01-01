@@ -3,7 +3,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
-import type { Size } from '@vtt/shared/table/footprint.ts';
+import { footprint, type Size } from '@vtt/shared/table/footprint.ts';
 import { colors, type Cell, type Command, type Token } from '@vtt/shared/table/protocol.ts';
 import { numberWaves } from '@vtt/shared/table/scenes.ts';
 import type { TerrainChange, Wall } from '@vtt/shared/table/terrain.ts';
@@ -359,6 +359,19 @@ it('уводит моба с поля в волну посреди боя и в�
   expect(order(gm)).toEqual([hero, foe]);
   ack(await pass(gm));
   expect(await assign([foe], wave)).toEqual(refused('access'));
+});
+
+it('в новой волне моб стоит на свободной клетке, а свою бережёт, пока она не занята', async () => {
+  const { gm, pack } = await ambush(), next = await create(gm, null), { x, y } = waves(gm)[0]!.tokens[0]!;
+  const ogre = await add(gm, 'ogre', at(x, y), { wave: next }), there = () => waves(gm).find(w => w.id === next)!.tokens;
+  ack(await stage(gm, { type: 'assignWave', ids: [...pack], wave: next }));
+  const all = there().flatMap(t => footprint(t).map(({ x, y }) => x + ',' + y));
+  expect([there().length, new Set(all).size]).toEqual([3, all.length]);
+  expect(there().find(t => t.id === ogre)).toMatchObject({ x, y });
+  // Nobody stands there: the place the GM has chosen stays.
+  const empty = await create(gm, null), was = there().find(t => t.id === pack[1])!;
+  ack(await stage(gm, { type: 'assignWave', ids: [pack[1]], wave: empty }));
+  expect(waves(gm).find(w => w.id === empty)!.tokens).toMatchObject([{ id: pack[1], x: was.x, y: was.y }]);
 });
 
 // PHB RU, с. 203, 290: без источника нет ни его концентрации, ни страха перед ним.

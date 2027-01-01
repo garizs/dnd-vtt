@@ -74,6 +74,8 @@ export function MobActs({ mob, onEdit }: { mob: OwnMobItem; onEdit: MobEdit }) {
   const act = chosen === null ? undefined : buildMob(recipe, { id: owner, name: '' }).acts.find(({ id }) => id === chosen), sign = JSON.stringify(act?.outcome) + JSON.stringify(act?.check);
   const [rolled, setRolled] = useState<{ sign: string; act: string; result: Rolled }>(), count = useRef(0);
   const result = rolled?.act === chosen && rolled?.sign === sign ? rolled.result : undefined;
+  // Nothing of a pure boon is thrown, so there is nothing to try.
+  const trial = act && tryAct(act, () => 1), thrown = !!trial && !!(trial.d20 || trial.dice.length || trial.sums.length);
   function roll() {
     if (!act || chosen === null) return;
     const { d20, dice, sums, total } = tryAct(act, face);
@@ -103,7 +105,7 @@ export function MobActs({ mob, onEdit }: { mob: OwnMobItem; onEdit: MobEdit }) {
         if (next) pick(next.act.id);
         setWay(0);
       }} />
-    {act && <TrialRoll result={result} onRoll={roll} data-part="trial" />}
+    {thrown && <TrialRoll result={result} onRoll={roll} data-part="trial" />}
     {spells && <SpellPicker recipe={recipe} onClose={() => setSpells(false)} onPick={(spell, limit) => { setSpells(false); grow(now => addSpell(now, spell, limit)); }} />}
   </section>;
 }

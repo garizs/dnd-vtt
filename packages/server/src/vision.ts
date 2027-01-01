@@ -380,13 +380,13 @@ function compute(campaign: VisionRules, scene: Scene) {
     const { darkvision } = visionWith(hero.effects ?? [], hero.id, lighting.darkvision[hero.id] ?? campaign.sheets?.[hero.id]?.profile.darkvision);
     // PHB RU, с. 286. Пока герой смотрит глазами двойника, у тела обзора нет.
     const at = scene.field?.find(({ from, what: { eyes } }) => from === hero.id && eyes && 'instead' in eyes)?.at;
-    const observer = at ? { ...hero, ...at, figure: undefined } : hero;
+    const observer = at ? { ...hero, ...at, figure: undefined, size: undefined } : hero;
     const levels = eyeGrid(scene, grid, { hero: observer, darkvision }, light, ...mist(hero), campaign.alternating);
     let direct: Uint8Array | undefined;
     // PHB RU, с. 236. He sees by the eye of his spell too, from where it hangs and with its own sight in the dark.
     for (const { from, at, what: { eyes } } of scene.field ?? []) if (eyes && 'darkvision' in eyes && from === hero.id) {
       direct ??= levels.slice();
-      const { effects: _, defeated: __, ...body } = hero, there = eyeGrid(scene, grid, { hero: { ...body, ...at, figure: undefined }, darkvision: eyes.darkvision }, light, heavy, veil, campaign.alternating);
+      const { effects: _, defeated: __, ...body } = hero, there = eyeGrid(scene, grid, { hero: { ...body, ...at, figure: undefined, size: undefined }, darkvision: eyes.darkvision }, light, heavy, veil, campaign.alternating);
       for (let i = 0; i < levels.length; i++) levels[i] = Math.max(levels[i]!, there[i]!);
     }
     const own = new Set<string>(), otherSide = border(hero), reach = seesBorder(hero);

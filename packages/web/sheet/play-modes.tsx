@@ -14,7 +14,7 @@ export type Moment = {
   question?: PlayMode;
   /** The gathering before the fight, ready to be shown. */
   muster?: ReactNode;
-  down?: { death: NonNullable<ReturnType<typeof deathOf>>; fall?: Fall; hero: { name: string; art: string; image?: string; color: string }; onRoll(): void };
+  down?: { death: NonNullable<ReturnType<typeof deathOf>>; fall?: Fall; hero: { name: string; art: string; image?: string; color: string }; onRoll(): void; /** A hero who has nothing left to do here: the player goes to the sheet, and a new hero comes from there. */ onSheet?(): void };
   /** What may follow the hero's own hit. */
   reactions: readonly ActionTile[];
   choosing?: PlayMode;
@@ -38,6 +38,7 @@ export function modeOf({ view, me, disabled, hand, question, muster, down, react
   // What can be done right now goes before everything it may change.
   if (down) return { kind: 'custom', content: <>
     <PlayDown {...down} hand={hand} />
+    {!mine && down.onSheet && (down.death.state === 'dead' || down.death.state === 'stable') && <FreePad hand={hand} onSheet={down.onSheet} />}
     {mine && <EndTurnButton ready={down.death.state !== 'roll'} disabled={disabled} hand={hand} onTap={onEndTurn} />}
   </> };
   if (view.hold?.length) return { kind: 'wait', text: waitText(view) };

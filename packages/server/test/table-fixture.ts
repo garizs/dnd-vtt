@@ -180,7 +180,7 @@ export async function gather(gm: Awaited<ReturnType<typeof connect>>) {
 
 /** Текст без случайных номеров: внутри них попадаются «2d8» и «1d20». Убраны только полный uuid и номер карточки хода,
  * 43 знака в кавычках, всё остальное сравнивают как есть. */
-export const withoutIds = (text: string) => text.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '').replace(/"[\w-]{43}"/g, '""');
+export const withoutIds = (text: string) => text.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '').replace(/"[\w-]{43}"/g, '""').replace(/"[0-9a-f]{24,}"/g, '""');
 
 export function database() {
   const directory = mkdtempSync(join(tmpdir(), 'vtt-rehearsal-'));

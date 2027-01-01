@@ -60,7 +60,7 @@ export type Prompt = {
   /** Exactly the dice to be thrown, with every bonus. Never a difficulty. */
   plan?: RollPlan;
   choices: Choice[];
-  input?: { kind: 'point'; from: BattlePoint; range?: number }
+  input?: { kind: 'point'; from: BattlePoint; range?: number; /** Cells along a side of whoever will stand there, if more than one. */ width?: number }
     | { kind: 'number'; min: number; max: number }
     | { kind: 'choices'; min: number; max: number; repeat?: boolean };
   /** The hero is about to lose what he holds: the label and the drawing are of that. */
@@ -78,6 +78,9 @@ export type Prompt = {
  * table. Whom it was against and the difficulty are not here. */
 export type OwnAnswer = Pick<CombatResult, 'save' | 'saved' | 'check' | 'attack' | 'hit' | 'critical' | 'healing' | 'temporary' | 'kept' | 'damage' | 'damageParts' | 'stable' | 'hid' | 'spotted' | 'freed' | 'won' | 'dispelled' | 'opened'>;
 
+/** Годится ли клетка для ответа: ничего не тратит и вопроса не закрывает. */
+export const answerPreview = z.object({ type: z.literal('answerPreview'), id: z.union([z.uuid(), z.literal('gm')]), prompt: z.uuid(), point: battlePoint, query: z.string().min(1).max(160) });
+export type AnswerPreview = z.infer<typeof answerPreview>;
 export const answerPrompt = z.object({
   type: z.literal('answerPrompt'), id: z.union([z.uuid(), z.literal('gm')]), prompt: z.uuid(), choice: z.string().min(1).max(64),
   // The dice of the player for prompt.plan. Without them the table throws.

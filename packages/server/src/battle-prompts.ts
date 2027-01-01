@@ -3,7 +3,10 @@ import { abilities } from '@garizs/dnd-core/character';
 import type { Answer, Question, World } from '@garizs/dnd-core/engine/world';
 import type { RollInput, RollPlan } from '@garizs/dnd-core/mechanic';
 import type { Bad } from '@vtt/shared/table/field.ts';
-import { legendary, type Choice, type Prompt } from '@vtt/shared/table/prompts.ts';
+import type { BattleForecast } from '@vtt/shared/table/battle.ts';
+import { resolve } from '@garizs/dnd-core/engine/battle';
+import { overlaps, spanOf } from '@garizs/dnd-core/geometry/grid';
+import { legendary, type AnswerPreview, type Choice, type Prompt } from '@vtt/shared/table/prompts.ts';
 import type { Command, View } from '@vtt/shared/table/protocol.ts';
 import { resumeBattle, type Asked, type BattleAccess, type Decision, type OpenBattle } from './battle-run.ts';
 
@@ -18,6 +21,8 @@ export type BattleSeat = BattleAccess & {
   action?: (key: string) => string | undefined;
   asHero?: (id: string) => ReadonlySet<string> | undefined;
   name?: (id: string) => string | undefined;
+  /** Слова о чужом умении, как их слышит это место. */
+  aloud?: <T extends object>(who: string, key: string | undefined, said: T) => T;
   atPlace?: (id: string, point: { x: number; y: number }) => string | undefined;
 };
 type Reply = Extract<Command, { type: 'answerPrompt' }>;
@@ -37,7 +42,7 @@ function choices(q: Choices, seat: BattleSeat): Choice[] {
     const slot = costs.find(c => c.kind === 'slot')?.level;
     const pool = costs.find(c => c.kind === 'pool'), legend = costs.find(c => c.kind === 'legendary');
     return {
-      id: fixedIds(q) ? o.id : String(i), label: o.name, ...(q.kind === 'target' && { at: o.id }),
+      id: fixedIds(q) ? o.id : String(i), label: seat.name?.(o.id) ?? o.name, ...(q.kind === 'target' && { at: o.id }),
       ...(slot !== undefined && { slot }),
       ...('armor' in o && typeof o.armor === 'number' && { armor:o.armor }),
       ...(costs.some(c => c.kind === 'reaction') && { reaction: true }),
@@ -58,8 +63,9 @@ function rollTitle(command: OpenBattle['command'], q: Roll, seat: BattleSeat) {
   }
   if (q.deathSave) return 'Спасбросок от смерти';
   if (q.purpose === 'save') return 'Спасбросок';
-  if (q.who === command.actor) return seat.caption?.(command) ?? q.title;
-  return q.title;
+  const say = (text: string) => seat.aloud?.(q.who, command.type === 'use' ? command.skill : q.source, { label: text }).label ?? text;
+  if (q.who === command.actor) return say(seat.caption?.(command) ?? q.title);
+  return say(q.title);
 }
 
 /** Открываем только имя участника и объявленное действие. Названия спасбросков,
@@ -91,57 +97,71 @@ const drawing = (key?: string) => key && /^(skill|spell):/.test(key) ? key.repla
 export function battlePrompts(open: (OpenBattle & { issued?: Command }) | undefined, seat: BattleSeat): Prompt[] {
   if (!open) return [];
   return (open?.asked ?? []).flatMap(({ id, at, question: q }: Asked): Prompt[] => {
-    if (!seat.controls(q.who) || 'gm' in q && q.gm && seat.by !== 'gm') return [];
-    if (open?.issued?.type === 'battle' && open.issued.private && seat.by !== 'gm' && open.by !== seat.by && q.who === open.issued.id) return [];
-    const attacker = 'attacker' in q && typeof q.attacker === 'string' ? q.attacker : undefined;
-    const direct = attacker ?? open.command.actor;
-    const by = direct && direct !== q.who && seat.visible(direct) && !(open?.issued?.type === 'battle' && open.issued.private)
-      ? direct : undefined;
-    const art = drawing(q.source);
-    const common = { battle: true as const, id, at, to: q.who, label: q.title, kind: q.kind, ...(art && { art }), ...(by && { by }) };
-    switch (q.kind) {
-      case 'roll': {
-        const { plan }: Roll = q;
-        const ability = abilities.find(a => a === q.ability);
-        const privateRoll = open?.issued?.type === 'battle' && open.issued.private;
-        const effect = q.effect && seat.effect?.(q.who, q.effect);
-        if (q.effect && !effect && seat.by !== 'gm') return [];
-        const held = q.focus && seat.controls(q.who) && seat.action?.(q.focus);
-        // Чем бьют из завесы, не говорят ни имя, ни рисунок.
-        const known = q.cause && (seat.by === 'gm' || !privateRoll && seat.visible(q.cause.actor) && (!q.cause.site || seat.seesSite?.(q.cause.site) || open.command.type==='move' && q.who===q.cause.actor && q.who===open.command.actor));
-        const label = effect || held || (!q.cause ? rollTitle(open.command,q,seat) : known ? q.cause.name : 'Удар из завесы');
-        // Приём чудовища называют словом, а запись о нём остаётся у мастера: у вопроса будет его лицо.
-        const drawn = known && !effect && !held && q.cause!.source?.startsWith('spell:') && q.cause!.source;
-        const requested = open.issued?.type === 'askCheck' ? open.issued : undefined;
-        const dc = seat.by === 'gm' ? requested ? requested.dc : q.dc : undefined;
-        const targets = direct === q.who && 'targets' in open.command && open.command.targets;
-        const target = targets && targets.length === 1 && targets[0];
-        const study = open.issued?.type === 'study' && open.issued;
-        return [{ ...common, ...(drawn && { art: drawn }), label, kind: study ? 'study' : q.purpose, ...(held && { focus: true as const, art: drawing(q.focus) }),
-          ...(study ? { target: study.target } : target && seat.visible(target) && { target }),
-          ...(requested && { asked:true as const, ...(requested.secret && { quiet:true as const }) }),
-          ...(seat.by === 'gm' && (privateRoll || 'gm' in q && q.gm || seat.hidden?.(q.who) || seat.enemyDice?.(q.who)) && { secret:true as const }), ...(dc != null && { dc }), ...(ability && { ability }), ...(plan && { plan }), choices: [{ id: 'roll' }] }];
-      }
-      case 'number': {
-        const target = q.target && seat.visible(q.target) && seat.name?.(q.target);
-        return [{ ...common, ...(target && { label: q.title + ' · ' + target }), choices: [],
-          input: { kind:'number', min:q.min, max:q.max } }];
-      }
-      case 'point': return [{ ...common, choices: [], input: { kind: 'point', from: q.from, range: q.range } }];
-      case 'target': case 'choose': case 'reaction': {
-        const items = choices(q, seat);
-        const n = items.filter(c => !c.pass).length;
-        const limit = q.repeat && n ? q.max : Math.min(q.max, n);
-        // Когда все допустимые ответы требуют знания скрытых целей, выбор остаётся мастеру.
-        if (limit < q.min) return [];
-        const blow = q.knockout ? { kind: 'knockout', label: seat.visible(q.knockout) && seat.name?.(q.knockout) || '???', event: open?.id } : {};
-        const strike = (by || seat.by === 'gm') && (q as Choices & { strike?:Prompt['strike'] }).strike;
-        return [{ ...common, ...blow, ...(strike && { strike }), choices: items, ...(q.max > 1 && {
-          input: { kind: 'choices', min: q.min, max: limit, repeat: q.repeat },
-        }) }];
-      }
-    }
+    const cause = q.kind === 'roll' ? q.cause : undefined;
+    return promptsOf(open, seat, { id, at, question: q }).map(prompt => seat.aloud?.(cause?.actor ?? q.who, cause?.source ?? q.source, prompt) ?? prompt);
   });
+}
+function promptsOf(open: OpenBattle & { issued?: Command }, seat: BattleSeat, { id, at, question: q }: Asked): Prompt[] {
+  if (!seat.controls(q.who) || 'gm' in q && q.gm && seat.by !== 'gm') return [];
+  if (open?.issued?.type === 'battle' && open.issued.private && seat.by !== 'gm' && open.by !== seat.by && q.who === open.issued.id) return [];
+  const attacker = 'attacker' in q && typeof q.attacker === 'string' ? q.attacker : undefined;
+  const direct = attacker ?? open.command.actor;
+  const by = direct && direct !== q.who && seat.visible(direct) && !(open?.issued?.type === 'battle' && open.issued.private)
+    ? direct : undefined;
+  const art = drawing(q.source);
+  // Имя фигуры в заголовок ставит только стол: неопознанного игрок и здесь видит как «???».
+  const about = 'target' in q && q.target && seat.visible(q.target) && seat.name?.(q.target);
+  const common = { battle: true as const, id, at, to: q.who, label: about ? q.title + ' · ' + about : q.title, kind: q.kind, ...(art && { art }), ...(by && { by }) };
+  switch (q.kind) {
+    case 'roll': {
+      const { plan }: Roll = q;
+      const ability = abilities.find(a => a === q.ability);
+      const privateRoll = open?.issued?.type === 'battle' && open.issued.private;
+      const effect = q.effect && seat.effect?.(q.who, q.effect);
+      if (q.effect && !effect && seat.by !== 'gm') return [];
+      const held = q.focus && seat.controls(q.who) && seat.action?.(q.focus);
+      // Чем бьют из завесы, не говорят ни имя, ни рисунок.
+      const known = q.cause && (seat.by === 'gm' || !privateRoll && seat.visible(q.cause.actor) && (!q.cause.site || seat.seesSite?.(q.cause.site) || open.command.type==='move' && q.who===q.cause.actor && q.who===open.command.actor));
+      const label = effect || held || (!q.cause ? rollTitle(open.command,q,seat) : known ? q.cause.name : 'Удар из завесы');
+      // Приём чудовища называют словом, а запись о нём остаётся у мастера: у вопроса будет его лицо.
+      const drawn = known && !effect && !held && q.cause!.source?.startsWith('spell:') && q.cause!.source;
+      const requested = open.issued?.type === 'askCheck' ? open.issued : undefined;
+      const dc = seat.by === 'gm' ? requested ? requested.dc : q.dc : undefined;
+      const targets = direct === q.who && 'targets' in open.command && open.command.targets;
+      const target = targets && targets.length === 1 && targets[0];
+      const study = open.issued?.type === 'study' && open.issued;
+      return [{ ...common, ...(drawn && { art: drawn }), label, kind: study ? 'study' : q.purpose, ...(held && { focus: true as const, art: drawing(q.focus) }),
+        ...(study ? { target: study.target } : target && seat.visible(target) && { target }),
+        ...(requested && { asked:true as const, ...(requested.secret && { quiet:true as const }) }),
+        ...(seat.by === 'gm' && (privateRoll || 'gm' in q && q.gm || seat.hidden?.(q.who) || seat.enemyDice?.(q.who)) && { secret:true as const }), ...(dc != null && { dc }), ...(ability && { ability }), ...(plan && { plan }), choices: [{ id: 'roll' }] }];
+    }
+    case 'number': return [{ ...common, choices: [], input: { kind:'number', min:q.min, max:q.max } }];
+    case 'point': return [{ ...common, choices: [], input: { kind: 'point', from: q.from, range: q.range, ...(q.width && { width: q.width }) } }];
+    case 'target': case 'choose': case 'reaction': {
+      const items = choices(q, seat);
+      const n = items.filter(c => !c.pass).length;
+      const limit = q.repeat && n ? q.max : Math.min(q.max, n);
+      // Когда все допустимые ответы требуют знания скрытых целей, выбор остаётся мастеру.
+      if (limit < q.min) return [];
+      const blow = q.knockout ? { kind: 'knockout', label: seat.visible(q.knockout) && seat.name?.(q.knockout) || '???', event: open?.id } : {};
+      const strike = (by || seat.by === 'gm') && (q as Choices & { strike?:Prompt['strike'] }).strike;
+      return [{ ...common, ...blow, ...(strike && { strike }), choices: items, ...(q.max > 1 && {
+        input: { kind: 'choices', min: q.min, max: limit, repeat: q.repeat },
+      }) }];
+    }
+  }
+}
+
+/** Годится ли клетка: тот же расчёт, что и у ответа, но без записи. */
+export function previewAnswer(world: World, open: OpenBattle & { issued?: Command }, seat: BattleSeat, { prompt, point, query }: AnswerPreview): BattleForecast {
+  const said = { query, legal: false, costs: [], targets: [] }, q = open.asked.find(a => a.id === prompt)?.question;
+  if (q?.kind !== 'point' || !battlePrompts(open, seat).some(p => p.id === prompt)) return said;
+  if (!world.map.walkable(point, q.who)) return { ...said, reason: 'Место недоступно' };
+  const result = resolve(world, open.command, { ...open.answers, [q.key]: point });
+  if (result.kind !== 'invalid') return { ...said, legal: true };
+  // Кого не видно, тот и прицелом себя не выдаёт: об отказе скажет сам ответ.
+  const place = { ...point, width: q.width ?? 1 }, here = Object.values(world.state.actors).filter(a => !a.detached && overlaps({ x: a.position.x, y: a.position.y, width: spanOf(a.size as Parameters<typeof spanOf>[0]) }, place));
+  return here.length && !here.some(a => seat.visible(a.id)) ? { ...said, legal: true } : { ...said, reason: result.reason };
 }
 
 export function battleReply(world: World, open: OpenBattle & {issued?:Command}, seat: BattleSeat, reply: Reply, read: ReadRoll):

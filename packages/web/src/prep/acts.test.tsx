@@ -40,6 +40,13 @@ it('то же самое, нажатое на любом книжном дейс
   }
 }, 60_000);
 
+it('половины при успехе нет там, где нечего делить', () => {
+  const start = blankMob(), id = start.acts[0]!.act.id, blow = press(start, id, { check: { kind: 'save' } }, { check: { half: true } });
+  const words = (recipe: MobRecipe) => JSON.stringify(ownCard(own(recipe)).acts.find(act => act.id === id));
+  expect(words(blow)).toContain('½ при успехе');
+  expect(words(press(blow, id, { parts: [] }, { status: { id: 'prone', term: 'stay' } }))).not.toContain('½');
+});
+
 it('своя сложность последствия держится и возвращается', () => {
   const start = blankMob(), id = start.acts[0]!.act.id, sick = press(start, id, { status: { id: 'poisoned', resist: null, term: 'turn' } }, { status: { id: 'poisoned', resist: 'con', term: 'turn' } });
   expect(draftOf(sick, id)!.status).toMatchObject({ resist: 'con', own: 'con', dc: { value: 10 } });

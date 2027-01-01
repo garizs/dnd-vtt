@@ -44,13 +44,13 @@ export function fateOf(token: Token): 'alive' | 'down' | 'stable' | 'dead' {
   return token.stable ? 'stable' : token.states?.includes(senseless) ? 'down' : 'alive';
 }
 
-/** A death save may be thrown: in a fight once, at the start of the hero's own turn, PHB RU p. 197, and while there are no turns at any moment.
- * An empty turn is not yet the peace: whose turn it is is not told while somebody unseen acts, the queue is there all the same.
+/** A death save may be thrown by a press: only while there are no turns. In a fight it is one throw at the start of the hero's own
+ * turn, PHB RU p. 197. The table makes it or asks the player for the die, so a hero who has fallen in the own turn waits for the next one.
  * Also for a hero who still stands at zero hit points: a zealot in rage, XGE RU p. 16. */
 export function saveDue(view: View, hero: Token): boolean {
-  const { health, defeated, deathWait } = hero, saves = view.sheet?.deathSaves ?? hero.deathSaves;
+  const { health, defeated } = hero, saves = view.sheet?.deathSaves ?? hero.deathSaves;
   return hero.kind === 'hero' && !defeated && !!health?.max && !health.current
-    && (!view.initiative || view.turn === hero.id && !deathWait) && (!saves || saves.fail < 3 && saves.ok < 3 && !saves.stable);
+    && !view.initiative && (!saves || saves.fail < 3 && saves.ok < 3 && !saves.stable);
 }
 
 /** The user's own picture, then the drawing of the kind, then the class. Without them the screen writes a letter. */

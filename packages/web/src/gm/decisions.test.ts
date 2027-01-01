@@ -74,8 +74,11 @@ it('lets the GM enter the own dice for a mob, or leave them to the table', () =>
   expect(resolveRoll(plan, own)).toMatchObject({ ok: true, result: { total: 21 } });
   // The damage names its own dice, and the card shows who is struck.
   const damage: RollPlan = { ...plan, kind: 'damage', crit: true, groups: [{ label: 'Укус', type: 'piercing', flat: 3, dice: [{ d: 4 }, { d: 4 }] }] };
-  expect(decisionsOf(table([...heroes, wolf], { prompts: [{ ...prompt, plan: damage, target: 'Мира', secret: true }] }), new Map()).items[0]).toMatchObject({
+  expect(decisionsOf(table([...heroes, wolf], { prompts: [{ ...prompt, kind: 'damage', plan: damage, target: 'Мира', secret: true }] }), new Map()).items[0]).toMatchObject({
     title: 'Урон · Укус', hidden: { hint: 'Видите только вы' }, targets: [{ id: 'Мира' }], facts: [{ text: '2к4 +3 колющий · Крит' }, false] });
+  // The same plain dice are thrown for healing and for what is neither.
+  for (const [kind, label] of [['heal', 'Лечение ран'], ['other', 'Перезарядка']] as const)
+    expect(decisionsOf(table([...heroes, wolf], { prompts: [{ ...prompt, kind, label, plan: { ...damage, crit: undefined } }] }), new Map()).items[0]!.title).toBe(label);
   // The hero throws in the way its player has chosen, and the GM may still throw for the player.
   const hero = table([token('Мира', 'hero', { dice: 'hand' })], { prompts: [{ ...prompt, to: 'Мира' }], mobDice: 'table' });
   expect(names(hero)).toEqual(['Ввести', 'Бросить за игрока']);

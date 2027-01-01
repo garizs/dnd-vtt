@@ -17,14 +17,14 @@ import { addRoll, PlayerRolls } from './dice.ts';
 import { DisplayEvents, endingOn, type DisplayEvent, type Ending } from './display-events.ts';
 import { publicPortraits } from '@vtt/shared/table/presentation.ts';
 import { excludedCell } from '@vtt/shared/table/relief.ts';
-import { actAtTable, alongsideWaiting, healthInWave, proposal, keepWaiting, showBattle, undoAnswer, usesBattle, waitingScene } from './battle-table.ts';
+import { actAtTable, alongsideWaiting, declined, healthInWave, proposal, keepWaiting, showBattle, undoAnswer, usesBattle, waitingScene } from './battle-table.ts';
 import { arriving, clearFigures } from './battle-party.ts';
 import { pendingChecks, refreshChecks } from './battle-checks.ts';
 import { deathFacts } from './log-facts.ts';
 import { markSite, deathEvent, combatFor, shownBattle, openEvent } from './battle-event.ts';
 import type { Episode } from '@garizs/dnd-core/engine/runtime';
 import type { State } from '@garizs/dnd-core/engine/world';
-import { partEvent, partsOf, steps, waitingParts, type Part } from './battle-parts.ts';
+import { partEvent, partsOf, steps, traitEvents, waitingParts, type Part } from './battle-parts.ts';
 import { commands, opensOffMap, type Cause } from './commands.ts';
 import type { CombatEvent } from '@vtt/shared/table/combat-result.ts';
 import { masked, spokenDossier } from './guise.ts';
@@ -79,6 +79,7 @@ import { dossierOf } from './mob-record.ts';
 import { everyone } from './fields.ts';
 import { behind, byHand, originOf, renewMobs, startHand, type Shelf } from './mob-shelf.ts';
 import { deployment, resizeTemplate, setFigure } from './figures.ts';
+import { settleAllSizes } from './sizes.ts';
 import { forScreen, isStage, registerStage, settleStage, stageCommand, stageView, type Reason } from './stage.ts';
 import { keepWave, waveBoard, waveEdits, waveOf } from './waves.ts';
 import type { StuckMob } from '@vtt/shared/table/library.ts';
@@ -174,7 +175,7 @@ function projectFor(campaign: Campaign, source: Scene, seat: Seat, invite: strin
     const standing=t.kind==='hero' && scene.id!==campaign.activeId ? currentScene(campaign) : scene;
     const effects = masterView(scene,t.id,now,standing);
     return { ...forScreen(t), ...travelView(standing,t,true), actions:shownActions(scene,t), effects, wards: wards!(t.id),
-    fearSource:effects?.find(e => e.conditions.includes('frightened') && e.from)?.from, effectOrder: orderFor(scene, t.id), ...(aboveGround(scene, t) && { aloft: true as const }), art: artOf(t), ...shaped(t),
+    fearSource:effects?.find(e => e.conditions.includes('frightened') && e.from)?.from, effectOrder: orderFor(scene, t.id), ...(aboveGround(scene, t) && { aloft: true as const }), art: artOf(t, scene), ...shaped(t),
     ...(t.kind === 'mob' && lairOf(t).length && { lair: lairOf(t) }),
     ...(t.health?.current === 0 && campaign.sheets?.[t.id] && { deathSaves: campaign.sheets[t.id]!.profile.deathSaves }) }; })
     : scene.tokens.filter(t => listed.has(t.id) || (awaited && t.id === seat.id)).map(t => ({
@@ -189,7 +190,7 @@ function projectFor(campaign: Campaign, source: Scene, seat: Seat, invite: strin
     id: t.id, x: t.x, y: t.y, kind: t.kind, color: t.color, ...(t.exiled && { away: true as const, exiled: true as const }),
     figure: seen(t), ...(seat.role === 'play' && visible.has(t.id) && aboveGround(scene, t) && { aloft: true as const }), ...(border(t) && { ethereal: true as const }),
     // A picture chosen by the GM replaces the drawing, and may hide the kind on purpose.
-    art: masked(t) || t.portrait ? undefined : artOf(t),
+    art: masked(t) || t.portrait ? undefined : artOf(t, scene),
     name: t.reveal?.name === false ? '???' : t.name,
     portrait: t.reveal?.portrait === false ? null : t.portrait,
     ...shaped(t),
@@ -667,7 +668,7 @@ export function registerTable(app: FastifyInstance, file: string,
           // Never attach the binding to the token, its public preview or the TV.
           const { level, initiative, size, passivePerception, darkvision, effectLabels } = profile;
           view.heroCards ??= {};
-          view.heroCards[token.id] = { level, ac: armorOf(campaign, scene, token.id, profile.ac), initiative, size, passivePerception, darkvision, effectLabels };
+          view.heroCards[token.id] = { level, ac: armorOf(campaign, scene, token.id, profile.ac), initiative, size, passivePerception, darkvision, effectLabels, ...(profile.pact && { pact: profile.pact }) };
           const binding = campaign.sheets![token.id]!;
           if (profile.money) {
             Object.assign(view.heroCards[token.id]!, { xp: profile.xp, money: profile.money, revision: binding.revision });
@@ -706,7 +707,7 @@ export function registerTable(app: FastifyInstance, file: string,
         // The GM can take back any strike, however old, not just the last one.
         view.outcome = combatFor({ ...(client.lastReport?.id === outcome.id ? client.lastReport : outcome), undone: true }, seat, view);
         delete client.lastReport;
-      } else if (outcome && !outcome.secret && seat.role === 'play' && outcome.actor === seat.id) {
+      } else if (outcome && !outcome.secret && outcome.cause !== 'aura' && seat.role === 'play' && outcome.actor === seat.id) {
         // The own strike of the hero may be older than that, and what could follow it is still offered. What it has done is not told again.
         view.outcome = combatFor({ id: outcome.id, actor: outcome.actor, label: outcome.label, results: [], undone: true }, seat, view);
       } else if (client.lastReport) {
@@ -766,6 +767,7 @@ export function registerTable(app: FastifyInstance, file: string,
     if (!settleAside(draft, notes)) return 'fit';
     syncCompanions(campaign, draft, source);
     queuesFrom(campaign)(draft, notes);
+    settleAllSizes(draft);
     if (prior && partyChanged(prior, source) && !syncParty(draft, source)) return 'full';
     // The group sees no map without its heroes, unless they are choosing their places.
     const shown = currentScene(draft);
@@ -796,14 +798,15 @@ export function registerTable(app: FastifyInstance, file: string,
     // Staging a scene, including behind the curtain, must not change what the group hears.
     if (!draft.curtain) draft.soundtrack = currentScene(draft).music;
     endLabels(draft);
+    settleAllSizes(draft);
     countOnce(campaign, draft);
-    for (const event of chain ? chain.parts.map(p => p.outcome) : [outcome]) if (event) {
+    for (const event of chain ? chain.parts.flatMap(p => [p.outcome, ...p.traits ?? []]) : [outcome]) if (event) {
       const ids = new Set([event.actor, ...event.results.map(r => r.id)]);
       event.participants = [...next.tokens, ...prior?.tokens.filter(t => !next.tokens.some(now => now.id === t.id)) ?? []].filter(t => ids.has(t.id))
         .map(({ id, name, hidden }) => ({ id, name, hidden }));
     }
     let entry: ReturnType<typeof log.compose>;
-    const rows: NonNullable<typeof entry>[] = [];
+    const rows: NonNullable<typeof entry>[] = [], joined: [trait: NonNullable<typeof entry>, turn: NonNullable<typeof entry>][] = [];
     if (chain) {
       const { parts, before, episodes } = chain, at = parts.findIndex(p => p.main), lead = at < 0 ? parts.length - 1 : at;
       const states = parts.length > 1 ? steps(campaign, draft, next.id, before, episodes, lead) : [draft];
@@ -813,6 +816,11 @@ export function registerTable(app: FastifyInstance, file: string,
           : { cause: part.cause, by, actor: part.actor, scene: next.id, outcome: part.outcome });
         if (i === lead) entry = row;
         if (row) rows.push(row);
+        for (const event of part.traits ?? []) {
+          const own = log.compose(draft, draft, { cause: 'aura', by, actor: event.actor, scene: next.id, outcome: event });
+          if (own) rows.push(own);
+          if (own && row) joined.push([own, row]);
+        }
       });
     } else {
       entry = log.compose(campaign, draft, {
@@ -830,6 +838,8 @@ export function registerTable(app: FastifyInstance, file: string,
         thrown.marks = { ok:marks.ok, fail:marks.fail, end:marks.end };
       }
     }
+    // Смена хода одна: отмена любой из строк возвращает её вместе со всем, что на ней сработало.
+    for (const [trait, turn] of joined) Object.assign(trait.head, { locked: undefined, joined: true, follows: turn.head.id });
     if (entry && answers?.length) entry.head.answers = answers.map(({ by, who, byHand }) =>
       ({ id: who, name: next.tokens.find(t => t.id === who)?.name ?? '', ...(by === 'gm' && { byGm: true as const }), byHand }));
     save.run(cause, draft, rows, id, cmd?.type === 'heroFile' && cmd.way === 'replace' ? { kind: 'file' } : momentOf(campaign, draft));
@@ -854,10 +864,20 @@ export function registerTable(app: FastifyInstance, file: string,
     const ip = req.ip;
     const reject = (why: Reason | BadRoll | NoRoom) => {
       // Nobody waits for this answer in turn: a refusal would be taken for the one of another command.
-      if (cmd.type === 'battlePreview') return send(socket, {
+      if (cmd.type === 'battlePreview' || cmd.type === 'answerPreview') return send(socket, {
         type: 'ack', forecast: { query: cmd.query, legal: false, costs: [], targets: [] },
       });
       send(socket, typeof why === 'string' ? { type: 'reject', reason: why } : { type: 'reject', ...why });
+    };
+    /** Незавершённое действие снято целиком: ничего не потрачено, в журнале оно зачёркнуто. */
+    const giveUp = (open: NonNullable<Scene['waiting']>) => {
+      const draft = draftCampaign(campaign);
+      delete currentScene(draft, clients.get(socket)?.seat.role === 'gm').waiting;
+      settlePause(campaign, draft, presence);
+      save.run('undo', draft);
+      campaign = draft;
+      send(socket, { type: 'ack' });
+      publish(undefined, undefined, { ...openEvent(open, scene.tokens), undone: true });
     };
     let seat = clients.get(socket)?.seat;
     if (seat && seat.role !== 'display') {
@@ -940,18 +960,15 @@ export function registerTable(app: FastifyInstance, file: string,
         send(socket,{type:'ack'});
         return publish();
       }
-      if (scene.waiting && (scene.waiting.id===cmd.id || scene.waiting.steps?.at(-1)?.id===cmd.id)) {
+      if (scene.waiting?.id === cmd.id) return giveUp(scene.waiting);
+      if (scene.waiting?.steps?.at(-1)?.id === cmd.id) {
         const draft = draftCampaign(campaign);
-        const current = currentScene(draft, true);
-        const answer = scene.waiting.id !== cmd.id;
-        if (answer && !undoAnswer(draft, current, cmd.id)) return reject('waiting');
-        if (!answer) delete current.waiting;
+        if (!undoAnswer(draft, currentScene(draft, true), cmd.id)) return reject('waiting');
         settlePause(campaign, draft, presence);
         save.run('undo', draft);
         campaign = draft;
         send(socket, { type: 'ack' });
-        if (answer) return publish();
-        return publish(undefined, undefined, { ...openEvent(scene.waiting, scene.tokens), undone: true });
+        return publish();
       }
       const result = log.undo(campaign, cmd.id, scene.id, draft => renewed(draft)?.draft);
       if (typeof result === 'string') return reject(result);
@@ -970,10 +987,9 @@ export function registerTable(app: FastifyInstance, file: string,
       settlePause(campaign, result.draft, presence);
       save.run(cmd.type, result.draft, result);
       campaign = result.draft;
-      const { head: { kept, outcome } } = result;
+      const { head: { kept, undoes } } = result, undone = log.shownBy(undoes!);
       send(socket, { type: 'ack', kept });
-      publish(undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 },
-        outcome?.undone ? outcome : undefined);
+      publishAll(undone, undefined, { kind: 'undo', ticket: cmd.id, id: randomUUID(), expiresAt: Date.now() + 2400 });
       return;
     }
     const draft = draftCampaign(campaign);
@@ -1107,7 +1123,7 @@ export function registerTable(app: FastifyInstance, file: string,
         if (cmd.type !== 'roll') {
           // An unknown command and a stranger's hero look the same from outside.
           // У подчинённого собственное место в очереди. Право на него проверяет battleSeat через всю цепочку.
-          const led = cmd.type === 'battle' || cmd.type === 'battlePreview' || cmd.type === 'answerPrompt' ||
+          const led = cmd.type === 'battle' || cmd.type === 'battlePreview' || cmd.type === 'answerPreview' || cmd.type === 'answerPrompt' ||
             cmd.type === 'advance' || cmd.type === 'move' && !!scene.initiative;
           if (!commands[cmd.type].player || !('id' in cmd) || cmd.id !== seat.id && !led) return reject('access');
         }
@@ -1130,7 +1146,7 @@ export function registerTable(app: FastifyInstance, file: string,
       if (proposed && cmd.type === 'advance' && cmd.id !== next.turn) return reject('stale');
       if (proposed && seat.role === 'play' && cmd.type === 'action') return reject('pending');
       if (next.waiting && cmd.type === 'callWave') return reject('pending');
-      if (next.waiting && !(next.waiting.issued.type==='check' && (cmd.type==='turn' || cmd.type==='check')) && !alongsideWaiting(cmd,next) && !['answerPrompt', 'createScene', 'showScene', 'selectScene', 'deleteScene', 'copyScene', 'fog', 'without', 'revoke', 'reseat', 'qr', 'curtain', 'present', 'roll'].includes(cmd.type))
+      if (next.waiting && !(next.waiting.issued.type==='check' && (cmd.type==='turn' || cmd.type==='check')) && !alongsideWaiting(cmd,next) && !['answerPrompt', 'answerPreview', 'createScene', 'showScene', 'selectScene', 'deleteScene', 'copyScene', 'fog', 'without', 'revoke', 'reseat', 'qr', 'curtain', 'present', 'roll'].includes(cmd.type))
         return reject(proposed ? 'pending' : 'waiting');
       if (cmd.type === 'move' && seat.role === 'play' && [...clients.values()].some(({ drag }) =>
           drag && drag.scene === scene.id && drag.hero === cmd.id && performance.now() < drag.until)) return reject('dragging');
@@ -1145,6 +1161,7 @@ export function registerTable(app: FastifyInstance, file: string,
         if (result.kind === 'reject' && ['invalid', 'access', 'blocked', 'range'].includes(result.reason) && 'id' in cmd
             && ['move', 'action', 'battle'].includes(cmd.type) && (seat.role === 'gm' || seat.role === 'play' && cmd.id === seat.id) && caught(next, cmd.id))
           return reject('surprised');
+        if (result.kind === 'reject' && result.reason === 'invalid' && declined(scene, cmd)) return giveUp(scene.waiting!);
         if (result.kind === 'reject') return reject(result.bad ? { reason: 'roll', bad: result.bad } : result.reason);
         if (result.kind === 'preview') return send(socket, { type: 'ack', forecast: result.forecast });
         const lead = seat.role === 'play' ? seat.id : 'gm';
@@ -1182,7 +1199,9 @@ export function registerTable(app: FastifyInstance, file: string,
           part.outcome = partEvent(result.result, part);
           if (part.outcome) markSite(part.outcome,next,part.main ? scene : undefined,part.main ? result.result.record.command : undefined);
         }
-        const main = parts.find(p => p.main) ?? parts.at(-1)!;
+        const main = parts.find(p => p.main) ?? parts.at(-1)!, traits = traitEvents(result.result);
+        for (const event of traits) markSite(event, next, scene);
+        if (traits.length) main.traits = traits;
         if (parts.length === 1 && cmd.type === 'answerPrompt' && scene.waiting) main.outcome ??= openEvent(scene.waiting, scene.tokens);
         const report = main.outcome;
         if (report && result.request) report.request=result.request;
@@ -1219,7 +1238,8 @@ export function registerTable(app: FastifyInstance, file: string,
         if (typeof saved === 'string') return reject(saved);
         event = saved.event;
         if (cmd.type === 'answerPrompt' && result.issued.type !== 'rest') moveRest();
-        const told = parts.slice(scene.waiting?.id === record.id ? scene.waiting.told ?? 0 : 0).flatMap(p => p.outcome ?? []);
+        const again = scene.waiting?.id === record.id ? scene.waiting : undefined;
+        const told = parts.slice(again?.told ?? 0).flatMap(p => p.outcome ?? []).concat(traits.slice(again?.toldTraits ?? 0));
         confirm(record, told.find(e => e.results.some(r => r.id === lead)) ?? report, told);
         if (result.issued.type === 'turn' && result.issued.verdict) event = {
           kind: 'ending', scene: next.id, word: { id: randomUUID(), verdict: result.issued.verdict, expiresAt: Date.now() + 8000 },

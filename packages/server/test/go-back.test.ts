@@ -331,6 +331,14 @@ it('черновик отдыха принимает новые номера, а
     change: { kind: 'result', rest: next.rest!.id, result: { ...result(a.id, 0), base: bases[a.id] as never }, done: true } }));
 });
 
+it('отдых, который кончился до сохранения, после возврата не объявляют ещё раз', async () => {
+  const game = await table(), { gm } = game;
+  ack(await gm.send({ type: 'rest', change: { kind: 'call', what: 'short' }, context: gm.view.locationId }));
+  const going = game.save(), ended = copyOf(going);
+  Object.assign(ended.rest!, { phase: 'over' });
+  expect([going, ended].map(saved => back(game.save(), saved).next.rest?.phase)).toEqual(['gather', undefined]);
+});
+
 it('портрета и карты больше нет: пусто на их месте, сетка, стены и туман остаются', async () => {
   const game = await table(), { a, yard } = game, saved = game.save(), scene = saved.scenes.find(s => s.id === yard)!;
   const grid = { ...defaultGrid, cols: 20 }, terrain: Terrain = { walls: [{ kind: 'wall', from: { x: 5, y: 5 }, to: { x: 5, y: 7 } }] }, lost = 'b'.repeat(64);

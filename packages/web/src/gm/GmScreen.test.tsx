@@ -109,13 +109,16 @@ it('keeps the turn of a creature that an effect holds off the map, and not of on
   expect(turn({})).not.toContain('data-part="next"');
 });
 
-it('lets the GM throw the death save of a player who does not answer', () => {
+// PHB 2014 p. 197: one throw at the start of the own turn. In a fight the table takes no other, so there is nothing to press,
+// not even for a hero who has fallen in the own turn and has thrown nothing yet.
+it('tells the death save of the turn and offers the GM no throw the table would refuse', () => {
   const panel = (more: Partial<Token>, turn = 'Лада') => {
     const down = { ...lada, health: { current: 0, max: 9, temp: 0 }, ...more };
     return bench(view({ turn, tokens: [wolf, down] }), hand([]));
   };
   const button = 'data-part="death-save"', waits = panel({ deathSaves: { ok: 1, fail: 1 }, deathRoll: 7 });
-  expect(waits).toContain(button);
+  expect(waits).not.toContain(button);
+  expect(waits).toContain('data-part="skip"');
   // The face of an earlier turn.
   expect(waits).not.toContain('data-part="death-roll"');
   const thrown = panel({ deathSaves: { ok: 2, fail: 1 }, deathWait: true, deathRoll: 14 });
@@ -123,9 +126,14 @@ it('lets the GM throw the death save of a player who does not answer', () => {
   expect(thrown).toContain('data-face="14"');
   expect(thrown).not.toContain('roll-sum');
   expect(panel({ deathWait: true, deathRoll: 9, deathTotal: 10 }).replace(/<[^>]*>/g, ' ')).toMatch(/9\s.*\+1\s+=\s+10/);
+  // Between fights the GM throws for the player from the quick edits.
+  const quick = (more: Partial<View>, own: Partial<Token> = {}) => renderToStaticMarkup(<GmUi screen="gm"><GmQuick view={view({ tokens: [wolf, { ...lada, health: { current: 0, max: 9, temp: 0 }, ...own }], ...more })}
+    images={new Map()} send={() => {}} disabled={false} picked={['Лада']} at={{ x: 0, y: 0 }} onPick={() => {}} /></GmUi>);
+  expect(quick({ turn: 'Лада' })).not.toContain(button);
+  const calm = { turn: null, initiative: undefined };
+  expect(quick(calm)).toContain(button);
   for (const more of [{ deathSaves: { ok: 0, fail: 0, stable: true } }, { deathSaves: { ok: 3, fail: 1 } }, { deathSaves: { ok: 0, fail: 3 }, defeated: true },
-    { health: { current: 1, max: 9, temp: 0 } }]) expect(panel(more)).not.toContain(button);
-  expect(panel({}, 'Волк')).not.toContain(button);
+    { health: { current: 1, max: 9, temp: 0 } }]) expect(quick(calm, more)).not.toContain(button);
   // The unconscious cannot stand up, the one who is awake can.
   const prone = { effects: [marked('condition:prone', { uid: 'p', on: 'Лада' })] };
   expect(panel(prone)).not.toContain('data-part="stand"');

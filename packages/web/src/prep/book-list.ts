@@ -22,6 +22,6 @@ export const notAbove = (cr: string, top: number) => danger(cr) <= danger(steps[
 
 export type Filter = { query: string; kind: string | null; size: string; /** Place in steps. */ top: number };
 export const everything: Filter = { query: '', kind: null, size: '', top: steps.length - 1 };
+/** In the order of the rows: whatever is found by a name comes with the nearest first, the whole book goes from the weakest. */
 export const shownOf = (rows: readonly MonsterSummary[], { kind, size, top }: Omit<Filter, 'query'>): MonsterSummary[] =>
-  rows.filter(row => (!kind || row.family === kind) && (!size || row.size === size) && notAbove(row.cr, top))
-    .sort(byDanger);
+  rows.filter(row => (!kind || row.family === kind) && (!size || row.size === size) && notAbove(row.cr, top));

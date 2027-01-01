@@ -11,6 +11,7 @@
  */
 import type { Locator, Page } from 'playwright';
 import { monsterDetails } from '@vtt/server/srd/catalog.ts';
+import { sideNames } from '@vtt/shared/table/footprint.ts';
 import type { Cell, Token, View } from '@vtt/shared/table/protocol.ts';
 import { find, gridOf } from './find.ts';
 import { until, type Screen, type Stand } from './hero-live.ts';
@@ -207,7 +208,7 @@ async function agree(panel: Locator) {
   if (await yes.isVisible()) await yes.click();
 }
 
-export interface OwnPlace { name: string; damage?: string; type?: string; condition?: string; difficult?: true; heavy?: true; closed?: true; trap?: true; height?: number }
+export interface OwnPlace { name: string; damage?: string; type?: string; condition?: string; difficult?: true; heavy?: true; closed?: true; trap?: true; height?: number; /** Рисунок, если не тот, что подставит стол. */ art?: string }
 /** «Своё» место: форма в списке мест. Остаётся там для других сцен. */
 export async function makePlace(stand: Stand, place: OwnPlace) {
   await take(stand, 'places');
@@ -221,6 +222,7 @@ export async function makePlace(stand: Stand, place: OwnPlace) {
   if (place.condition) await form.getByRole('combobox', { name: 'Состояние, пока внутри' }).selectOption(place.condition);
   for (const flag of ['trap', 'difficult', 'heavy', 'closed'] as const) if (place[flag]) await toggle(form, flag, true);
   if (place.height !== undefined) await number(form, 'height', place.height);
+  if (place.art) await id(form, place.art).click();
   await part(form, 'place-save').click();
   await form.waitFor({ state: 'detached' });
 }
@@ -237,19 +239,23 @@ export async function layPlace(stand: Stand, what: string, [from, to]: Area, sec
   await kept(stand, 'место на карте: ' + what, view => JSON.stringify(view.field ?? []) !== before);
 }
 
-export type Ambient = 'bright' | 'dim' | 'dark';
-export async function light(stand: Stand, ambient: Ambient | undefined, lamps: readonly { at: Cell; bright?: number; dim?: number }[] = []) {
+/** Кнопка ищется по своему слову: вариантов на экране может прибавиться, и порядок у них свой. */
+const ambients = { sun: 'Солнце', bright: 'Светло', dim: 'Сумерки', dark: 'Темно' } as const;
+export type Ambient = keyof typeof ambients;
+export interface Lamp { at: Cell; bright?: number; dim?: number; /** Солнечный: вампир на нём горит. */ sun?: true }
+export async function light(stand: Stand, ambient: Ambient | undefined, lamps: readonly Lamp[] = []) {
   const { gm } = stand;
   await take(stand, 'light');
   const panel = part(editor(stand), 'light').last();
   if (ambient && (gm.ear.view!.lighting?.ambient ?? 'bright') !== ambient) {
-    await part(panel, 'ambient').getByRole('button').nth(['bright', 'dim', 'dark'].indexOf(ambient)).click();
+    await part(panel, 'ambient').getByRole('button', { name: ambients[ambient], exact: true }).click();
     await kept(stand, 'свет сцены: ' + ambient, view => (view.lighting?.ambient ?? 'bright') === ambient);
   }
-  for (const { at, bright, dim } of lamps) {
+  for (const { at, bright, dim, sun } of lamps) {
     const count = gm.ear.view!.lighting?.sources.length ?? 0;
     if (dim !== undefined) await number(panel, 'dim', dim);
     if (bright !== undefined) await number(panel, 'bright', bright);
+    await toggle(panel, 'sun', !!sun);
     await clickAt(gm, editor(stand), at);
     await kept(stand, 'источник света', view => (view.lighting?.sources.length ?? 0) > count);
     await gm.page.keyboard.press('Escape');
@@ -363,8 +369,7 @@ export async function tuneMob(stand: Stand, who: string, change: { side?: Side; 
   await panel.waitFor();
   const { side, name, unknown, hp } = change;
   if (side) {
-    const at = ['party', 'enemy', 'neutral'].indexOf(side), sides = part(panel, 'side');
-    await sides.getByRole('button').nth(at).click();
+    await part(panel, 'side').getByRole('button', { name: sideNames[side], exact: true }).click();
     await kept(stand, `сторона: ${side}`, () => now().figure?.side === side);
   }
   if (name) {
@@ -377,13 +382,18 @@ export async function tuneMob(stand: Stand, who: string, change: { side?: Side; 
   await part(panel, 'close').first().click();
   await panel.waitFor({ state: 'detached' });
 }
-/** G: сцена глазами игроков. Возвращает подписи фигур в этом кадре. */
-export async function look(stand: Stand, read: (eyes: Locator) => Promise<void>) {
+/** Как подписаны фигуры на этой карте: имя с номером, сторона, состояния. */
+export const called = (at: Locator) => part(at, 'token-body').evaluateAll(list => list.map(el => el.getAttribute('aria-label') ?? ''));
+/** G: сцена глазами игроков. Кадр ТВ живёт в своём окне внутри страницы, read получает то, что в нём нарисовано. */
+export async function look(stand: Stand, read: (eyes: Locator) => Promise<void>, fogged = false) {
   const { page } = stand.gm, eyes = find(page, 'prep-eyes');
   await dropBrush(stand);
   await part(editor(stand), 'eyes').click();
-  await eyes.waitFor();
-  await read(eyes);
+  const frame = eyes.frameLocator('iframe').locator('body');
+  // Пустой кадр тоже ничего не выдаёт: ждём карту, а если она не вся под туманом, то и фигуры на ней.
+  await find(frame, 'next-field').waitFor();
+  if (!fogged) await part(frame, 'token-body').first().waitFor();
+  await read(frame);
   await part(editor(stand), 'eyes').click();
   await eyes.waitFor({ state: 'detached' });
 }
@@ -406,10 +416,12 @@ export interface OwnMob {
   /** Прочие скорости и чувства, футы. */ speeds?: Record<string, number>; senses?: Record<string, number>;
   /** Особенности: число ставится на счётчик, true только включает, false убирает. */ traits?: Record<string, number | boolean>;
   /** Заклинания по слову каталога: за ячейку, столько раз в день или сколько угодно. */ spells?: readonly { id: string; pay?: 'slot' | 'none' | { day: number } }[];
-  caster?: string; /** Ячейки по кругам. */ slots?: Record<number, number>; /** Портрет файлом. */ photo?: MapFile;
+  /** Действия, которые убрать. */ drop?: readonly string[]; caster?: string; /** Ячейки по кругам. */ slots?: Record<number, number>; /** Портрет файлом. */ photo?: MapFile;
 }
 export const sheetOf = ({ gm }: Stand) => find(gm.page, 'prep-mob-editor');
 export const mobKept = (stand: Stand) => until('моб сохранён', async () => await part(sheetOf(stand), 'saved').first().getAttribute('data-state') === 'ok');
+/** С этим действием стол заводит моба с нуля. */
+export const blankAct = 'Удар';
 /** Свой моб с нуля или на основе книжного. Редактор остаётся открытым. */
 export async function makeMob(stand: Stand, mob: OwnMob) {
   const { page } = stand.gm;
@@ -421,7 +433,8 @@ export async function makeMob(stand: Stand, mob: OwnMob) {
   } else await find(page, 'prep-new-mob').click();
   await sheetOf(stand).waitFor();
   await part(sheetOf(stand), 'name').first().waitFor();
-  await editMob(stand, mob);
+  // У моба с нуля уже есть обычный удар. Своим действиям он мешает: остался бы на панели боя лишним.
+  await editMob(stand, !mob.from && mob.acts?.length ? { ...mob, drop: [blankAct] } : mob);
 }
 /** Правки открытого моба. */
 export async function editMob(stand: Stand, mob: OwnMob) {
@@ -457,6 +470,10 @@ export async function editMob(stand: Stand, mob: OwnMob) {
   const magic = part(acts, 'magic');
   if (mob.caster) await part(magic, 'caster').selectOption(mob.caster);
   for (const [circle, slots] of Object.entries(mob.slots ?? {})) await count(id(magic, circle), slots);
+  for (const name of mob.drop ?? []) {
+    await chip(acts, name).click();
+    await part(part(acts, 'composer'), 'remove').first().click();
+  }
   for (const act of mob.acts ?? []) await compose(acts, act);
   if (mob.note) await part(box, 'note').first().fill(mob.note);
   // Имя, введённое последним, уходит вместе с фокусом.
@@ -480,10 +497,11 @@ async function addSpell(stand: Stand, { id: spell, pay = 'slot' }: NonNullable<O
   await list.waitFor({ state: 'detached' });
 }
 const nameless = 'Без имени';
+const chip = (acts: Locator, name: string) => acts.locator('> div').first().getByRole('button', { name: new RegExp('^' + name) }).first();
 async function compose(acts: Locator, act: Act) {
   const tray = acts.locator('> div').first(), form = part(acts, 'composer'), at = (row: string) => form.locator(`[data-part=${row}][role=group]`);
   if (act.kit) { await part(tray, 'add').click(); await id(tray, act.kit).last().click(); await part(form, 'name').fill(act.name || nameless); }
-  else await tray.getByRole('button', { name: new RegExp('^' + act.name) }).first().click();
+  else await chip(acts, act.name).click();
   if (act.price) await press(id(at('price'), act.price));
   if (act.worth !== undefined) await number(at('price'), 'legendary', act.worth);
   if (act.limit) {

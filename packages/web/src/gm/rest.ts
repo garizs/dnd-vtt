@@ -10,14 +10,19 @@ import { restOpen } from '../table/rest-show.ts';
 
 export type RestRow = {
   face: FaceView; state: RestHero['state']; note: string;
-  acts: { key: 'ready' | 'wait' | 'out' | 'done'; label: string }[];
+  acts: { key: 'ready' | 'wait' | 'out' | 'done'; label: string; hint: string }[];
 };
 
 const span = (minutes: number) => minutes < 60 ? msg`${minutes} мин` : msg`${Math.ceil(minutes / 60)} ч`;
+const marked = msg('Отметить за игрока. Стол посчитает отдых по общим правилам, если игрок не выберет сам');
 const actions = {
-  ready: { key: 'ready', label: msg('Отдыхает') }, wait: { key: 'wait', label: msg('Ждать ответа') },
-  out: { key: 'out', label: msg('Без него') }, done: { key: 'done', label: msg('Закончить за него') },
-  allow: { key: 'ready', label: msg('Всё равно отдыхает') },
+  ready: { key: 'ready', label: msg('Отдыхает'), hint: marked },
+  wait: { key: 'wait', label: msg('Ждать ответа'), hint: msg('Снять отметку. Группа будет ждать ответа игрока') },
+  out: { key: 'out', label: msg('Без него'), hint: msg('Отдых пройдёт без этого героя') },
+  done: { key: 'done', label: msg('Закончить за него'), hint: msg('Стол посчитает отдых этого героя по общим правилам') },
+  // Everybody rests by an own press. To whoever is here the GM only opens the way, and rests for the one who cannot answer.
+  allow: { key: 'ready', label: msg('Разрешить'), hint: msg('Ещё один долгий отдых за сутки. Отдыхать ли, ответит игрок') },
+  anyway: { key: 'ready', label: msg('Всё равно отдыхает'), hint: marked },
 } as const satisfies Record<string, RestRow['acts'][number]>;
 
 /** Everybody in the rest: what they are doing now and what the GM can do about it. */
@@ -41,7 +46,7 @@ export function restRows(view: View, images: Pictures): RestRow[] {
         return row(dice ? busy + ', ' + msg`костей: ${dice}` : busy, actions.done);
       }
       case 'out': switch (why) {
-        case 'soon': return row(wait ? msg`Долгий был, ждать ${span(wait)}` : msg('Долгий отдых уже был'), actions.allow);
+        case 'soon': return row(wait ? msg`Долгий был, ждать ${span(wait)}` : msg('Долгий отдых уже был'), here ? actions.allow : actions.anyway);
         case 'down': return row(msg('Ноль хитов'));
         case 'dead': return row(msg('Погиб'));
         default: return row(msg('Без отдыха'), actions.ready, ask);

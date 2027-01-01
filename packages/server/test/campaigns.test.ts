@@ -456,6 +456,7 @@ it('ГМ читает по-русски и о пропущенном дейст�
     { type: 'qr', show: true }, { type: 'selectScene', id }, { type: 'undo', id },
     { type: 'habit', id, chase: 'ask' },
     { type: 'battlePreview', id, context: id, card: 'укус', query: 'q', revision: 0, initiativeRevision: null, pick: {} },
+    { type: 'answerPreview', id, context: id, prompt: id, point: at, query: 'q' },
   ];
   // Вход не проверяют: он сюда не доходит.
   expect(asked.map(cmd => cmd.type).sort()).toEqual(Object.entries(commands)
@@ -464,7 +465,7 @@ it('ГМ читает по-русски и о пропущенном дейст�
   const read = async (from: typeof gm, cmd: Command) => {
     skipped = undefined;
     const answer = await from.send(cmd);
-    expect(answer).toEqual(cmd.type === 'battlePreview'
+    expect(answer).toEqual(cmd.type === 'battlePreview' || cmd.type === 'answerPreview'
       ? { type: 'ack', forecast: { query: 'q', legal: false, costs: [], targets: [] } }
       : { type: 'reject', reason: 'skipped' });
     await vi.waitFor(() => expect(gm.view.restarted?.skipped).toBe(skipped!.what));

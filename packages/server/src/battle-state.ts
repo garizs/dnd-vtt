@@ -67,7 +67,7 @@ const binding = {
   key, ref: key, origin: key, source: word, provenance: word.optional(), importedFrom: word.nullable().optional(), bearer: word, slot: count, cast: word, choices: picks, expiry: z.array(expiry), created: count,
   retype:z.strictObject({from:key,to:key}).optional(),maxDamage:z.literal(true).optional(),saveDis:z.literal(true).optional(),
   dc:n.optional(), focus: word.optional(), power: n.optional(), stacks: count, rolls: scores.optional(), spent: n.optional(), total: n.optional(),
-  path: z.array(z.union([n, word])).optional(), parent: word.optional(), group: word.optional(), item: word.optional(), summoned: word.optional(), activeWhile: z.array(n).optional(),
+  cramped: z.literal(true).optional(), path: z.array(z.union([n, word])).optional(), parent: word.optional(), group: word.optional(), item: word.optional(), summoned: word.optional(), activeWhile: z.array(n).optional(),
 };
 const area = z.strictObject({
   s: z.enum(['sphere','cube','cone','line','cylinder','square','wall','hemisphere','cells']), size: n,
@@ -110,7 +110,7 @@ export const battleState = z.strictObject({
 /** Каждое поле боя описано в схеме, иначе стол откажется сохранять ход. Забытое поле называет сборка. */
 type Forgotten<T, S extends z.ZodType> = Exclude<keyof T, keyof NonNullable<z.infer<S>>>;
 type Row<K extends Active['kind']> = Extract<z.infer<typeof active>, { kind: K }>;
-const complete: Record<Forgotten<Omit<Actor, 'unknown' | 'external'>, typeof actor> | Forgotten<Item, typeof item> | Forgotten<Economy, typeof turn> | Forgotten<Resource, typeof resource> |
+const complete: Record<Forgotten<Omit<Actor, 'unknown' | 'looks' | 'external'>, typeof actor> | Forgotten<Item, typeof item> | Forgotten<Economy, typeof turn> | Forgotten<Resource, typeof resource> |
   Forgotten<Expiry, typeof expiry> | Forgotten<Clock, typeof clock> | Forgotten<State, typeof battleState> | Forgotten<Stored, typeof binding.stored> |
   Exclude<keyof Place, keyof Row<'zone'>> | Exclude<keyof Effect, keyof Row<'effect'>> | Exclude<keyof Shapechange, keyof Row<'form'>> | Exclude<keyof Companion, keyof Row<'being'>> |
   Exclude<keyof Mark, keyof z.infer<typeof clock>['marks'][number]> | Exclude<keyof Place['area'], keyof z.infer<typeof area>>, true> = {};

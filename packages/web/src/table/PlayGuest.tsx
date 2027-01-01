@@ -1,7 +1,7 @@
 import type { FieldFx, Hand, TokenMark } from '@garizs/dnd-ui/play';
 import { EndTurnButton } from '@garizs/dnd-ui/Arc';
 import { Button } from '@garizs/dnd-ui/Button';
-import { AreaMark, CellMarks, RouteLayer } from '@garizs/dnd-ui/Field';
+import { CellMarks, RouteLayer } from '@garizs/dnd-ui/Field';
 import { EffectPile } from '@garizs/dnd-ui/Moments';
 import { PlayBattle, type PlayMode } from '@garizs/dnd-ui/PlayBattle';
 import { useTopWindow } from '@garizs/dnd-ui/Sheet';
@@ -12,7 +12,7 @@ import { isProne } from '@vtt/shared/table/effects.ts';
 import type { Bad } from '@vtt/shared/table/field.ts';
 import type { Prompt } from '@vtt/shared/table/prompts.ts';
 import { useBattleHand } from './battle.ts';
-import { useAnswerMap } from './BattleInput.tsx';
+import { AnswerPlace, PickedPlace, useAnswerMap } from './BattleInput.tsx';
 import { choosing } from '../../sheet/battle-pages.ts';
 import type { View } from '@vtt/shared/table/protocol.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
@@ -67,7 +67,7 @@ export function PlayGuest({ view, images, send, disabled, offline, error, bad, h
   const pages = useMemo(() => guestModel(view), [view]), [listed, list] = useState(false), [habits, showHabits] = useState(false), [tooled, showTools] = useState<GuestPart>();
   /** The dice of a study lead back to its enemy: what they have opened is told in that window. */
   const onAnswered = ({ kind, target }: Prompt) => { if (kind === 'study' && target) look(target); };
-  const battle = useBattleHand(view, me, send, disabled), answerMap = useAnswerMap(view);
+  const battle = useBattleHand(view, me, send, disabled), answerMap = useAnswerMap(view, send);
   const { fall, signs, flying } = useDeathRoll(me), news = usePlayed(view, flying), question = useQuestion(view, send, disabled, bad, { hand, say, images, onAnswered, map: answerMap }), asked = !!question?.mode;
   useNamed(view, me, news, say);
   const top = useTopWindow(), answer = useMoods(view, looked, !!top && (!looked || top.matches('.ui-dice-screen')), look), onToast = toast ? undefined : answer?.onTap;
@@ -222,10 +222,7 @@ export function PlayGuest({ view, images, send, disabled, offline, error, bad, h
     <TableUi surface="play" className="play-guest">
       <PlayBattle ref={root} data-testid={testId('next-phone')} upright={calm || asked || answered} labels={tableLabels} mode={mode} busy={disabled} offline={offline ? () => {} : undefined} hand={hand}
         field={<BattleStage view={view} images={images} tokens={tokens} gestures="touch" fit="cover" full inset={{ ...edges, bottom: Math.max(bottom, edges.bottom) }} signs={signEdges(hand, seats, tall)} plates={() => platesOf(root.current)} arc={tall ? undefined : hand} handle={stage} way={way} onPoint={point} onHold={examine} onMeasure={measure} tokenChildren={signsUnder(view)}
-          under={<>{battle.overlay && <AreaMark draft {...battle.overlay} label={battle.card?.name} />}
-            {answerMap.picked.point && <CellMarks look="jump" cells={[answerMap.picked.point]} />}
-            {(battle.card?.aim.strike || battle.card?.aim.loose) && battle.pick.point && <CellMarks look="jump" cells={[battle.pick.point]} />}
-            {!!battle.pick.cells?.length && <CellMarks look="jump" cells={battle.pick.cells} />}
+          under={<><PickedPlace hand={battle} /><AnswerPlace map={answerMap} view={view} />
             <CellMarks look="entry" cells={zone} /><CellMarks look="move" cells={cells.move} /><CellMarks look="risk" cells={cells.risk} /><CellMarks look="hazard" cells={cells.danger} /></>}
           over={going ? <RouteLayer route={routeOf(view, me, going.plan)} /> : line} />}
         // Without a sheet the hits are kept by the player, and until then there is only the word.

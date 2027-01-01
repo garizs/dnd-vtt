@@ -10,7 +10,7 @@ export const torvald = hero('rune', 'Торвальд', 'fighter', 'rune-knight'
   choices: { 'fighter-fighting-style': ['fighter-fighting-style-interception'], 'rune-knight-rune-carver': ['rune-stone', 'rune-fire'] } });
 export const mara = hero('grave', 'Мара', 'cleric', 'grave', { base: { str: 10, dex: 13, con: 14, int: 8, wis: 15, cha: 12 }, asi: { wis: 2 }, items: ['mace', 'chain-shirt', 'shield'],
   spells: ['toll-the-dead', 'sacred-flame', 'guiding-bolt', 'healing-word', 'cure-wounds', 'bless', 'spiritual-weapon'] });
-export const whisper = hero('hand', 'Шёпот', 'rogue', 'arcane-trickster', { base: { str: 8, dex: 15, con: 13, int: 14, wis: 12, cha: 10 }, asi: { dex: 2 }, items: ['shortsword', 'shortbow', 'leather-armor'],
+export const whisper = hero('hand', 'Шёпот', 'rogue', 'arcane-trickster', { base: { str: 8, dex: 15, con: 13, int: 14, wis: 12, cha: 10 }, asi: { dex: 2 }, items: ['shortsword', 'shortbow', 'leather-armor', 'thieves-tools'],
   spells: ['mage-hand', 'minor-illusion', 'sleep'] });
 export const severin = hero('bones', 'Северин', 'wizard', 'necromancy', { base: { str: 8, dex: 14, con: 14, int: 15, wis: 12, cha: 10 }, asi: { int: 2 }, items: ['dagger'],
   spells: ['chill-touch', 'fire-bolt', 'shield', 'magic-missile', 'mage-armor', 'web', 'misty-step'] });
@@ -22,9 +22,9 @@ export const aurelia = hero('glory', 'Аврелия', 'paladin', 'glory', { bas
   choices: { 'paladin-fighting-style': ['fighting-style-dueling'] }, spells: ['find-steed', 'bless', 'thunderous-smite', 'aid', 'shield-of-faith'] });
 export const ash = hero('ashes', 'Зольник', 'druid', 'wildfire', { base: { str: 10, dex: 14, con: 14, int: 10, wis: 15, cha: 8 }, asi: { wis: 2, con: 2 }, items: ['scimitar', 'leather-armor', 'shield'],
   spells: ['produce-flame', 'healing-word', 'thunderwave', 'spike-growth', 'flaming-sphere', 'call-lightning', 'wall-of-fire', 'polymorph'] });
-export const les = hero('fang', 'Лесь', 'ranger', 'beast-master', { base: { str: 10, dex: 15, con: 14, int: 8, wis: 14, cha: 10 }, asi: { dex: 2, wis: 2 }, items: ['longbow', 'shortsword', 'leather-armor'],
+export const les = hero('fang', 'Лесь', 'ranger', 'beast-master', { base: { str: 10, dex: 15, con: 14, int: 8, wis: 14, cha: 10 }, asi: { dex: 2, wis: 2 }, items: ['longbow', { baseId: 'arrow', qty: 40 }, 'shortsword', 'leather-armor'],
   choices: { 'ranger-fighting-style': ['ranger-fighting-style-archery'] }, spells: ['hunters-mark', 'cure-wounds', 'spike-growth', 'pass-without-trace'] });
-export const bolt = hero('bolt', 'Болт', 'artificer', 'battle-smith', { base: { str: 10, dex: 14, con: 14, int: 15, wis: 10, cha: 8 }, asi: { int: 2, con: 2 }, items: ['warhammer', 'scale-mail', 'shield'],
+export const bolt = hero('bolt', 'Болт', 'artificer', 'battle-smith', { base: { str: 10, dex: 14, con: 14, int: 15, wis: 10, cha: 8 }, asi: { int: 2, con: 2 }, items: ['warhammer', 'scale-mail', 'shield', 'smiths-tools'],
   choices: { 'artificer-infuse-item': ['infusion-enhanced-defense', 'infusion-repulsion-shield', 'infusion-enhanced-weapon', 'infusion-returning-weapon', 'infusion-radiant-weapon', 'infusion-boots-of-the-winding-path'] },
   spells: ['fire-bolt', 'mending', 'cure-wounds', 'faerie-fire', 'heat-metal', 'aid'] });
 

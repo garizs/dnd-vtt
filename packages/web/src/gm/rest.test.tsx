@@ -28,6 +28,10 @@ it('tells what each hero is busy with and what the GM can do', () => {
     ['Мира', 'Готов', 'out Без него'], ['Ивар', 'Нет связи', 'ready Отдыхает', 'out Без него'], ['Лев', 'Ждём ответа', 'ready Отдыхает', 'out Без него'],
     ['Ада', 'Ведёте вы', 'out Без него'], ['Бран', 'Долгий был, ждать 16 ч', 'ready Всё равно отдыхает'], ['Гил', 'Ноль хитов'], ['Дор', 'Погиб'],
   ]);
+  // Everybody rests by an own press: to a player who is here the GM only gives the leave, and the button says so.
+  const tired = [hero(lev, 'Лев', 'out', { why: 'soon', wait: 960 }), hero(ivar, 'Ивар', 'out', { why: 'soon', wait: 960 })];
+  for (const phase of ['gather', 'rest'] as const) expect(shown(view({}, { phase, heroes: tired })).map(row => row[2])).toEqual(['ready Разрешить', 'ready Всё равно отдыхает']);
+  expect(shown(view({ aside: [lev] }, { heroes: tired }))[0]![2]).toBe('ready Всё равно отдыхает');
   // A mark of the GM on a player who is here can be taken back.
   expect(shown(view({}, { heroes: [hero(mira, 'Мира', 'ready', { byGm: true }), hero(lev, 'Лев', 'out', { byGm: true }), hero(ivar, 'Ивар', 'ready', { byGm: true })] }))).toEqual([
     ['Мира', 'Отметили вы', 'out Без него', 'wait Ждать ответа'], ['Лев', 'Без отдыха', 'ready Отдыхает', 'wait Ждать ответа'], ['Ивар', 'Нет связи, отдыхает', 'out Без него'],

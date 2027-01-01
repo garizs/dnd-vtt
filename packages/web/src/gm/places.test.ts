@@ -7,7 +7,7 @@ import type { Cell, Command, View } from '@vtt/shared/table/protocol.ts';
 import type { StagePoint } from '../table/BattleField.tsx';
 import { GmUi } from '../table/Ui.tsx';
 import {
-  brushCells, customProblem, eraseChange, finished, moveChange, placeCommand, placesAt, readShelf, strokeChange, tileNumber, tilesOf, withOwn, type Brush, type Fresh,
+  brushCells, customProblem, eraseChange, finished, moveChange, placeCommand, placeWith, placesAt, readShelf, strokeChange, tileNumber, tilesOf, withOwn, type Brush, type Fresh,
 } from './places.ts';
 import { CustomForm, usePlaces } from './PlacesTool.tsx';
 import type { GmTool } from './tool.ts';
@@ -85,6 +85,16 @@ it('does not let out a place that does nothing', () => {
   expect(finished({ ...bare, heavy: true, trap: true })).toEqual({ ...bare, heavy: true });
   expect(form({ ...bare, heavy: true })).not.toContain('data-part="trap"');
   expect(form({ ...bare, condition: 'prone' })).toContain('data-part="trap"');
+});
+
+it('draws an own place by what it does, until the GM takes another drawing', () => {
+  const blank: CustomPlace = { name: 'Заводь', art: 'damage:fire', height: 5 }, pond = placeWith(blank, { difficult: true });
+  expect(pond.art).not.toContain('fire');
+  expect(placeWith(pond, { damage: { dice: '1к6', type: 'cold' } }).art).toBe('damage:cold');
+  expect(placeWith(placeWith(pond, { damage: { dice: '1к6', type: 'cold' } }), { damage: undefined })).toEqual(pond);
+  expect(placeWith(blank, { condition: 'prone' }).art).toBe('condition:prone');
+  const water = placeWith(pond, { art: 'spell:create-or-destroy-water' });
+  expect(placeWith(placeWith(water, { heavy: true }), { damage: { dice: '1к6', type: 'cold' } }).art).toBe(water.art);
 });
 
 it('keeps up to twenty own places, the newest first, and forgets the broken ones', () => {

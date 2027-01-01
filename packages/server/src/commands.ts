@@ -66,6 +66,7 @@ export const commands: Record<Command['type'], Description> = {
 
   battle: player(by('fight', 'Действие', undefined, pays)),
   battlePreview: player(silent('Прицел')),
+  answerPreview: player(silent('Прицел')),
   move: player(by('fight', 'Перемещение', undefined, pays)),
   action: player(by('fight', 'Ресурсы хода', undefined, pays)),
   slots: offMap(player(by('fight', 'Ячейки', undefined, pays))),

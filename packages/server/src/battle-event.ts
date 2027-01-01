@@ -5,26 +5,45 @@ import type { View } from '@vtt/shared/table/protocol.ts';
 import type { Audience } from './vision.ts';
 import { zoneId } from './places.ts';
 import { battleBook } from './battle-world.ts';
+import { ownerOf, spokenLine } from './guise.ts';
+import { titleOf } from './commands.ts';
 import { customBook } from './battle-custom.ts';
 import type { Scene } from './locations.ts';
 import type { Decision, OpenBattle } from './battle-run.ts';
+import type { PendingBattle } from './battle-table.ts';
 import { combinedRoll } from '@garizs/dnd-core/combat';
 import type { RollPlan, RollResult } from '@garizs/dnd-core/mechanic';
 import { rollOf } from './battle-roll.ts';
 
+/** Команды, которые сами ничего не делают: весь их показ принадлежит тому, что сработало на границе хода. */
+const turning: ReadonlySet<OpenBattle['command']['type']> = new Set(['start', 'next', 'stop']);
+
 /** Черновик доступен мастеру до ответа. Тот же номер получит запись журнала. */
-export function openEvent({ id, command }: OpenBattle, tokens: Scene['tokens']): CombatEvent {
+export function openEvent({ id, command, issued }: PendingBattle, tokens: Scene['tokens']): CombatEvent {
   const label = command.type === 'use' ? customBook(battleBook, tokens).get(command.skill)?.name
-    : command.type === 'move' ? 'Движение' : command.type === 'manual' && command.change.op === 'check' ? 'Проверка' : undefined;
+    : command.type === 'move' ? 'Движение' : command.type === 'manual' && command.change.op === 'check' ? 'Проверка'
+    : turning.has(command.type) ? titleOf(issued.type) : undefined;
   return { id, actor: command.actor, label: label ?? 'Действие', secret: true, private: true, results: [] };
 }
 
 /** В журнале только показ ГМа. Исходные сообщения нужны до конца одной рассылки. */
 const reports = new WeakMap<CombatEvent, Notice[]>();
 const locations = new WeakMap<CombatEvent,string>();
+/** Как это зовут игроки. Мастер видит название из записи. */
+const aloud = new WeakMap<CombatEvent, (label: string) => string>();
+
+/** Вид моба под чужим именем не выдаёт ни его приём, ни его яд на герое. Сработало само, а наложившего уже нет за столом:
+ * проверить название не по кому, и его не говорят. */
+function voice(event: CombatEvent, scenes: readonly Scene[]) {
+  const used = reports.get(event)?.find(n => n.kind === 'use' && n.actor === event.actor && !n.gm), owner = ownerOf(scenes, event.actor, used?.source);
+  if (owner === 'gone') { if (event.cause === 'aura') aloud.set(event, () => 'Эффект'); }
+  else if (owner && owner.kind === 'mob') aloud.set(event, label => spokenLine(owner, label));
+}
 
 /** При нескольких попаданиях за путь запись одна, а броски и суммы отдельных клеток разные. */
 export function markSite(event:CombatEvent, scene:Scene, previous?:Scene, command?:OpenBattle['command']) {
+  voice(event, previous ? [scene, previous] : [scene]);
+  if (event.cause === 'aura') return;
   // Действие скрытого мастером эффекта назвало бы сам эффект.
   const cause = command?.type === 'use' && command.active && previous?.engine?.active.find(a=>a.key===command.active);
   if (cause && cause.kind !== 'zone' && cause.hidden) event.private=event.secret=true;
@@ -41,6 +60,7 @@ export function markSite(event:CombatEvent, scene:Scene, previous?:Scene, comman
   event.label=name;
   if (area) {
     event.actor=area.source;
+    voice(event, previous ? [scene, previous] : [scene]);
     if (area.origin.startsWith('spell:')) event.art=area.origin;
   }
   locations.set(event,drawn ? site : zoneId({ key:site }));
@@ -337,7 +357,7 @@ export function shownBattle(event: CombatEvent, seat: Audience, view: View) {
   if (seat.role === 'gm') return event;
   if (!notices) return;
   if (view.paused || event.secret || event.private && (seat.role !== 'play' || event.actor !== seat.id)) return;
-  const place = locations.get(event);
+  const place = locations.get(event), said = aloud.get(event);
   if (place && !view.field?.some(p=>p.uid===place)) return;
   const visible = view.tokens.map(t => t.id);
   const mine = seat.role === 'play' ? [seat.id] : [];
@@ -398,6 +418,7 @@ export function shownBattle(event: CombatEvent, seat: Audience, view: View) {
     if (hero && direct?.name && event.label.startsWith(direct.name + ': ')) projected.label = event.label;
     if (event.cause === 'chase') projected.cause = 'chase';
     if (event.private && mine.includes(event.actor)) projected.label = event.label;
+    if (said) projected.label = said(projected.label);
     const open = (roll: CombatRoll): CombatRoll => hero ? roll : { kind:'sum',total:roll.total };
     // Привязываем по порядку, так как у одного противника может быть несколько ударов.
     const count = new Map<string,number>();
@@ -422,7 +443,7 @@ export function shownBattle(event: CombatEvent, seat: Audience, view: View) {
       if (source.stable !== undefined) {
         row.stable = source.stable;
         if (hero && source.check) row.check = source.check;
-        projected.label = event.label;
+        projected.label = said?.(event.label) ?? event.label;
       }
       if (source.asked) row.asked = true;
     }

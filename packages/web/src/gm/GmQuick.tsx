@@ -172,8 +172,8 @@ function QuickPanel({ view, images, send, disabled, error, ids, at, onPush, reac
         disabled={disabled} blocked={blocked ?? card.reason} onClick={() => onReact?.(card.id)}>{cardName(card)}</ToolButton>)}
       {onPush && <ToolButton data-part="push" sign="forward" hint={msg('Толкнуть по прямой: каждая опасная клетка бьёт, ударов вслед нет')}
         blocked={turnBlocked(view)} onClick={onPush}>{msg('Толкнуть')}</ToolButton>}
-      {/* In a fight the save waits for his own turn, on the panel below. */}
-      {!view.initiative && saveDue(view, one) && <ToolButton data-part="death-save" hint={msg('Бросить спасбросок от смерти за игрока')} disabled={disabled} blocked={blocked}
+      {/* In a fight the table throws it at the start of his own turn. */}
+      {saveDue(view, one) && <ToolButton data-part="death-save" hint={msg('Бросить спасбросок от смерти за игрока')} disabled={disabled} blocked={blocked}
         onClick={() => run([{ ...health, change: { kind: 'deathSave' } }])}><Art art="die:D20" size={20} />{msg('От смерти')}</ToolButton>}
       {view.initiative && !one.defeated && !one.away && <ToolButton data-part="pass-turn" sign={view.turn === one.id ? 'refresh' : 'next'} disabled={disabled} blocked={turnBlocked(view)}
         hint={view.turn === one.id ? msg('Вернуть движение и действия. Очередь не сдвинется') : msg('Сразу передать ход этой фигуре, пропустив остальных')}

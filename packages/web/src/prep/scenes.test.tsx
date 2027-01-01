@@ -161,7 +161,8 @@ it('сложность: поле и волны отдельно, слабые и
   expect(names(part(null, foe('2'), foe('1/8', { minor: true }), foe('10', { side: 'party' })))).toEqual(['Лёгкий']);
   expect(names(part(null, foe('1/8', { minor: true })), part('1', foe(undefined)), part('2', foe('10', { side: 'neutral' })))).toEqual(['Пустяк', 'Опасность неизвестна', 'Врагов нет']);
   const many = Array.from({ length: 30 }, (_, i) => foe('1/4', { id: 'g' + i })), all = reckon([part(null, ...many), part('1', foe(undefined), foe('5'))], four);
-  expect(all).toMatchObject({ together: true, unknown: ['Моб undefined'], friends: 0 });
+  expect(all).toMatchObject({ together: true, unknown: ['Моб undefined'], friends: [] });
+  expect(reckon([part(null, foe('2'), foe('3', { side: 'party', name: 'Тальк' })), part('1', foe('0', { side: 'neutral', name: 'Веда' }), foe('0', { id: 'z', side: 'neutral', name: 'Веда' }))], four).friends).toEqual(['Тальк', 'Веда']);
   // Тридцать по 50 с множителем 4 — 6000 против 1600.
   expect(all.parts[0]).toMatchObject({ foes: 30, value: { level: 4, name: 'Смертельный', share: 1 } });
   expect(all.parts.map(({ value }) => value!.about).join(' ')).not.toMatch(/опыт|XP|6000/i);

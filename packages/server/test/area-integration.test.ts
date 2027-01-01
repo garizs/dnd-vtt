@@ -63,6 +63,20 @@ it('publishes only the shape, strips extra fields and keeps preparation behind t
   expect(tv.view.area).toEqual({ ...line, rows: expect.any(Array) });
 });
 
+it('takes the shown area away when the fight ends, and gives it back with the fight', async () => {
+  const { gm, tv, player, code } = await setup();
+  const hero = ack(await player.send(join(code))).id!, context = gm.view.locationId!;
+  ack(await gm.send({ type: 'turn', id: hero }));
+  ack(await gm.send(show(context)));
+  ack(await gm.send({ type: 'turn', id: null }));
+  for (const { view } of [gm, tv, player]) expect(view.area).toBeUndefined();
+  // A template prepared before the end is late.
+  expect(await gm.send(show(context, line, 1))).toEqual(rejected('stale'));
+  ack(await gm.send({ type: 'undo', id: gm.view.undo!.id }));
+  expect(gm.view).toMatchObject({ area: sphere, turn: hero });
+  expect(tv.view.area).toEqual({ ...sphere, rows: expect.any(Array) });
+});
+
 it('restores an independent template and revision per scene without mutating the encounter', async () => {
   const path = database();
   const { gm, tv, app, player, code } = await setup(path);

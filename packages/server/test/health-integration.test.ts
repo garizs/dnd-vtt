@@ -31,7 +31,7 @@ function deathSave(saves: { ok: number; fail: number; stable?: boolean } | undef
     dead: saves?.fail === 3, stable: saves?.stable });
   const state = initial([unit], []);
   const scene: Scene = { id: 'room', name: 'Зал', tokens: [], map: null, music: null, blank: true, initiative: null, turn: null, revision: 0 };
-  const world = { book: library(), state, map: battleMap(scene, state.actors) };
+  const world = { book: library(), state, map: battleMap(scene, state) };
   const command: Instruction = { type: 'manual', actor: unit.id, change: { op: 'deathSave' } };
   const answers: Record<string, number[]> = {};
   let result = resolve(world, command, answers);

@@ -83,7 +83,7 @@ export type Verdict = Part & {
 };
 export type Reckoning = {
   parts: Verdict[]; /** All of them in a row are too much, although each one apart is not. */ together: boolean;
-  /** Enemies nobody knows the danger of. */ unknown: string[]; friends: number;
+  /** Enemies nobody knows the danger of. */ unknown: string[]; /** Allies and neutral ones, by their names. */ friends: string[];
 };
 /** The map and each wave by themselves: they do not stand against the group at the same time. DMG 2014, p. 83. */
 export function reckon(parts: readonly Part[], { levels }: Pick<Side, 'levels'>): Reckoning {
@@ -98,7 +98,7 @@ export function reckon(parts: readonly Part[], { levels }: Pick<Side, 'levels'>)
     return { ...part, foes: foes.length, none: !foes.length ? msg('Врагов нет') : msg('Опасность неизвестна'),
       ...((found || trifle) && { value: found ? viewOf(found, reason(found)) : { level: 0 as const, name: words[0].name, share: 0, marks: [], about: msg('Все враги отмечены «Не считать».') } }) };
   });
-  return { parts: verdicts, together: harderTogether(levels, known), unknown: [...unknown], friends: all.filter(({ side }) => side !== 'enemy').length };
+  return { parts: verdicts, together: harderTogether(levels, known), unknown: [...unknown], friends: [...new Set(all.flatMap(({ side, name }) => side === 'enemy' ? [] : [name]))] };
 }
 const mostWaves = 3;
 /** For a tile: what stands on the map, and the hardest of the waves in their order. */

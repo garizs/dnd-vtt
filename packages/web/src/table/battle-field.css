@@ -128,3 +128,5 @@
 }
 .bf-sign[data-side="left"] { --bf-sign-shift: 0%; left: 0; }
 .bf-sign[data-side="right"] { --bf-sign-shift: -100%; left: 100%; }
+/* Why the chosen place will not do, in the plate of the question: the same words and colour as in the sight. */
+.bf-trouble { color: var(--mobile-gold); font-style: normal; font-weight: 700; }

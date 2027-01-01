@@ -33,8 +33,11 @@ export function shapeArt(scene: Pick<Scene, 'engine'>, id: string): string | und
   return type && creatureArt(srd, type);
 }
 
-export function artOf({ kind, stats, record }: Pick<Token, 'kind' | 'stats' | 'record'>): string | undefined {
+export function artOf({ id, kind, stats, record }: Pick<Token, 'id' | 'kind' | 'stats' | 'record'>, scene?: Pick<Scene, 'engine'>): string | undefined {
   if (kind === 'mob' && record) return record.art ?? typeArt(record.type);
   const srd = kind === 'mob' ? stats?.creature?.srd : undefined, type = srd && typeOf.get(srd);
-  return type && creatureArt(srd, type);
+  if (type) return creatureArt(srd, type);
+  // Духа из описания заклинания в бестиарии нет: рисунок ему даёт вид существа.
+  const called = kind === 'mob' ? scene?.engine?.actors[id] : undefined;
+  return called?.summonedBy && !called.species ? typeArt(called.type) : undefined;
 }

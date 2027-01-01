@@ -124,7 +124,7 @@ it('gives the closed dice back to the window of the study, and names the enemy w
 
 it('answers with the dice or lets the table throw, and calls the damage after the own attack a hit', () => {
   const { sent, send } = desk(), own = (prompt: Prompt) => question(table({ dice: 'hand' }, { prompts: [prompt] }), send);
-  const wound = ask({ id: uuid(6), plan: damage(false) });
+  const wound = ask({ kind: 'damage', id: uuid(6), plan: damage(false) });
   // Healing and an area are asked about without any attack.
   own(wound);
   expect(box.entry!.plan.label).toBe('Короткий меч');

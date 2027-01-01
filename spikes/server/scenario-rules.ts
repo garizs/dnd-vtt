@@ -2,7 +2,7 @@
 // за метку или роль, а не за класс и подпись. Разбирается исходный текст, браузер не нужен.
 import { parseSync } from 'vite';
 import { testIds } from '@vtt/shared/table/test-ids.ts';
-import { attribute } from './find.ts';
+import { attribute, field } from './find.ts';
 import { sheetIds } from './sheet-page.ts';
 
 export type Finding = { line: number; problem: string; code: string };
@@ -128,7 +128,12 @@ export function statesIn(file: string, code: string): string[] {
     if (node.type !== 'CallExpression' || !['find', 'css', 'figure'].includes(callee!.name as string)) return [];
     return (node.arguments as Node[]).filter(arg => arg.type === 'ObjectExpression')
       .flatMap(arg => (arg.properties as Node[]).map(entry => entry.key as Node | undefined))
-      .flatMap(key => key ? [attribute((key.name ?? key.value) as string)] : []);
+      .flatMap(key => {
+        if (!key) return [];
+        const name = (key.name ?? key.value) as string;
+        // У фигуры свои короткие имена: «turn» это data-active.
+        return [callee!.name === 'figure' && name in field ? field[name as keyof typeof field] : attribute(name)];
+      });
   });
 }
 

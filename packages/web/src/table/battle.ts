@@ -7,8 +7,9 @@ import type { Ability } from '@garizs/dnd-core/mechanic';
 import type { Fact, Price, TurnCost } from '@garizs/dnd-ui/model';
 import type { AreaShape, TokenMark, TokenView } from '@garizs/dnd-ui/play';
 import type { ActView } from '@garizs/dnd-ui/table/model';
-import type { BattleCard, BattleForecast, BattlePick, BattlePlay, BattlePrice, BattleTurn } from '@vtt/shared/table/battle.ts';
-import { defaultGrid, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
+import type { BattleCard, BattleForecast, BattlePick, BattlePlay, BattlePreview, BattlePrice, BattleTurn } from '@vtt/shared/table/battle.ts';
+import type { AnswerPreview } from '@vtt/shared/table/prompts.ts';
+import { defaultGrid, inBounds, sameCell, type Cell, type Token, type View } from '@vtt/shared/table/protocol.ts';
 import { feetPerCell } from '@vtt/shared/table/distance.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Send } from './connection.ts';
@@ -149,7 +150,9 @@ export function pointPick(a: BattleCard['aim'], before: BattlePick, { token, at,
   return { point };
 }
 let queryNumber = 0;
-function usePreview(send: Send, cmd?: BattlePlay) {
+type Asked<C> = C extends unknown ? Omit<C, 'query'> : never;
+/** Что ответит стол на это действие или эту клетку. Ничего не тратит. */
+export function usePreview(send: Send, cmd?: Asked<BattlePreview | AnswerPreview>) {
   const [reply, publish] = useState<{ key: string; value: BattleForecast }>();
   const latest = useRef(send);
   latest.current = send;
@@ -159,7 +162,7 @@ function usePreview(send: Send, cmd?: BattlePlay) {
     let current = true;
     const query = 'p' + ++queryNumber;
     const timer = setTimeout(() => {
-      latest.current({ ...cmd, type: 'battlePreview', query }, (_, response) => {
+      latest.current({ ...cmd, query }, (_, response) => {
         const value = response?.forecast;
         if (current && value?.query === query) publish({ key, value });
       });
@@ -175,6 +178,14 @@ function field(card: BattleCard, aim: BattlePick, me: Token, view: View) {
   const points = areaPolygon(projected);
   const outline: AreaShape = points.length ? { polygon: points } : { circle: projected.origin, radius: projected.size / feetPerCell };
   return { shape: outline, cells: areaCells(projected, view.grid ?? defaultGrid) };
+}
+/** Клетки, которые займёт фигура с такой стороной. За край карты отметка не выходит. */
+export const standing = (at: Cell, width: number, view: View): Cell[] => Array.from({ length: width * width }, (_, i) => ({ x: at.x + i % width, y: at.y + Math.floor(i / width) }))
+  .filter(cell => inBounds(cell, view.grid ?? defaultGrid));
+/** Выбранное место на карте: одна клетка, место всего тела или названные клетки. bad: стол туда не пустит. */
+export function placeOf(aim: BattleCard['aim'], pick: BattlePick, forecast: BattleForecast | undefined, view: View) {
+  const one = (aim.kind === 'point' || aim.strike || aim.loose) && pick.point;
+  return { cells: one ? standing(one, forecast?.width ?? aim.width ?? 1, view) : pick.cells ?? [], bad: forecast?.legal === false };
 }
 export function useBattleHand(view: View, me: Token | undefined, send: Send, disabled: boolean, hover?: Pointer, secret = false) {
   const [selection, change] = useState<Selection>();
@@ -219,8 +230,9 @@ export function useBattleHand(view: View, me: Token | undefined, send: Send, dis
     return place ? { ...p, place:place.uid } : p;
   }
   const pending = !can && hover && card && pointPick(card.aim, pick, locate(hover), true) || pick;
-  const forecast = usePreview(send, turn && card && !disabled && ready(card.aim, pending) ? intent(turn, card, told(pending)) : undefined);
+  const forecast = usePreview(send, turn && card && !disabled && ready(card.aim, pending) ? { ...intent(turn, card, told(pending)), type: 'battlePreview' } : undefined);
   const overlay = useMemo(() => card && me && field(card, pending, me, view), [card, me, view, pending]);
+  const place = card && placeOf(card.aim, pending, forecast, view);
   const marks = new Map<string, TokenMark>(), odds = new Map<string, TokenView['odds']>(), covers = new Map<string, 2 | 5>();
   if (card) {
     if (byName(card.aim)) for (const id of card.aim.targets ?? []) marks.set(id, 'possible');
@@ -254,6 +266,6 @@ export function useBattleHand(view: View, me: Token | undefined, send: Send, dis
     else select({ card: card.id, pick: aim, division: selection?.division });
     return true;
   }
-  return { turn, cards, card, pick, division, wall: extents, ways, can, marks, odds, covers, forecast, overlay, select, take, point, commit, drop };
+  return { turn, cards, card, pick, division, wall: extents, ways, can, marks, odds, covers, forecast, overlay, place, select, take, point, commit, drop };
 }
 export type BattleHand = ReturnType<typeof useBattleHand>;

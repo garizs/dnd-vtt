@@ -125,7 +125,7 @@ export function mechanicRow(act: RowSource, face?: string, magic?: SpellNumbers)
   return {
     art: artOf(act, effects[0]?.type ?? undefined, face), effects, main, ...(status && { status }), ...(then && { then }),
     facts: [attack && 'fixed' in check.bonus && { kind: 'attack', bonus: check.bonus.fixed }, save,
-      save && check?.kind === 'save' && check.half && { kind: 'note', text: msg('½ при успехе') },
+      save && check?.kind === 'save' && check.half && effects.length > 0 && { kind: 'note', text: msg('½ при успехе') },
       // Бафф говорит, что он даёт, теми же знаками, что у игрока. Состояние уже названо в status.
       ...(effects.length ? [] : resultSigns(blow, act.target.kind === 'self').filter(sign => sign.kind !== 'state' || sign.off).slice(0, 4).map((sign): Fact => ({ kind: 'sign', sign }))), ...rangeOf(sightOf(act))],
     ...(lasts?.some(until => 'concentration' in until) && { held: { kind: 'concentration', text: msg('Концентрация') } }),

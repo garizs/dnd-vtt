@@ -92,7 +92,7 @@ type Head = LogEntry & {
   /** Связь выдачи с ответом в листе. В журнале только номера наложений, без данных описи. */
   grants?: string[];
   redeemed?: true;
-  /** The first blow of what the entry it follows has put on the map. It was one press, so either of the two takes back both. */
+  /** The first blow of what the entry it follows has put on the map, or what the change of the turn has set off. It was one press, so either of the two takes back both. */
   joined?: true;
   /** The heroes with a new sheet, and those of them who have reached a new level. */
   rebuilt?: string[];
@@ -262,6 +262,12 @@ export class GameLog {
       }
     }
     return changes;
+  }
+
+  /** События снятой записи и того, что сработало вместе с ней. Возврат отменённого их не повторяет. */
+  shownBy(id: string): CombatEvent[] {
+    return this.#present.filter(h => !h.undoes && this.#undone.has(h.id) && (h.id === id || h.joined && h.follows === id))
+      .flatMap(h => h.outcome ? [{ ...h.outcome, undone: true }] : []);
   }
 
   /** Take back one entry, however old, keeping everything done after it.

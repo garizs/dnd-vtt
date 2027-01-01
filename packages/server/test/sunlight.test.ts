@@ -22,7 +22,7 @@ const drow = (known: string[] = ['skill:sunlight-sensitivity']) => actor('a', { 
   scores: { str: 14, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } });
 function world(scene: Scene, ...actors: Actor[]) {
   const state = initial(actors);
-  return { state, book, map: battleMap(scene, state.actors) };
+  return { state, book, map: battleMap(scene, state) };
 }
 const seat = (by: string) => ({ by, controls: () => true, digital: () => false });
 /** The first die of the blow: with a disadvantage or without. */
@@ -54,7 +54,7 @@ it('солнце карты жжёт вампира и мешает дроу: о
 it('без солнца этого нет: ясный день, факел, за краем лучей и в тени стены', () => {
   const wall = { from: at(1, -1), to: at(1, 2), kind: 'wall' as const };
   for (const scene of [room({ ambient: 'bright', sources: [], darkvision: {} }), room(night(lamp(2))), room({ ...night(lamp(7, true)), ambient: 'bright' }), room({ ...night(lamp(3, true)), ambient: 'bright' }, [wall])]) {
-    expect(battleMap(scene, {}).lighting!(at(0))).toBe('bright');
+    expect(battleMap(scene, initial([])).lighting!(at(0))).toBe('bright');
     expect(dawn(scene, vampire())).toBe(120);
   }
 });

@@ -77,7 +77,7 @@ export function headOf(view: View, prompt: Prompt): string {
   const { kind, ability } = prompt, by = view.tokens.find(token => token.id === prompt.by && token.id !== view.self), told = titleOf(prompt, by?.name);
   // «Ядовитый газ» alone does not say what is thrown. The master's own request may already do.
   const save = kind === 'save' && ability && saves[ability], text = save && !told.includes(save) ? told + ' · ' + save : told;
-  return prompt.plan?.kind === 'damage' && attacks.has(blowOf(prompt)) ? msg`Попал · ${text}` : text;
+  return kind === 'damage' && attacks.has(blowOf(prompt)) ? msg`Попал · ${text}` : text;
 }
 
 /** A question of the table answered with own dice. Put away, it waits as a plate: nothing is answered and nothing is spent.

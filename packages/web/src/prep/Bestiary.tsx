@@ -11,7 +11,7 @@ import { catalog } from '../table/catalog.ts';
 import { msg } from '../table/i18n.ts';
 import { openPrep } from './address.ts';
 import { bookCard } from './book-card.ts';
-import { everything, explain, shownOf, steps, types, type Filter } from './book-list.ts';
+import { byDanger, everything, explain, shownOf, steps, types, type Filter } from './book-list.ts';
 import { useMake } from './own-mobs.ts';
 import { PrepTop, type PrepPart } from './PrepTop.tsx';
 
@@ -51,7 +51,7 @@ export function Bestiary(part: PrepPart) {
     let live = true;
     setError('');
     // The server knows the other names of a creature too. The former answer stays until the new one comes.
-    const timer = setTimeout(() => catalog.list(query).then(found => { if (live) setRows(found); }, problem => { if (live) setError(explain(problem)); }), query ? 130 : 0);
+    const timer = setTimeout(() => catalog.list(query).then(found => { if (live) setRows(query ? found : found.toSorted(byDanger)); }, problem => { if (live) setError(explain(problem)); }), query ? 130 : 0);
     return () => {
       live = false;
       clearTimeout(timer);

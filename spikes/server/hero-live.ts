@@ -53,7 +53,7 @@ import { emptyOnPurpose, liveHeroes, mark, marksOf, saidAloud, type LiveHero } f
 import { Seat } from './seat.ts';
 import { TableWatch, type Recipient } from './hero-live-audit.ts';
 import { moveDice, prepareDice, serveDice } from './hero-live-dice.ts';
-import { addWave, closePrep, edgeAlong, openPrep, layPlace, leadTo, light, makeMob, makePlace, newScene, paint, putMob, raise, wall, type Ambient, type Area, type Edge, type How, type OwnMob, type OwnPlace, wideOf } from './prep-hand.ts';
+import { addWave, closePrep, edgeAlong, openPrep, layPlace, leadTo, light, makeMob, makePlace, newScene, paint, putMob, raise, wall, type Ambient, type Area, type Edge, type Lamp, type How, type OwnMob, type OwnPlace, wideOf } from './prep-hand.ts';
 import { diaryField, heroLabel, openMenu, sheetId, sheetNotice, sheetTab, tableButton } from './sheet-page.ts';
 
 const vtt = resolve(import.meta.dirname, '../..'), sheet = resolve(vtt, '../dnd-sheet');
@@ -312,6 +312,7 @@ async function openScreen(run: Run, name: string, options: Parameters<Browser['n
   const page = await openPage(run, name, { ...options, serviceWorkers: 'block' });
   await page.addInitScript(() => { delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker; });
   const watch = run.watched && new TableWatch(recipient);
+  if (watch) for (const former of run.watched!) watch.after(former.watch);
   const ear = new Ear(page, run.origin, run.programs.table, Object.values(run.heroes), watch);
   if (watch) run.watched!.push({ name, ear, watch });
   return { name, page, ear };
@@ -532,7 +533,7 @@ export interface Ground {
   rough?: readonly Area[]; cover?: readonly Area[];
   /** Places of the table by their word or the GM's own by their name. */
   places?: readonly (readonly [string | OwnPlace, Area, secret?: 'secret'])[];
-  ambient?: Ambient; lamps?: readonly { at: Cell; bright?: number; dim?: number }[];
+  ambient?: Ambient; lamps?: readonly Lamp[];
   /** The whole map is closed, these parts are open. */
   open?: readonly Area[];
 }
@@ -739,10 +740,12 @@ export async function joinAndReturn(stand: Stand, phone: Phone, file: SavedFile)
 export async function turnPhone({ page }: Phone, side: boolean) { await page.setViewportSize(side ? lying : upright); }
 /** From the map back to the sheet. An upright phone offers it at once. */
 export async function openSheet(phone: Phone) {
-  const { page } = phone, menu = page.getByRole('button', { name: 'Меню', exact: true });
+  const { page } = phone, menu = page.getByRole('button', { name: 'Меню', exact: true }), way = page.getByRole('button', { name: 'Открыть лист', exact: true });
   await turnPhone(phone, false);
+  // Страница могла только что открыться: сперва видно, где она.
+  await menu.or(way).filter({ visible: true }).first().waitFor();
   if (await menu.isVisible()) return;
-  await page.getByRole('button', { name: 'Открыть лист', exact: true }).tap();
+  await way.filter({ visible: true }).first().tap();
   await menu.waitFor();
 }
 /** The window «Стол» of the sheet. */
@@ -820,11 +823,19 @@ export async function startFight(stand: Stand, location: string, places: readonl
     assert.deepEqual({ x, y }, cell, owner.name + ' не там, куда поставил палец');
   }
 }
-/** From the sheet to the map. A sheet that was open when the fight began offers the way itself. */
+/** From the sheet to the map. A sheet that was open when the fight began offers the way itself. Between fights the way is
+ * the page «Бой», and from the marks it may have been left on, «На карту». */
 export async function enterMap({ page }: Phone) {
-  const field = find(page, 'next-phone'), enter = anyOf(page, 'sheet-score-enter', 'sheet-enter');
-  await field.or(enter).first().waitFor();
-  if (!await field.isVisible()) await enter.tap();
+  const field = find(page, 'next-phone'), enter = anyOf(page, 'sheet-score-enter', 'sheet-enter'), calm = sheetTab(page, 'Бой'), marks = part(page, 'to-battle');
+  await field.or(enter).or(calm).first().waitFor();
+  // Карта ещё может открыться сама.
+  if (await field.waitFor({ timeout: 700 }).then(() => true, () => false)) return;
+  if (await enter.isVisible()) await enter.tap();
+  else {
+    await calm.tap();
+    await field.or(marks).first().waitFor();
+    if (!await field.isVisible()) await marks.tap();
+  }
   await field.waitFor();
 }
 /** A finger in the middle of the cell. The world of the field is its only child without a mark of its own. */

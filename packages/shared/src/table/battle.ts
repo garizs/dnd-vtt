@@ -58,12 +58,14 @@ export interface BattleAim {
   direction?: boolean;
   fromSelf?: boolean;
   free?: boolean;
+  /** Клеток по стороне у того, кто встанет на это место, если больше одной. */
+  width?: number;
 }
 export interface BattleCard {
   id: string;
   name: string;
   art?: string;
-  icon?: { baseId?: string; magicId?: string; damage?: string };
+  icon?: { /** The GM has chosen it for an act of an own mob. */ art?: string; baseId?: string; magicId?: string; damage?: string };
   part?: string;
   weapon?: string;
   arm?: string;
@@ -74,6 +76,8 @@ export interface BattleCard {
   hides?: true;
   category?: 'attack' | 'skill' | 'spell' | 'item' | 'common' | 'effect' | 'creature';
   costs: BattlePrice[];
+  /** What it would take in a fight: before one there is no such price in costs. */
+  time?: 'action' | 'bonus' | 'reaction';
   aim: BattleAim;
   reason?: string;
   /** Что даёт карточка, числами её хозяина. О противнике здесь ничего нет. */
@@ -104,6 +108,8 @@ export interface BattleForecast {
   reason?: string;
   costs: BattlePrice[];
   targets: BattleTarget[];
+  /** Cells along a side of the largest of those who fit in the chosen place. */
+  width?: number;
   /** A blow at a cell nobody is seen in. */
   dis?: true;
   why?: string[];

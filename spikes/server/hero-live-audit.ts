@@ -24,6 +24,8 @@ const privateEffect = ['retry', 'escape', 'tick', 'count', 'counted', 'onEnd', '
 export class TableWatch {
   readonly problems = new Set<string>();
   readonly #role: 'tv' | 'gm' | 'guest' | 'phone';
+  /** Чей телефон. */
+  readonly #player?: string;
   readonly #ownNote?: string;
   /** Героев у одного игрока бывает несколько: прежний погиб, пришёл новый. */
   readonly #characters = new Set<string>();
@@ -36,6 +38,7 @@ export class TableWatch {
   constructor(role: Recipient) {
     this.#role = typeof role === 'string' ? role : 'phone';
     if (typeof role === 'object') {
+      this.#player = role.key;
       const note = 'zq-' + role.key + '-notes-zq';
       if (role.text.includes(note)) this.#ownNote = note;
       this.also(role);
@@ -44,6 +47,8 @@ export class TableWatch {
 
   /** Тот же телефон открыл ещё одного своего героя. */
   also({ text }: Pick<LiveHero, 'text'>) { this.#characters.add(JSON.parse(text).id); }
+  /** Тот же игрок взял другой телефон: герои прежнего и здесь его. Телефон другого игрока ничего не добавляет. */
+  after(former: TableWatch) { if (this.#player && this.#player === former.#player) for (const id of former.#characters) this.#characters.add(id); }
 
   #absent(at: string, value: object | undefined, keys: string[]) {
     if (value) for (const k of keys) if (k in value) this.problems.add(at + '.' + k);
@@ -65,7 +70,9 @@ export class TableWatch {
     if (this.#role === 'tv') this.#absent('ТВ', view, ['self', 'sheet', 'prompts', 'atHand', 'studies', 'initiativeCall']);
     else this.#absent('телефон', view, ['locationName', 'camera', 'invite']);
     if (this.#role === 'guest' && view.sheet) this.problems.add('лист у гостя');
-    if (view.sheet && (!self || !this.#characters.has(view.sheet.characterId))) this.problems.add('чужой лист');
+    if (view.sheet && (!self || !this.#characters.has(view.sheet.characterId))) {
+      this.problems.add('чужой лист · ' + (tokens.find(t => t.id === self)?.name ?? '?') + ' ' + view.sheet.characterId);
+    }
     const named = new Map(tokens.map(t => [t.id, t]));
     this.#tokens = named; this.#self = self;
     // Карточки боя лежат в руке хозяина: у ТВ их нет, у игрока и гостя только свои и своих спутников.
@@ -79,7 +86,8 @@ export class TableWatch {
     }
     for (const q of view.prompts ?? []) {
       this.prompts++;
-      if (!self || q.to !== self) this.problems.add('чужой вопрос');
+      // За спутника отвечает хозяин, как и карточки его держит он же.
+      if (!self || q.to !== self && named.get(q.to)?.master?.id !== self) this.problems.add('чужой вопрос');
       else if (q.kind === 'reaction' && q.by && q.by !== self) this.#replied.add(q.by);
       this.#absent('вопрос', q, ['dc', 'secret', 'words', 'data']);
       if (q.label === 'Удар из завесы') this.#absent('скрытый источник', q, ['art', 'by']);
@@ -186,9 +194,9 @@ export class TableWatch {
     const data = JSON.parse(text);
     let own = false;
     if (path === '/api/table/hero' && typeof data.character === 'string') {
-      const { id } = JSON.parse(data.character);
+      const { id, name } = JSON.parse(data.character);
       own = !!id && this.#characters.has(id);
-      if (!own) this.problems.add('другой герой в файле');
+      if (!own) this.problems.add('другой герой в файле · ' + (name ?? '?') + ' ' + id);
     }
     // Свою кампанию герой получает по имени, без записи мастера о ней.
     const denied = own && typeof data.campaign === 'string' ? control.filter(k => k !== 'campaign') : control;

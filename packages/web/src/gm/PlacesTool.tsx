@@ -16,7 +16,7 @@ import { damageName } from '../table/damage-type.ts';
 import { msg } from '../table/i18n.ts';
 import { abilityNames } from '../table/mechanic-row.ts';
 import { Beside } from './Beside.tsx';
-import { customProblem, finished, ownId, readShelf, strokeChange, strokeProblem, tilesOf, withOwn, writeShelf, type Brush, type Fresh } from './places.ts';
+import { customProblem, finished, ownId, placeWith, readShelf, strokeChange, strokeProblem, tilesOf, withOwn, writeShelf, type Brush, type Fresh } from './places.ts';
 import { offStage, type GmTool, type ToolPart } from './tool.ts';
 import type { Box } from './quick.ts';
 import { usePlaceEdits } from './usePlaceEdits.tsx';
@@ -27,6 +27,8 @@ const shapes: { value: Brush['shape']; label: string }[] = [
   { value: 'cell', label: msg('Клетка') }, { value: 'rect', label: msg('Прямоугольник') }, { value: 'circle', label: msg('Круг') },
 ];
 const pictures = [
+  { art: 'spell:create-or-destroy-water', name: msg('Вода') }, { art: 'spell:fog-cloud', name: msg('Туман') }, { art: 'spell:entangle', name: msg('Заросли') }, { art: 'spell:spike-growth', name: msg('Камни и шипы') },
+  { art: 'spell:web', name: msg('Паутина') }, { art: 'spell:wall-of-ice', name: msg('Лёд') }, { art: 'spell:wall-of-stone', name: msg('Стена') },
   ...damageTypes.map(type => ({ art: 'damage:' + type, name: damageName(type) })), ...stateNames.map(([id, title]) => ({ art: 'condition:' + id, name: title })),
 ];
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="gm-places-row"><span>{label}</span>{children}</div>;
@@ -39,9 +41,7 @@ const blank: CustomPlace = { name: '', art: 'damage:fire', height: 5 };
 export function CustomForm({ place, onChange, onSave, onClose }: { place: CustomPlace; onChange(place: CustomPlace): void; onSave(place: CustomPlace): void; onClose(): void }) {
   const { name, art, damage, save, condition, height = 5 } = place, ready = finished(place), problem = customProblem(ready);
   const hurts = !!damage?.dice.trim(), type = damage?.type ?? 'fire';
-  /** An empty value takes the field away. */
-  const set = (change: { [K in keyof CustomPlace]?: CustomPlace[K] | undefined }) =>
-    onChange(Object.fromEntries(Object.entries({ ...place, ...change }).filter(([, value]) => value !== undefined)) as CustomPlace);
+  const set = (change: Parameters<typeof placeWith>[1]) => onChange(placeWith(place, change));
   const flag = (key: 'difficult' | 'heavy' | 'closed' | 'trap', label: string) =>
     <Switch data-part={key} on={!!place[key]} onChange={on => set({ [key]: on || undefined })}>{label}</Switch>;
   return <form className="gm-place-form" data-part="place-form" aria-label={msg('Своё место')}
@@ -54,10 +54,7 @@ export function CustomForm({ place, onChange, onSave, onClose }: { place: Custom
     }}>
     <TextField label={msg('Название')} autoFocus autoComplete="off" maxLength={80} value={name} onValueChange={name => set({ name })} />
     <TextField label={msg('Урон')} autoComplete="off" maxLength={64} placeholder={msg('2к6 + 3')} value={damage?.dice ?? ''} onValueChange={dice => set({ damage: { dice, type } })} />
-    {hurts && <DamageTypePicker value={type} onChange={next => {
-      // The drawing follows the damage until the GM takes another one.
-      if (next) set({ damage: { dice: damage!.dice, type: next as DamageType }, ...(art === 'damage:' + type && { art: 'damage:' + next }) });
-    }} />}
+    {hurts && <DamageTypePicker value={type} onChange={next => { if (next) set({ damage: { dice: damage!.dice, type: next as DamageType } }); }} />}
     <SelectField label={msg('Состояние, пока внутри')} value={condition ?? ''} onValueChange={id => set({ condition: id as Condition || undefined })}>
       <option value="">{msg('Нет')}</option>
       {stateNames.map(([id, title]) => <option key={id} value={id}>{title}</option>)}

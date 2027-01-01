@@ -1,7 +1,7 @@
 import { damageName } from '@garizs/dnd-core/damageTypes';
 import type { Ability, DamageType } from '@garizs/dnd-core/mechanic';
 import { buildMob, type MobRecipe } from '@garizs/dnd-core/mob';
-import { actOf, actStatuses, meanOf, readAct, type ActEdit, type ActNumber, type ActShape, type ActStatus, type ActTerm } from '@garizs/dnd-core/mob-acts';
+import { actOf, actStatuses, meanOf, mostParts, readAct, type ActEdit, type ActNumber, type ActShape, type ActStatus, type ActTerm } from '@garizs/dnd-core/mob-acts';
 import type { ActChange, ActDraft, NumberView } from '@garizs/dnd-ui/table/MobBuilder';
 import type { ActView, MarkView } from '@garizs/dnd-ui/table/model';
 import type { SignId } from '@garizs/dnd-ui/table/Sign';
@@ -27,7 +27,7 @@ export function draftOf(recipe: MobRecipe, id: string): ActDraft | null {
     ...((price !== undefined || recipe.legendary) && { price: { value: price ?? 1, min: 1, max: 9 } }),
     long: feet(long ?? 0), ...(width !== undefined && { width: feet(width) }),
     check: { kind: check.kind, mode: check.mode, own: check.own, versus: check.versus, half: check.half, number: step(check.number, check.kind === 'attack' ? -99 : 0, far) },
-    parts, ...(parts.length && { mean: '≈ ' + mean }),
+    parts, mostParts, ...(parts.length && { mean: '≈ ' + mean }),
     status: status ? { id: status.id, ...(status.resist !== undefined && { resist: status.resist }), ...(status.dc && { dc: step(status.dc, 0, far) }), ...(status.own && { own: status.own }), ...(status.term && { term: status.term }) } : null,
     rest,
   };

@@ -54,15 +54,29 @@ it('gives no moves while somebody else rules the hero, in a fight and between fi
   expect(mode(table({}, { ruled: ['me'] }), { question })).toBe(question);
 });
 
-it('lets a hero at zero throw a death save in the own turn only (PHB 2014 p. 197)', () => {
+it('offers a death save only between fights: in a fight the table asks for it at the start of the turn (PHB 2014 p. 197)', () => {
   const drawn = (view: View) => {
     const shown = mode(view);
     return shown.kind === 'custom' ? renderToStaticMarkup(<>{shown.content}</>) : shown.kind;
   };
   const zero = { health: { current: 0, max: 9 } }, die = 'data-art="die:D20"';
-  expect(drawn(table(zero))).toContain(die);
+  expect(drawn(table(zero, { turn: null, initiative: undefined }))).toContain(die);
+  // Also for the one who has fallen in the own turn.
+  expect(drawn(table(zero))).not.toContain(die);
   expect(drawn(table(zero, { turn: 'wolf' }))).not.toContain(die);
   expect(drawn(table({ ...zero, deathSaves: { ok: 3, fail: 0, stable: true }, deathWait: true } as Partial<Token>))).not.toContain(die);
+});
+
+/* The owner: a dead hero, and the same player comes with a new one. The way to him is in the sheet. */
+it('gives the dead and the stable a way to the sheet, in a fight and out of it, and nobody else at zero', () => {
+  const way = (fate: Partial<Token>, more: Partial<View> = {}) => {
+    const view = table({ health: { current: 0, max: 9 }, ...fate } as Partial<Token>, more), death = deathOf(view)!;
+    const shown = mode(view, { down: { death, hero: { name: 'Мира', art: 'badge:rogue', color: me.color }, onRoll: nothing, onSheet: nothing } });
+    return shown.kind === 'custom' && /data-part="sheet"/.test(renderToStaticMarkup(<>{shown.content}</>));
+  };
+  const calm = { initiative: undefined, turn: null }, dead = { died: true, defeated: true, deathSaves: { ok: 0, fail: 3 } } as Partial<Token>, stable = { deathSaves: { ok: 3, fail: 0, stable: true } } as Partial<Token>;
+  for (const fate of [dead, stable]) for (const now of [calm, { turn: 'wolf' }]) expect(way(fate, now)).toBe(true);
+  for (const now of [calm, { turn: 'wolf' }, {}]) expect(way({}, now)).toBe(false);
 });
 
 it('shows whoever strikes on the way by their picture', () => {

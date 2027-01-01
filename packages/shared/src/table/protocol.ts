@@ -32,7 +32,7 @@ import {
 } from './scenes.ts';
 import { battlePlay, battlePreview, type BattleForecast, type BattleTurn } from './battle.ts';
 export type { BattleAim, BattleCard, BattleForecast, BattlePick, BattlePlay, BattlePoint, BattlePreview, BattlePrice, BattleTarget, BattleTurn } from './battle.ts';
-import { answerPrompt, type OwnAnswer, type Prompt } from './prompts.ts';
+import { answerPreview, answerPrompt, type OwnAnswer, type Prompt } from './prompts.ts';
 import { initiativeInput, type CollectionView } from './collection.ts';
 import { maxZoom } from './camera.ts';
 import { feetPerCell, maxSignalPoints } from './distance.ts';
@@ -185,7 +185,7 @@ const trim = z.literal(true).optional();
 const sceneForm = location.extend({ map: jpeg.max(3_500_000).optional(), calibration: calibration.optional() });
 const singleMap = (form: z.infer<typeof sceneForm>) => !(form.map && form.calibration);
 export const command = z.discriminatedUnion('type', [
-  battlePlay, battlePreview,
+  battlePlay, battlePreview, answerPreview,
   z.object({
     type: z.literal('checkRoute'), id, at: cell, waypoints: z.array(cell).max(maxWaypoints),
     revision, initiativeRevision: revision,
@@ -415,6 +415,8 @@ export type Token = Cell & Omit<Look, 'portrait' | 'speed'> & {
   stats?: Stats;
   reveal?: Reveal;
   figure?: Figure;
+  /** Размер сейчас, пока его меняет эффект или облик. Считает Core по действующим наложениям, см. sizes.ts сервера. */
+  size?: Figure['size'];
   figureRevision?: number;
   revealRevision?: number;
   dossier?: Dossier;
@@ -647,7 +649,7 @@ export interface View {
   gmHeroes?: string[];
   /** Private reference for the GM, keyed by the token ID on this scene. */
   heroCards?: Record<string, Pick<HeroProfile, 'level' | 'ac' | 'initiative' | 'size' | 'passivePerception'
-    | 'darkvision' | 'money' | 'xp' | 'effectLabels'> & { revision?: number;
+    | 'darkvision' | 'money' | 'xp' | 'effectLabels'> & { revision?: number; /** Ячейки договора: обычные лежат на фигуре. */ pact?: HeroProfile['pact'];
       /** The table can give this hero away as a file. */
       home?: true }>;
   /** GM only. Who has come with a sheet, and who keeps a hero by a nickname. */

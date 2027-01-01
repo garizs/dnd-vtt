@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { heroProfile } from '@vtt/shared/table/profile.ts';
 import { closedWord, inFight, isAside, type Place } from './closed-word.ts';
 import { SystemSymbol } from '@garizs/dnd-ui/SystemSymbol';
-import { useModal } from '@garizs/dnd-ui/Sheet';
+import { useModal, useNoWindows } from '@garizs/dnd-ui/Sheet';
 import { lapsed, type Aiming, type SheetAim } from './sheet-aim.ts';
 import { createShelf } from './hero-records.ts';
 import { useTableCall, type MapBusy, type TableCall } from './table-call.ts';
@@ -82,6 +82,8 @@ type Session = {
   called: boolean;
   gathering: boolean;
   enterCombat: RefObject<(() => void) | null>;
+  /** The player has sat down and has not seen the map yet, and now it is open. arrived: he is on it. */
+  entering: boolean; arrived: () => void;
   focusInitiative?: () => void;
   /** The new battle screen is on. It shows the questions itself. Returns how to close it. */
   openScreen: () => () => void;
@@ -179,7 +181,7 @@ function DiceMode() {
 }
 
 function Invitation({ enter, inCombat, ...hero }: TableInvitationProps) {
-  const { active, bound, view, disabled, enterCombat, focusInitiative, error, place, leave, waiting, aside, stuck } = useSession();
+  const { active, bound, view, disabled, enterCombat, entering, arrived, focusInitiative, error, place, leave, waiting, aside, stuck } = useSession();
   const ended = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (error === accessEnded) ended.current?.scrollIntoView({ block: 'nearest' });
@@ -188,6 +190,13 @@ function Invitation({ enter, inCombat, ...hero }: TableInvitationProps) {
     enterCombat.current = enter;
     return () => { enterCombat.current = null; };
   }, [enterCombat, enter]);
+  // An open window or the editor is not taken from under the finger: the map comes when it is closed.
+  const free = useNoWindows(entering);
+  useEffect(() => {
+    if (!free) return;
+    arrived();
+    enter();
+  }, [free]);
   if (error === accessEnded) return <div className="session-banner" data-testid={testId('sheet-access-ended')} ref={ended}>
     <span role="alert">{error}</span>
     <button data-testid={testId('sheet-access-ok')} onClick={leave}>{msg('Понятно')}</button>
@@ -651,8 +660,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     send({ type: 'action', id: me.id, revision: actionsOf(me).revision, initiativeRevision: view.initiative.revision, change: { kind } });
   });
 
-  /** The table has let the player in, and its first view is here. */
-  const [entered, enterMap] = useState(false);
+  /** The table has let the player in, and the map has not been shown to him yet: it opens by itself, at once or with the
+   * curtain. Undefined till the first view: a page that was here before waits for the map only if it is closed now. */
+  const [entered, enterMap] = useState<boolean>(), shut = !!confirmed?.paused || !!confirmed && isAside(confirmed);
   // A file of the hero who is in this campaign already: the player says what to do with it.
   const [known, setKnown] = useState<GameFile>();
   // Whether a file has to wait. While the map is closed the sheet alone tells whether the fight goes on, and the last map
@@ -703,13 +713,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (seated && !selected && !aside && active) useStore.getState().select(seated.id);
   }, [seated?.id, selected, aside, active]);
-  // The hero is drawn by a sibling tree, and it tells how to open the map only then. While the map is closed the
-  // sheet stays: the screen of the map would only ask to turn the phone.
-  useEffect(() => {
-    if (!entered || !bound || !selected) return;
-    enterMap(false);
-    if (!confirmed!.paused && !isAside(confirmed!)) enterCombat.current?.();
-  }, [entered, bound, selected]);
+  useEffect(() => { if (bound) enterMap(was => was ?? shut); }, [bound]);
   // The GM has come back to the campaign where this phone plays another hero. He opens by himself, as he would have
   // with his own campaign alone. A way in that has been started is not interrupted: he waits until the file is put away.
   useEffect(() => {
@@ -764,6 +768,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setEntry(undefined);
     arrive(undefined);
     setAside(false);
+    enterMap(false);
     settle('here');
   }
   /** The way in by a nickname, or to a free hero. */
@@ -839,7 +844,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setGame(file);
     },
     request,
-    fighting, called, gathering, enterCombat, focusInitiative, openScreen, tableCall, tellBusy, endpoint, unavailable, connect: (origin, file) => {
+    fighting, called, gathering, enterCombat, entering: !!entered && bound && !!selected && !shut, arrived: () => enterMap(false), focusInitiative, openScreen, tableCall, tellBusy, endpoint, unavailable, connect: (origin, file) => {
       if (installedSheet && parseAddress(origin)?.origin !== origin) return;
       // A file always comes over a line of its own: the table has to say how it knows the hero.
       if (unavailable || file) retry(n => n + 1);

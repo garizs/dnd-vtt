@@ -39,7 +39,7 @@ const examples: Record<string, unknown[][]> = {
   'mob.tile': [['Волк', '1/4', 13, 11]], 'mob.from': name, 'mob.about': [['Удалить', 'Волк']], 'mob.notAbove': [['1/4']], 'mob.openPlace': name,
   'mob.reveal': [['КД', true], ['КД', false]], 'mob.revealConditions': onOff, 'mob.wordsHint': [[''], ['Дрожит']], 'mob.card': name, 'mob.feet': numbers, 'mob.score': [['Сила', '16', '+3'], ['Сила', undefined, '+3']], 'mob.byBook': numbers,
   'mob.saves': [['Сила', true], ['Сила', false]], 'mob.remove': name, 'mob.byRule': [['13']], 'mob.fullTray': [[24]], 'mob.strikes': [['Укус', 2]], 'mob.circle': numbers, 'mob.act': name,
-  'mob.damagePart': numbers, 'mob.die': [['к6']], 'mob.sum': [[6], [6, 'колющий']], 'mob.challengeOf': [['2', '1', '3']],
+  'mob.damagePart': numbers, 'mob.fullDamage': numbers, 'mob.die': [['к6']], 'mob.sum': [[6], [6, 'колющий']], 'mob.challengeOf': [['2', '1', '3']],
 
   'tv.more': numbers, 'tv.total': numbers, 'tv.targets': numbers, 'tv.damage': [[9, 'огонь'], [9, '']], 'tv.heal': numbers, 'tv.temp': numbers, 'tv.initiative': numbers,
 };

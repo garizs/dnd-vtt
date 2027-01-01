@@ -175,6 +175,7 @@ export const tokenFields = {
     sight: t => t.effects?.length && [statesOf(marked(t)).includes(senseless), visionWith(t.effects, t.id), limitSight(battleBook, t.effects), border(t)?.sight, seesBorder(t), veiled(t.effects, t.id)], result: ['conditions', 'exhaustion', 'concentration', 'effects'],
     zip: z.custom<ActiveEffect[]>(isEffectList).transform(list => list.map(plainEffect)).optional() },
   figure: { ...own, zip: figure.optional(), sight: span, label: 'размер и сторону', revises: 'figureRevision' },
+  size: { ...shared, zip: figure.shape.size.optional(), sight: span, label: 'размер', revises: 'figureRevision' },
   figureRevision: { ...own, zip: revision.optional(), counter: true, undo: false },
   hidden: { ...own, who: 'mob', zip: flag, sight: t => t.hidden, label: 'видимость' },
   origin: { ...own, who: 'mob', zip: figureOrigin.optional(), label: 'заготовку' },

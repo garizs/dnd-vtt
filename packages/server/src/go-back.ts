@@ -6,7 +6,7 @@ import { settleAside } from './aside.ts';
 import { expected, leave, offstage } from './entry.ts';
 import { bindingFields, campaignFields, dropAssets, everyone, sceneFields, tokenFields, type Asset } from './fields.ts';
 import { currentScene, freshHero, partyChanged, syncParty, trimAside, type Campaign, type Scene } from './locations.ts';
-import { baseOf } from './rest.ts';
+import { baseOf, resting } from './rest.ts';
 
 /* A return to a save: docs/rules/saves.md. The fight, the hit points and the sheets come from the save. The
  * phones, the name of the campaign and whoever has joined since stay as they are now: see `back` in fields.ts.
@@ -161,6 +161,8 @@ export function goBack(now: Campaign, saved: Campaign, has: (asset: Pick<Asset, 
   const acts = Object.fromEntries(saved.scenes.flatMap(s => s.waiting ? [[s.waiting.id, randomUUID() as string]] : []));
   const next = copyWith(saved, { ...renamed, ...acts }), drafts = draftsOf(next).filter(({ result, base }) => isDeepStrictEqual(result.base, base));
 
+  // A rest that had ended before the save is no news: the screens would tell its end once more.
+  if (!resting(next)) delete next.rest;
   stayAsNow(next, now, campaignFields, moved);
   // An earlier return has put them aside, not the GM. Where they already play, they are where they were.
   next.aside = next.aside?.filter(id => !next.latecomers?.includes(id) || !heroes.has(id) || saved.aside?.includes(id));

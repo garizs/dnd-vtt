@@ -266,6 +266,9 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     const timer = window.setTimeout(() => setError(message => message === ru.dragging ? '' : message), 5000);
     return () => window.clearTimeout(timer);
   }, [error]);
+  // A refusal is about the map the player was looking at. Once it is closed, the screen says why it is closed.
+  const shut = mode !== 'gm' && !!view?.paused;
+  useEffect(() => { if (shut) setError(''); }, [shut]);
   const images = useRef(new Map<string, string>());
   const socket = useRef<WebSocket | null>(null);
   const expectReply = useRef<((size: number) => void) | undefined>(undefined);
@@ -749,7 +752,7 @@ export function useTable(enabled = true, character = '', endpoint = '', attempt 
     // A fast drag can start, drop and release before any acknowledgement.
     // Never let these two control frames consume the pending move callback.
     // A question about chances does not wait for a strike either, and must not hold one back.
-    if (cmd.type === 'battlePreview') {
+    if (cmd.type === 'battlePreview' || cmd.type === 'answerPreview') {
       if (status === 'ready' && socket.current?.readyState === WebSocket.OPEN) {
         // Соседний ответ не может разблокировать ход или заменить прогноз для другой клетки.
         forecasts.current.clear();

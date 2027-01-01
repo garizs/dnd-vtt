@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { BattleCard, BattleTurn } from '@vtt/shared/table/battle.ts';
-import { intent, pointPick, ready, shapeFor, wallOutline } from './battle.ts';
+import type { View } from '@vtt/shared/table/protocol.ts';
+import { intent, placeOf, pointPick, ready, shapeFor, wallOutline } from './battle.ts';
 
 describe('Один прицел мастера и игрока', () => {
+  it('выбранное место видно сразу: клетка, всё место крупного, край карты, отказ стола', () => {
+    const view = { grid: { cols: 8, rows: 8 } } as View, summon = { kind: 'point', range: 30, free: true } as const, at = { x: 3, y: 3 };
+    const no = { query: 'q', legal: false, reason: 'Место занято', costs: [], targets: [] }, yes = { ...no, legal: true, reason: undefined };
+    expect(placeOf(summon, {}, undefined, view)).toEqual({ cells: [], bad: false });
+    expect(placeOf(summon, { point: at }, undefined, view)).toEqual({ cells: [at], bad: false });
+    const square = [at, { x: 4, y: 3 }, { x: 3, y: 4 }, { x: 4, y: 4 }], large = { ...summon, width: 2 };
+    expect(placeOf(large, { point: at }, undefined, view)).toEqual({ cells: square, bad: false });
+    expect(placeOf(large, { point: at }, no, view)).toEqual({ cells: square, bad: true });
+    // Конь здесь не встанет, а пони встанет.
+    expect(placeOf(large, { point: at }, { ...yes, width: 1 }, view)).toEqual({ cells: [at], bad: false });
+    expect(placeOf(large, { point: { x: 7, y: 7 } }, undefined, view).cells).toEqual([{ x: 7, y: 7 }]);
+    expect(placeOf({ kind: 'cells', max: 3 }, { cells: [at] }, no, view)).toEqual({ cells: [at], bad: true });
+  });
   const aim = { kind: 'target', strike: true, targets: ['a'], min:1, max:1 } as const;
   const at = { x:5, y:6 };
   it('ударить по пустой клетке или стене, затем снова выбрать видимую фигуру', () => {

@@ -144,11 +144,10 @@ export function HealthDialog({ token, canSave, send, disabled, error, close, ini
         {token.deathRoll && <span>{msg('к20 · ')}{token.deathRoll} <RollSum face={token.deathRoll} total={token.deathTotal} /> · {deathWord(token.deathRoll, token.deathTotal)}</span>}
         {atZero && (finished ? <b>{finished}</b> : <>
           <span>{msg('Успехи ')}{saves.ok}/3 · {msg('Провалы ')}{saves.fail}/3</span>
-          <button type="button" data-testid={testId('death-roll')} disabled={locked || !canSave}
+          {canSave ? <button type="button" data-testid={testId('death-roll')} disabled={locked}
             onClick={() => send({ type: 'health', id: token.id, revision: editing.revision, change: { kind: 'deathSave' } })}>
             {msg('Бросить к20')}
-          </button>
-          {!canSave && <small>{ru.deathSave}</small>}
+          </button> : <small>{ru.deathSave}</small>}
         </>)}
       </div>}
       {manual ? <>

@@ -100,6 +100,8 @@ it.each([true, false])('вне боя герой не остаётся лежа�
   expect(token(gm, hero)).toMatchObject({ health: { current: 5 } });
   expect(token(gm, hero).actions?.prone).toBeFalsy();
   ack(await health(hero, { kind: 'damage', amount: 5 }));
+  // Двадцатка спасброска от смерти подняла бы его сама.
+  dice(12);
   await turn(hero);
   ack(await health(hero, { kind: 'heal', amount: 5 }));
   expect(token(gm, hero)).toMatchObject({ health: { current: 5 }, actions: { prone: true } });

@@ -2,7 +2,7 @@
  * Мастер собирает мобов и сцену руками, герои приходят с телефонов, кампания уходит в файл для второй пробы. */
 import { curtain, endFight, makeCampaign, makeLocation } from './hero-live.ts';
 import { amount, beginFight, bringHeroes, callWave, deed, orderOf, ownDice, rollInitiative, showMob, sideTo, surprise, takePlaces, tokenOf, undoLast } from './battle-table.ts';
-import { closePrep, look, makeMob, openScene } from './prep-hand.ts';
+import { called, closePrep, look, makeMob, openScene } from './prep-hand.ts';
 import { mara, torvald } from './sim-heroes.ts';
 import { pocked, saltHound } from './sim-mobs.ts';
 import { play, thereAndBack } from './sim-steps.ts';
@@ -21,14 +21,14 @@ await play({ name: 'Проба стенда', trial: true, heroes, save: 'Про
   { n: '0.5', who: 'Мастер', does: 'Засада: вышка, заводь, рассол, туман, свои мобы, скрытый, «???», волна, союзник', unseen: ['У вышки', 'Рябой', 'Тальк'], run: s => makeLocation(s.stand, {
     name: 'У вышки', cols: 16, rows: 10, entry: [{ x: 2, y: 3 }, { x: 4, y: 6 }],
     heights: [[[{ x: 13, y: 1 }, { x: 14, y: 2 }], 20]],
-    places: [[{ name: 'Заводь', difficult: true }, [{ x: 6, y: 7 }, { x: 9, y: 8 }]], [{ name: 'Кипящий рассол', damage: '1к6', type: 'fire' }, [{ x: 11, y: 7 }, { x: 12, y: 8 }]]],
+    places: [[{ name: 'Заводь', difficult: true, art: 'spell:create-or-destroy-water' }, [{ x: 6, y: 7 }, { x: 9, y: 8 }]], [{ name: 'Кипящий рассол', damage: '1к6', type: 'fire' }, [{ x: 11, y: 7 }, { x: 12, y: 8 }]]],
     ambient: 'dim', lamps: [{ at: { x: 7, y: 2 }, bright: 20, dim: 40 }], open: [[{ x: 0, y: 0 }, { x: 12, y: 9 }]], waves: [null],
     enemies: [[pocked.name, { x: 9, y: 4 }], [saltHound.name, { x: 10, y: 6 }], ['bugbear', { x: 11, y: 4 }, { unknown: true }], ['scout', { x: 13, y: 1 }, { hidden: true }],
       ['guard', { x: 6, y: 5 }, { side: 'party', name: 'Тальк' }], ['commoner', { x: 8, y: 1 }, { side: 'neutral', name: 'Веда' }], [saltHound.name, { x: 12, y: 2 }, { wave: 1 }]],
   }) },
   { n: '0.6', who: 'Мастер', does: 'Глазами игроков: скрытого и волны нет', run: async s => {
     await openScene(s.stand, 'У вышки');
-    await look(s.stand, async eyes => { const words = await eyes.innerText(); for (const word of unseen) if (words.includes(word)) s.wrong(`Глазами игроков видно «${word}»`); });
+    await look(s.stand, async eyes => { const words = await eyes.innerText() + (await called(eyes)).join(' '); if (!words.includes('Рябой')) s.wrong('Глазами игроков не видно Рябого'); for (const word of unseen) if (words.includes(word)) s.wrong(`Глазами игроков видно «${word}»`); });
   }, gm: {
     'у Рябого 52 хита': (_, s) => tokenOf(s, 'Рябой')?.health?.max === 52, 'Тальк союзник': (_, s) => tokenOf(s, 'Тальк')?.figure?.side === 'party',
     'разведчик скрыт': (_, s) => tokenOf(s, 'Разведчик')?.hidden, 'волна из одного пса': v => v.waves?.[0]?.tokens.length === 1, 'вышка 20 футов': v => v.terrain?.relief, 'два места': v => v.field?.length === 2, 'туман': v => v.fog,

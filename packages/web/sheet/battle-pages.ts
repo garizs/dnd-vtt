@@ -58,8 +58,10 @@ function wayRow({ cards, card, pick, can, select }: BattleHand, refuse?: (why: s
   const ways = card ? waysOf(cards, cards.find(c => c.id === card.id)!) : [];
   if (!card || ways.length < 2) return;
   const least = Math.min(...ways.map(extraOf));
+  // Between fights nothing takes time. The sign stands there only when it is what tells one way from another.
+  const paced = new Set(ways.map(c => c.time)).size > 1, spends = (c: BattleCard) => { const { cost } = cardTile(c); return cost === 'free' && paced && c.time || cost; };
   return { key: 'way', label: card.name, folded: card.aim.kind !== 'self' && (can || ways.some(c => extraOf(c) > least)),
-    items: ways.map(c => ({ key: c.id, name: c.part!, art: cardArt(c), cost: cardTile(c).cost, pressed: c.id === card.id, ...(c.reason && { reason: c.reason }), ...(extraOf(c) > least && { mark: String(extraOf(c)) }) })),
+    items: ways.map(c => ({ key: c.id, name: c.part!, art: cardArt(c), cost: spends(c), pressed: c.id === card.id, ...(c.reason && { reason: c.reason }), ...(extraOf(c) > least && { mark: String(extraOf(c)) }) })),
     onPick(id) {
       const next = ways.find(c => c.id === id)!;
       if (next.reason) return refuse?.(next.reason);

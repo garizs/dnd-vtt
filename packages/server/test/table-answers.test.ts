@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto';
 import { expect, it, vi, type Mock } from 'vitest';
 import type { HeroProfile } from '@vtt/shared/table/profile.ts';
-import { colors, type Cell, type Command } from '@vtt/shared/table/protocol.ts';
+import { fillFog, paintFog } from '@vtt/shared/table/fog.ts';
+import { colors, defaultGrid, type Cell, type Command } from '@vtt/shared/table/protocol.ts';
 import { answer, play } from './battle-play.ts';
 import { battle, profile, token, type Client } from './battle-fixture.ts';
 import { ack, connect, database, setup } from './table-fixture.ts';
@@ -91,6 +92,30 @@ it('ответ в конце чужого хода с шагом: спрашив
   expect([gm.view.turn, token(gm, hero).x, token(gm, hero).movement?.spent ?? 0]).toEqual([hero, 1, 0]);
   await undo();
   expect(token(gm, hero).x).toBe(2);
+});
+
+it('вопрос «куда»: о клетке спрашивают до ответа, негодная с причиной, невидимый враг прицелом себя не выдаёт', async () => {
+  const { gm, player, guest, hero, foe, turn, next } = await table({ kind: 'goblin', more: { abilities: [...profile.abilities, skill('scout-skirmisher', { economy: 'reaction' })] } });
+  const unseen = ack(await gm.send({ type: 'add', name: 'Засада', speed: 30, color: colors[1], hp: 20, ac: 12, hidden: false, note: '', reach: 5, at: { x: 1, y: 3 } } as Command)).id!;
+  ack(await gm.send({ type: 'fog', context: gm.view.locationId!, revision: gm.view.fogRevision ?? 0, mapRevision: gm.view.mapRevision!, mask: paintFog(fillFog(defaultGrid, true), defaultGrid, { kind: 'brush', points: [{ x: 1, y: 3 }], radius: 0 }, false) }));
+  expect(player.view.tokens.some(t => t.id === unseen)).toBe(false);
+  await turn(foe);
+  await next();
+  ack(await answer(player, player.view.prompts![0]!.choices.find(c => !c.pass)!.id));
+  const { id: prompt } = player.view.prompts![0]!, log = gm.view.log!.length;
+  const ask = async (x: number, y: number, by = player) => {
+    const { forecast } = ack(await by.send({ type: 'answerPreview', id: hero, prompt, point: { x, y }, query: 'q', context: gm.view.locationId }));
+    return [forecast!.legal, forecast!.reason];
+  };
+  expect(await ask(1, 4)).toEqual([true, undefined]);
+  expect([await ask(3, 4), await ask(14, 4)]).toEqual([[false, 'Нет пути'], [false, 'Слишком далеко']]);
+  // Невидимого не видно: клетка с виду пуста, о ней скажет только сам ответ.
+  expect(await ask(1, 3)).toEqual([true, undefined]);
+  expect((await answer(player, 'point', { prompt, point: { x: 1, y: 3 } })).type).toBe('reject');
+  expect(await ask(1, 4, guest)).toEqual([false, undefined]);
+  expect([player.view.prompts?.[0]?.id, gm.view.log!.length]).toEqual([prompt, log]);
+  ack(await answer(player, 'point', { prompt, point: { x: 1, y: 4 } }));
+  expect(token(gm, hero).x).toBe(1);
 });
 
 it('засада: на открытом месте не спрятаться, кто не заметил — тайна мастера, выстрел раскрывает', async () => {

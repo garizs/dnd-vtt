@@ -1,26 +1,27 @@
 /** Двенадцать своих мобов мастера из плана симуляции. Собираются руками в «Моих мобах», в бой идут они сами, а не их книжные основы.
- * Числа из run/plans/веха-5-симуляция.md, раздел «Двадцать персонажей мастера». Опасность считает конструктор. */
+ * Числа из run/plans/веха-5-симуляция.md, раздел «Двадцать персонажей мастера». Опасность считает конструктор.
+ * Прибавку характеристики к урону даёт заготовка действия: 1к8 сабли при Силе 16 на карточке 1к8 + 3. */
 import type { OwnMob } from './prep-hand.ts';
 
 /** Атаман засады: сабля дважды и нож, подсечка бонусным действием. */
 export const pocked: OwnMob = { name: 'Рябой', ac: 15, hp: 52, scores: { str: 16, dex: 14, con: 14, wis: 11 }, saves: ['str', 'con'], note: 'Держится у дороги, отступает к вышке', acts: [
-  { kit: 'strike', name: 'Сабля', damage: [[1, 8, 'slashing', 3]], times: 2 },
-  { kit: 'dagger', name: 'Нож', check: { mode: 'ranged' }, aim: { reach: 20, long: 60 }, damage: [[1, 4, 'piercing', 2]], times: 1 },
+  { kit: 'strike', name: 'Сабля', damage: [[1, 8, 'slashing']], times: 2 },
+  { kit: 'dagger', name: 'Нож', check: { mode: 'ranged' }, aim: { reach: 20, long: 60 }, damage: [[1, 4, 'piercing']], times: 1 },
   { kit: 'strike', name: 'Подсечка', price: 'bonus', check: { kind: 'save', versus: 'str' }, damage: [], status: { id: 'prone' } },
 ] };
 /** Волк, чей укус ещё и жжёт солью. */
 export const saltHound: OwnMob = { name: 'Соляной пёс', from: 'wolf', acts: [{ name: 'Укус', more: [1, 4, 'necrotic'] }] };
 /** Стрелок на вышке: далеко и редко, но слепит. */
 export const towerShot: OwnMob = { name: 'Стрелок', ac: 14, hp: 27, scores: { dex: 16 }, skills: ['stealth'], acts: [
-  { kit: 'shot', name: 'Длинный лук', aim: { reach: 80, long: 320 }, damage: [[1, 8, 'piercing', 3]] },
-  { kit: 'shot', name: 'Соляной заряд', limit: { day: 2 }, aim: { reach: 80, long: 320 }, damage: [[1, 8, 'piercing', 3]], status: { id: 'blinded', resist: '', term: 'turn' } },
+  { kit: 'shot', name: 'Длинный лук', aim: { reach: 80, long: 320 }, damage: [[1, 8, 'piercing']] },
+  { kit: 'shot', name: 'Соляной заряд', limit: { day: 2 }, aim: { reach: 80, long: 320 }, damage: [[1, 8, 'piercing']], status: { id: 'blinded', resist: '', term: 'turn' } },
 ] };
 /** Страж горы: большой, с защитами, лучом, который возвращается не сразу, и легендарными действиями. */
 export const golem: OwnMob = { name: 'Соляной голем', ac: 16, hp: 105, size: 'large', type: 'construct', scores: { str: 20, con: 18 }, guards: { poison: 'immune', thunder: 'weak' }, sturdy: ['poisoned', 'frightened'],
   traits: { nonmagical: true, legendary: 2 }, acts: [
-    { kit: 'strike', name: 'Удар', damage: [[2, 8, 'bludgeoning', 5]], times: 2 },
+    { kit: 'strike', name: 'Удар', damage: [[2, 8, 'bludgeoning']], times: 2 },
     { kit: 'breath', name: 'Луч', limit: { recharge: 5 }, aim: { shape: 'line', size: 60 }, check: { kind: 'save', versus: 'dex' }, damage: [[4, 8, 'radiant']] },
-    { kit: 'burst', name: 'Шаг', limit: 'none', price: 'legendary', worth: 1, aim: { shape: 'self' }, check: { kind: 'auto' }, damage: [] },
+    { kit: 'burst', name: 'Шаг', limit: 'none', price: 'legendary', worth: 1, aim: { shape: 'self' } },
     { kit: 'burst', name: 'Обвал', limit: 'none', price: 'legendary', worth: 2, aim: { shape: 'cube', reach: 30, size: 15 }, check: { kind: 'save', versus: 'dex' }, damage: [[2, 6, 'bludgeoning']] },
   ] };
 /** Заклинательница от Мудрости: ячейки, концентрация, ответ на чужое заклинание и ступень истощения раз в день. */

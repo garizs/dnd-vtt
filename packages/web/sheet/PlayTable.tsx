@@ -6,7 +6,7 @@ import { PlayCard, type PlayInfo, type TableCombatProps } from '@garizs/sheet-ho
 import { concentrationOf } from '@garizs/dnd-core/active';
 import type { Pull } from '@garizs/dnd-ui/ActionButton';
 import { Button } from '@garizs/dnd-ui/Button';
-import { AreaMark, CellMarks, ReachRing, RouteLayer } from '@garizs/dnd-ui/Field';
+import { CellMarks, ReachRing, RouteLayer } from '@garizs/dnd-ui/Field';
 import type { FieldFx, Hand, TokenMark, TokenView } from '@garizs/dnd-ui/play';
 import { PlayBattle } from '@garizs/dnd-ui/PlayBattle';
 import { EffectPile } from '@garizs/dnd-ui/Moments';
@@ -21,7 +21,7 @@ import { contains, span } from '@vtt/shared/table/footprint.ts';
 import type { Prompt } from '@vtt/shared/table/prompts.ts';
 import type { Token, View } from '@vtt/shared/table/protocol.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
-import { edgesOf, signEdges } from '../src/table/battle-camera.ts';
+import { cellSize, edgesOf, signEdges } from '../src/table/battle-camera.ts';
 import { faceOf, healthOf, nameOf, onField, seatsOf, spot, tokenView } from '../src/table/battle-model.ts';
 import { BattleStage, type StageHandle, type StagePoint } from '../src/table/BattleField.tsx';
 import type { Send } from '../src/table/connection.ts';
@@ -57,7 +57,7 @@ import { noteOf } from '../src/table/movement-modes.ts';
 import { useMeasure } from '../src/table/Ruler.tsx';
 import { usePlayRoute } from './usePlayRoute.ts';
 import { closedWord } from './closed-word.ts';
-import { useAnswerMap } from '../src/table/BattleInput.tsx';
+import { AnswerPlace, PickedPlace, useAnswerMap } from '../src/table/BattleInput.tsx';
 import './play-table.css';
 
 type Props = TableCombatProps & {
@@ -65,6 +65,8 @@ type Props = TableCombatProps & {
   /** To the sheet itself. */ open?(page: 'sheet' | 'items'): void;
 };
 /** The cards over the map. */
+/** How the map stood when a curtain or a picture has closed it: under what circumstances, its middle in cells and its scale. */
+type Stood = { when: string; at: { x: number; y: number }; scale: number };
 type Laid = { card?: { info: PlayInfo; key?: string }; listed: boolean; looked?: string; fought?: true };
 
 /** A cell of at least 52 points: a finger must hit it. */
@@ -78,15 +80,15 @@ export function PlayTable(props: Props) {
   // The older question of the table steps aside while this screen shows its own.
   useLayoutEffect(() => openScreen(), [openScreen]);
   // A fight often begins on another map, and the page of the former one goes with its cards.
-  const laid = useRef<Laid>(undefined);
+  const laid = useRef<Laid>(undefined), stood = useRef<Stood>(undefined);
   if (!view || view.paused || !me?.movement) return <div className="play-table-closed" data-tone="dark">
     <p role="status">{error || closedWord(view, 'here') || ru.paused}</p>
     <Button onClick={() => props.open ? props.open('sheet') : props.exit()}>{msg('Открыть лист')}</Button>
   </div>;
-  return <Fight key={view.locationId + ':' + me.id} {...props} {...{ view, me, laid }} />;
+  return <Fight key={view.locationId + ':' + me.id} {...props} {...{ view, me, laid, stood }} />;
 }
 
-function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { view: View; me: Token; laid: RefObject<Laid | undefined> }) {
+function Fight({ c, sheet, exit, open: openSheet, view, me, laid, stood: before }: Props & { view: View; me: Token; laid: RefObject<Laid | undefined>; stood: RefObject<Stood | undefined> }) {
   const { images, send: dispatch, disabled, ready, busy, resending, error, bad, level, called, tableCall, tellBusy, aiming, endAim } = useSession();
   const stage = useRef<StageHandle>(null);
   const [toast, say] = useToast(), [wrong, refuse] = useToast(), [nudged, nudge] = useNudge(), [why, explain] = useToast();
@@ -160,7 +162,7 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
   const top = useTopWindow(), under = !!top && !card && !listed && !checking && !looked && !top.matches('.ui-dice-screen');
   // What the GM has answered about an intention stands for a while by itself, under any other word.
   const answer = useMoods(view, looked, !!top && (!looked || top.matches('.ui-dice-screen')), look), onToast = toast ? undefined : answer?.onTap;
-  const answerMap = useAnswerMap(view);
+  const answerMap = useAnswerMap(view, send);
   const incoming = useQuestion(view, send, disabled, bad, { hand, images, map: answerMap, say, onAnswered, under, onLater: tableCall.drop });
   const question = incoming, asked = !!question?.mode;
   const covered = under ? askedOf(view.prompts) : undefined;
@@ -231,11 +233,22 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
       showRolled();
     }
   });
+  // «Вернуть карту»: nothing has happened meanwhile, so the map is where the player has left it. Otherwise he is shown his hero.
+  const when = [view.locationId, tall, hand, mine, me.x, me.y].join(), edges = edgesOf(hand, tall), inset = { ...edges, bottom: Math.max(bottom, edges.bottom) };
+  const leaving = useRef({ when, inset }), returned = useRef(before.current?.when === when && !me.away ? before.current : undefined);
+  useLayoutEffect(() => { leaving.current = { when, inset }; });
+  useLayoutEffect(() => () => {
+    const map = stage.current, root = battle.current, { when, inset: { top, right, bottom, left } } = leaving.current;
+    if (!map || !root) return;
+    const { x, y } = map.place({ x: 0, y: 0 }), unit = map.scale * cellSize;
+    before.current = { when, scale: map.scale, at: { x: ((left + root.clientWidth - right) / 2 - x) / unit, y: ((top + root.clientHeight - bottom) / 2 - y) / unit } };
+  }, []);
   const seen = useRef(false);
   useEffect(() => {
     if (me.away || seen.current && !mine) return;
+    const back = !seen.current && returned.current;
     seen.current = true;
-    home();
+    if (back) stage.current?.show(back.at, back.scale); else home();
   }, [mine, me.away]);
   // The phone has been turned: the corner the map keeps is not the one where the hero stood.
   const stood = useRef(tall);
@@ -251,7 +264,9 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
   useEffect(showQuestion, [asked && question.id]);
   // The turn begins, somebody has moved the hero, or he has walked under the arc himself.
   useEffect(() => {
-    if (act || asked) return;
+    const back = returned.current;
+    returned.current = undefined;
+    if (act || asked || back) return;
     if (performance.now() - applied.current > 500) regain();
     showHero(stage.current, battle.current, me, besides(me, view.tokens));
   }, [mine, me.x, me.y, hand, tall, down, !act]);
@@ -392,8 +407,8 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
   const zone = useMemo(() => muster ? entryCells(view) : [], [view, muster]);
   // The hero is not on the map yet, so the phone shows where it may enter.
   useEffect(() => { if (!me.away || !zone.length) return; stage.current?.show(middleOf(zone)); showMuster(stage.current, battle.current, me, zone, view.tokens); }, [view.muster?.call]);
-  const center = doer, reach = act?.aim.range, edges = edgesOf(hand, tall);
-  const field = <BattleStage view={view} images={images} tokens={tokens} gestures="touch" fit="cover" full inset={{ ...edges, bottom: Math.max(bottom, edges.bottom) }} signs={signEdges(hand, seats, tall)} plates={() => platesOf(battle.current)} arc={tall ? undefined : hand} handle={stage} way={way}
+  const center = doer, reach = act?.aim.range;
+  const field = <BattleStage view={view} images={images} tokens={tokens} gestures="touch" fit="cover" full inset={inset} signs={signEdges(hand, seats, tall)} plates={() => platesOf(battle.current)} arc={tall ? undefined : hand} handle={stage} way={way}
     onPoint={point} onHold={hold} onMeasure={measure} onDrag={drag}
     tokenChildren={signsUnder(view, waited)}
     under={<>
@@ -403,10 +418,8 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
       <CellMarks look="risk" cells={cells.risk} />
       <CellMarks look="hazard" cells={cells.danger} />
       {reach !== undefined && reach > 0 && reach < widest && <ReachRing at={spot(center)} radius={reach / feetPerCell + span(center) / 2} />}
-      {answerMap.picked.point && <CellMarks look="jump" cells={[answerMap.picked.point]} />}
-      {(battleHand.card?.aim.strike || battleHand.card?.aim.loose) && battleHand.pick.point && <CellMarks look="jump" cells={[battleHand.pick.point]} />}
-      {battleHand.overlay && <AreaMark draft {...battleHand.overlay} label={act?.name} />}
-      {!!battleHand.pick.cells?.length && <CellMarks look="jump" cells={battleHand.pick.cells} />}
+      <AnswerPlace map={answerMap} view={view} />
+      <PickedPlace hand={battleHand} />
     </>}
     over={going ? <RouteLayer route={routeOf(walked, walker, going.plan)} /> : line} />;
 
@@ -424,7 +437,7 @@ function Fight({ c, sheet, exit, open: openSheet, view, me, laid }: Props & { vi
   const command = going?.command, mode = modeOf({
     view, me: doer, disabled, hand, question: question?.mode, reactions: [], ready: ended, onEndTurn: endTurn,
     muster: muster && !me.defeated && <PlayMuster {...{ c, sheet, view, send, disabled, bad, hand }} />,
-    down: death ? { death, fall, hero: { name: c.name, art: portrait, image, color: me.color }, onRoll: saveLife } : undefined,
+    down: death ? { death, fall, hero: { name: c.name, art: portrait, image, color: me.color }, onRoll: saveLife, onSheet: () => toSheet('sheet') } : undefined,
     choosing: target ? { kind: 'aim', onCancel: () => endAim('back'), aim: { title: target.what.title, ask: rollFor?.name ?? msg('Кого?') },
       yes: { art: 'die:D20', label: msg('Выбрать'), disabled: !rollFor || disabled,
         onTap: () => { if (rollFor && !disabled) { target.what.pick(rollFor.id); endAim('back'); } } } }

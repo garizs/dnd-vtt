@@ -84,7 +84,7 @@ it.each([
   [{ outcome: { ...event, results: [{ id: hero.id, damage: { kind: 'physical' } }] } }, 'вражеский бросок.damage'],
   [{ outcome: { ...event, actor: hero.id, results: [{ id: foe.id, save: { total: 4 } }] } }, 'враг.save'],
   [{ outcome: { ...event, blind: { after: { dc: 18 } } } }, 'последствие.dc'],
-  [{ sheet: { characterId: 'чужой' } }, 'чужой лист'],
+  [{ sheet: { characterId: 'чужой' } }, 'чужой лист · ? чужой'],
   [{ map: 'карта', fog: '0' }, 'целая карта под туманом'],
 ] as const)('Г5. Запрещённое поле в одном промежуточном сообщении %#', (changes, expected) => {
   const watch = observer();
@@ -130,10 +130,45 @@ it('Г5. Сначала дочитываем текущий HTTP. Чужая з�
 it('Г5. Владелец получает только собственный файл и только название кампании', () => {
   const watch = observer();
   watch.body('/api/table/hero', 200, JSON.stringify({ character: '{"id":"чужой"}', campaign: 'Тракт' }));
-  expect([...watch.problems]).toContain('другой герой в файле');
+  expect([...watch.problems]).toContain('другой герой в файле · ? чужой');
   const another = observer();
   another.body('/api/table/hero', 200, JSON.stringify({ character: owner.text, campaign: { id: 'кампания' } }));
   expect([...another.problems]).toEqual(['HTTP.campaign']);
+});
+
+/* Герой с нуля: его номера нет ни в одном домашнем файле, его знает только телефон, где героя собрали. */
+it('Г5. Герой, собранный прямо на этом телефоне, свой. Чужой с тем же именем виден по-прежнему', () => {
+  const show = (watch: TableWatch, id: string) => {
+    watch.frame(packet({ self: hero.id, tokens: [{ ...hero, name: 'Торвальд' }], sheet: { characterId: id } }));
+    watch.body('/api/table/hero', 200, JSON.stringify({ character: JSON.stringify({ id, name: 'Торвальд' }), campaign: 'Тракт' }));
+    return [...watch.problems];
+  };
+  const foreign = (id: string) => [`чужой лист · Торвальд ${id}`, `другой герой в файле · Торвальд ${id}`, 'HTTP.campaign'];
+  expect(show(observer(), 'с нуля')).toEqual(foreign('с нуля'));
+  const made = observer();
+  made.also({ text: JSON.stringify({ id: 'с нуля' }) });
+  expect(show(made, 'с нуля')).toEqual([]);
+  expect(show(made, 'чужой')).toEqual(foreign('чужой'));
+});
+
+/* Кот вошёл по нику со второго телефона: героя с нуля знал только первый. */
+it('Г5. Второй телефон того же игрока знает героев первого, телефон другого игрока нет', () => {
+  const show = (watch: TableWatch, id: string) => {
+    watch.frame(packet({ self: hero.id, tokens: [{ ...hero, name: 'Торвальд' }], sheet: { characterId: id } }));
+    watch.body('/api/table/hero', 200, JSON.stringify({ character: JSON.stringify({ id, name: 'Торвальд' }), campaign: 'Тракт' }));
+    return [...watch.problems];
+  };
+  const foreign = (id: string) => [`чужой лист · Торвальд ${id}`, `другой герой в файле · Торвальд ${id}`, 'HTTP.campaign'];
+  const first = observer(), second = observer(), stranger = new TableWatch({ key: 'two', text: JSON.stringify({ id: 'лист соседа' }) });
+  first.also({ text: JSON.stringify({ id: 'с нуля' }) });
+  for (const next of [second, stranger]) next.after(first);
+  expect(show(second, 'с нуля')).toEqual([]);
+  expect(show(stranger, 'с нуля')).toEqual(foreign('с нуля'));
+  // Увиденное у стола своим не становится: и третий телефон ловит чужую запись.
+  expect(show(second, 'чужой')).toEqual(foreign('чужой'));
+  const third = observer();
+  third.after(second);
+  expect(show(third, 'чужой')).toEqual(foreign('чужой'));
 });
 
 it('Г5. Проценты и сложность чужой цели видит только мастер, игрок лишь преимущество и помеху, общий экран ничего', () => {

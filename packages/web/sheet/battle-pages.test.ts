@@ -42,6 +42,16 @@ it('способ меняют в прицеле: точка остаётся, ц
   expect(select).toHaveBeenCalledTimes(1);
 });
 
+it('у каждого способа его цена: в бою из карточки, между боями та, что отличает его от соседнего', () => {
+  const pick = (id: string, part: string, time?: 'action' | 'bonus', costs: BattleCard['costs'] = []): BattleCard =>
+    ({ id, name: 'Рука', art: 'hand', part, category: 'skill', costs, aim: { kind: 'object', range: 30 }, ...(time && { time }) });
+  const costs = (...list: BattleCard[]) => aimOf(handOf(list[0]!, { cards: list })).choices![0]!.items.map(one => one.cost);
+  expect(costs(pick('a', 'Вскрывает', 'action'), pick('b', 'Вскрывает, быстро', 'bonus'))).toEqual(['action', 'bonus']);
+  expect(costs(pick('a', 'Вскрывает', 'action'), pick('b', 'В сумке', 'action'))).toEqual(['free', 'free']);
+  const paid = [{ kind: 'bonus' as const, count: 1 }];
+  expect(costs(pick('a', 'Вскрывает', undefined, paid), pick('b', 'В сумке', undefined, paid))).toEqual(['bonus', 'bonus']);
+});
+
 it('цель названа только голосом, о нескольких говорит число', () => {
   const one = aimOf(handOf(cards[3]!, { can: true, pick: { targets: ['orc'] } }));
   expect(one).toMatchObject({ title: 'Толчок', ask: null, about: 'Орк' });

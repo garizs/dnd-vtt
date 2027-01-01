@@ -85,7 +85,7 @@ for (const id of client.moduleIds) {
 const core = tableCore();
 const installed = (at, name) => JSON.parse(readFileSync(join(repo, 'packages', at, 'node_modules/@garizs', name, 'package.json'), 'utf8')).version;
 save('package.json', JSON.stringify({
-  name: '@garizs/dnd-vtt-client', version: '1.1.0', private: true, type: 'module',
+  name: '@garizs/dnd-vtt-client', version: '1.2.0', private: true, type: 'module',
   exports: { '.': './tools/sheet/entry.ts', './protocol': './tools/sheet/protocol.ts' },
   peerDependencies: { '@garizs/dnd-core': installed('shared', 'dnd-core'), '@garizs/dnd-ui': installed('web', 'dnd-ui'), react: '^19', 'react-dom': '^19', 'lucide-react': '1.91.0', jsqr: '1.4.0', zod: '4.6.7' },
   core,

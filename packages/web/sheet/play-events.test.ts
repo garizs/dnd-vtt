@@ -203,19 +203,20 @@ it('tells the state of a hero at zero hit points from the marks of the table', (
   const fall = (own: Partial<Token>, more: Partial<View> = {}) => table({ ...fight, ...more }, { health: zero, ...own });
   expect(deathOf(table({}, { health: { ...zero, current: 3 } }))).toBeNull();
   expect(deathOf(fall({}, { turn: wolf }))).toEqual({ state: 'wait', ok: 0, fail: 0 });
-  expect(deathOf(fall({ deathSaves: { ok: 1, fail: 2 } }))).toEqual({ state: 'roll', ok: 1, fail: 2 });
+  expect(deathOf(fall({ deathSaves: { ok: 1, fail: 2 } }))).toEqual({ state: 'wait', ok: 1, fail: 2 });
   // While there are no turns nobody is waited for: the server takes a save at any moment.
   expect(deathOf(fall({ deathWait: true }, { initiative: undefined, turn: null }))).toMatchObject({ state: 'roll' });
-  // Once a turn: the table has already thrown.
-  expect(deathOf(fall({ deathWait: true }))).toMatchObject({ state: 'wait' });
+  // A hero who has fallen in the own turn throws at the start of the next one, and the table asks for it itself.
+  for (const own of [{}, { deathWait: true as const }]) expect(deathOf(fall(own))).toMatchObject({ state: 'wait' });
   expect(deathOf(fall({ deathSaves: { ok: 3, fail: 1 } }))).toMatchObject({ state: 'stable' });
   // The marks of a hero from a sheet come with the sheet.
   expect(deathOf(fall({}, { sheet: { deathSaves: { ok: 0, fail: 0, stable: true } } as View['sheet'] }))).toMatchObject({ state: 'stable' });
   expect(deathOf(fall({ deathSaves: { ok: 0, fail: 3 }, defeated: true }))).toMatchObject({ state: 'dead', fail: 3 });
   const zealot = fall({ raging: 'deathless' });
   expect(deathOf(zealot)).toBeNull();
-  expect(saveDue(zealot, zealot.tokens[0]!)).toBe(true);
+  expect(saveDue(zealot, zealot.tokens[0]!)).toBe(false);
   expect(saveDue({ ...zealot, turn: null, masterTurn: true }, zealot.tokens[0]!)).toBe(false);
+  expect(saveDue({ ...zealot, turn: null, initiative: undefined }, zealot.tokens[0]!)).toBe(true);
 });
 
 // PHB 2014 p. 197. The save comes with the own turn: the table throws for those it throws for, and asks the one with own dice.

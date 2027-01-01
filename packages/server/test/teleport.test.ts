@@ -25,7 +25,7 @@ it('7.15, П-9, Н-10. Туманный шаг через окно, но не с
   const original = token(gm, hero);
   expect(await cast()).toEqual(refused('invalid'));
   expect(await cast(at(9))).toEqual(refused('range'));
-  expect(await cast(at(3))).toEqual(refused('invalid'));
+  expect(await cast(at(3))).toEqual(refused('blocked'));
   await wall('wall');
   expect(await cast(at(8))).toEqual(refused('unseen'));
   expect(token(player).slots).toEqual(original.slots);
@@ -52,7 +52,7 @@ it('7.15. Туман, слепота и скрытая фигура. За отк
   expect(await cast(at(7))).toEqual(refused('unseen'));
   ack(await gm.send({ type: 'hide', id: foe, hidden: true }));
   const start = player.traffic.length;
-  expect(await cast(at(3))).toEqual(refused('invalid'));
+  expect(await cast(at(3))).toEqual(refused('blocked'));
   ack(await gm.send({ type: 'effect', change: { kind: 'add', targets: [hero], what: { condition: 'blinded' } } }));
   expect(await cast(at(4))).toEqual(refused('unseen'));
   expect(JSON.stringify(player.traffic.slice(start))).not.toContain(foe);

@@ -8,11 +8,11 @@
  *   showTv, keepBeside                     окно ТВ из «Показа», вторая папка сохранений
  */
 import { mkdir } from 'node:fs/promises';
-import type { FrameLocator, Page } from 'playwright';
+import type { FrameLocator, Locator, Page } from 'playwright';
 import { monsterDetails } from '@vtt/server/srd/catalog.ts';
 import type { Cell } from '@vtt/shared/table/protocol.ts';
-import { find } from './find.ts';
-import { until, type Stand } from './hero-live.ts';
+import { figure, find } from './find.ts';
+import { shot, until, type Stand } from './hero-live.ts';
 import { clickAt, editor, id, kept, mobKept, number, openPrep, part, press, sceneCard, sheetOf, take } from './prep-hand.ts';
 
 // ── Мобы ──
@@ -54,24 +54,43 @@ export async function undoMob(stand: Stand, times: number) {
   }
   await mobKept(stand);
 }
+/** Опасность на карточке: 1/2, 4, 7. Свою стол пишет со знаком «примерно». */
+export const dangerIn = (words: string) => { const found = /опасность\s*≈?\s*(\d+)(?:\/(\d+))?/i.exec(words); return found ? Number(found[1]) / Number(found[2] ?? 1) : undefined; };
 /** «Испытать» открытого моба и вернуться «К мобу». act действует внутри пробного стола. */
 export async function tryMob(stand: Stand, act: (table: FrameLocator, page: Page) => Promise<void>) {
   const { page } = stand.gm, trial = find(page, 'prep-trial'), table = trial.frameLocator('iframe');
   await find(page, 'prep-try').first().click();
   await find(table, 'next-field').locator('[data-token]').first().waitFor();
-  await act(table, page);
-  await part(trial, 'back').first().click();
-  await trial.waitFor({ state: 'detached' });
+  // Не вышло в пробе — из неё всё равно выходят: за её окном иначе не сделать ни одного следующего шага.
+  try { await act(table, page); } catch (error) { await shot(stand, stand.gm, 'не вышло в пробе').catch(() => {}); throw error; } finally {
+    await part(trial, 'back').first().click();
+    await trial.waitFor({ state: 'detached' });
+  }
 }
-/** Удар в пробе: действие на панели мастера, цель на карте. Возвращает последнюю запись журнала пробы, пусто значит ничего не случилось. */
-export async function strikeInTrial(table: FrameLocator, use: string): Promise<string> {
-  const log = table.locator('[data-part=log]'), words = async () => (await log.first().innerText().catch(() => '')).trim(), was = await words();
+/** В пробе стоят на расстоянии одного хода. Мастер тянет фигуру того, чей ход, вплотную к другой. */
+async function closeUp(table: FrameLocator, page: Page) {
+  const field = find(table, 'next-field'), me = figure(field, { turn: true }).first(), foe = figure(field, { turn: false }).first();
+  const at = async (one: Locator) => { const box = (await one.boundingBox())!, [x, y] = (await one.getAttribute('data-at'))!.split(':').map(Number); return { x: x!, y: y!, left: box.x + box.width / 2, top: box.y + box.height / 2 }; };
+  const [a, b] = [await at(me), await at(foe)], cell = (b.left - a.left) / (b.x - a.x), to = a.left + (b.x - a.x - Math.sign(b.x - a.x)) * cell;
+  await page.mouse.move(a.left, a.top);
+  await page.mouse.down();
+  for (let i = 1; i <= 4; i++) await page.mouse.move(a.left + (to - a.left) * i / 4, a.top + (b.top - a.top) * i / 4);
+  await page.mouse.up();
+  await until('моб подошёл', async () => Math.abs((await at(me)).x - b.x) === 1);
+}
+/** Подойти и ударить в пробе: действие на панели мастера, цель на карте. Возвращает последнюю запись журнала пробы, пусто значит ничего не случилось. */
+export async function strikeInTrial(table: FrameLocator, page: Page, use: string): Promise<string> {
+  await closeUp(table, page);
+  const last = table.locator('[data-part=last]').first(), words = async () => (await last.getAttribute('aria-label', { timeout: 1000 }).catch(() => '') ?? '').trim(), was = await words();
   await table.locator('[data-part=bench]').getByRole('button', { name: new RegExp('^' + use) }).first().click();
-  const now = table.locator('[data-token][data-now], [data-token][data-turn]').first(), all = find(table, 'next-field').locator('[data-token]');
-  for (let n = 0; n < await all.count(); n++) if (await all.nth(n).getAttribute('data-token') !== await now.getAttribute('data-token').catch(() => null)) { await all.nth(n).click(); break; }
+  // Ходит сам моб, бьют того, чей ход ещё впереди.
+  await figure(find(table, 'next-field'), { turn: false }).first().click();
+  // Ясный удар уходит столу прямо со щелчка по цели. «Применить» жмут, только когда стол ждёт именно её.
+  const answer = (wait: number) => until('проба ответила на удар', async () => { const said = await words(); return said !== was && said.includes(use) && said; }, wait).catch(() => ''), soon = await answer(1500);
+  if (soon) return soon;
   const apply = table.locator('[data-part=sight-tools]').getByRole('button', { name: 'Применить' });
-  if (await apply.isVisible()) await apply.click();
-  return until('проба ответила на удар', async () => { const said = await words(); return said !== was && said; }).catch(() => '');
+  if (await apply.isVisible()) await apply.click({ timeout: 2000 }).catch(async () => { throw Error('В пробе «Применить» не нажимается: ' + (await table.locator('[data-part=bench]').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)); });
+  return answer(8000);
 }
 export async function copyMob(stand: Stand, name: string) {
   const was = await shelf(stand);

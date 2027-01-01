@@ -7,7 +7,7 @@ import type { View } from '@vtt/shared/table/protocol.ts';
 import { GmUi } from '../table/Ui.tsx';
 import { prepUrl, readPrep } from './address.ts';
 import { bookCard, byGm } from './book-card.ts';
-import { shownOf } from './book-list.ts';
+import { byDanger, shownOf } from './book-list.ts';
 import { Page } from './Prep.tsx';
 import { PrepQueue } from './queue.ts';
 
@@ -42,10 +42,13 @@ it('отметка «Сохранено» стоит первой на кажд�
 it('отбор: вид, размер, опасность не выше, порядок от слабых', () => {
   const row = (name: string, family: string, size: string, cr: string) => ({ id: name, name, family, size, cr }) as MonsterSummary;
   const rows = [row('Дракон', 'dragon', 'Огромный', '17'), row('Волк', 'beast', 'Средний', '1/4'), row('Баран', 'beast', 'Средний', '1/4'), row('Стая крыс', 'swarm', 'Средний', '1/4'), row('Крыса', 'beast', 'Крошечный', '0')];
-  const names = (filter: Partial<Parameters<typeof shownOf>[1]>) => shownOf(rows, { kind: null, size: '', top: 11, ...filter }).map(({ name }) => name);
+  const names = (filter: Partial<Parameters<typeof shownOf>[1]>) => shownOf(rows.toSorted(byDanger), { kind: null, size: '', top: 11, ...filter }).map(({ name }) => name);
   expect(names({})).toEqual(['Крыса', 'Баран', 'Волк', 'Стая крыс', 'Дракон']);
   expect([names({ kind: 'swarm' }), names({ size: 'Крошечный' }), names({ top: 0 }), names({ top: 1 }), names({ kind: 'dragon', top: 3 })])
     .toEqual([['Стая крыс'], ['Крыса'], ['Крыса'], ['Крыса'], []]);
+  // A search comes from the server with the nearest name first, and it stays there.
+  const found = [row('Они', 'giant', 'Большой', '7'), row('Пони', 'beast', 'Средний', '1/8')];
+  expect(shownOf(found, { kind: null, size: '', top: 11 }).map(({ name }) => name)).toEqual(['Они', 'Пони']);
 });
 
 it('карточка: иммунитет к истощению стоит среди защит, SRD 5.1 p. 346', () => {

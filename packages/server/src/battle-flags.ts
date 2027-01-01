@@ -72,7 +72,7 @@ export function maximumOf(campaign: Campaign, scene: Scene, id: string, base: nu
 }
 
 const placeBooks = new WeakMap<NonNullable<Scene['field']>, typeof battleBook>();
-function bookOf(scene:Scene) {
+export function bookOf(scene:Scene) {
   const {field,engine}=scene;
   if (!field?.length || !engine) return battleBook;
   const known=placeBooks.get(field);

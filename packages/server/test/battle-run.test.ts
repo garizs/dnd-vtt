@@ -32,7 +32,7 @@ const hero = (id: string, x: number, extra: Partial<Actor> = {}) => actor(id, {
 });
 const game = (...actors: Actor[]): World => {
   const state = initial(actors);
-  return { state, book, map: battleMap(scene, state.actors) };
+  return { state, book, map: battleMap(scene, state) };
 };
 const seat = (by: string): BattleAccess => ({ by, controls: who => by === 'gm' || by === who, digital: () => false });
 const strike: Command = { type: 'attack', actor: 'a', weapon: 'w', targets: ['b'] };
@@ -61,7 +61,7 @@ function play(w: World, cmd: Command, answers: (Answer | true | false)[] = []) {
   }
   const result = done(out, w);
   w.state = result.state;
-  w.map = battleMap(scene, w.state.actors);
+  w.map = battleMap(scene, w.state);
   return result;
 }
 
@@ -173,7 +173,7 @@ it('проверяет весь путь на стенах своей сцены
   const w = game(bull, hero('b', 4, { saves: { str: 0 } }));
   const walk: Command = { type: 'move', actor: 'm', to: at(2) };
   const doorway = { from: at(2), to: at(2, 4), kind: 'door' as const };
-  const withDoor = (closed: boolean) => battleMap({ ...scene, terrain: { walls: [{ ...doorway, closed }] } }, w.state.actors);
+  const withDoor = (closed: boolean) => battleMap({ ...scene, terrain: { walls: [{ ...doorway, closed }] } }, w.state);
   w.map = withDoor(true);
   expect(playBattle(w, walk, seat('gm'))).toMatchObject({ kind: 'reject' });
   expect(w.state.actors.m!.position).toEqual(at(0));

@@ -14,7 +14,7 @@ import { customPlaced, diceOf } from '@vtt/shared/table/custom-place.ts';
 import { effectsOf } from '@vtt/shared/table/effects.ts';
 import { flightFeet, type PlaceChange, type PlaceView } from '@vtt/shared/table/field.ts';
 import { revealedCells, visibleCell } from '@vtt/shared/table/fog.ts';
-import { sideOf, sizeOf, spaceOf } from '@vtt/shared/table/footprint.ts';
+import { sideOf, sizeOf, spaceOf, span } from '@vtt/shared/table/footprint.ts';
 import { flies } from '@vtt/shared/table/movement-speed.ts';
 import { placeText, touches, writtenDc, type Touching } from '@vtt/shared/table/place-text.ts';
 import { defaultGrid, inBounds, sameCell, type Cell, type Grid, type Token } from '@vtt/shared/table/protocol.ts';
@@ -25,9 +25,9 @@ import { clearTo, openWalls, sight, type Audience } from './vision.ts';
 
 import { clockOf } from './battle-flags.ts';
 import { battleBook } from './battle-world.ts';
+import { ownerOf, spokenWords } from './guise.ts';
 import type { Cond, Zone } from '@garizs/dnd-core/skills/kit/index';
 import { openCells, nearCells as nearArea } from '@garizs/dnd-core/engine/arena';
-import { widthOf } from '@garizs/dnd-core/engine/sources';
 import { createHash } from 'node:crypto';
 import type { Place } from '@garizs/dnd-core/engine/world';
 
@@ -246,7 +246,7 @@ export function placesFor(campaign: Campaign, scene: Scene, seat: Audience, visi
     const shots = one.shots && (gm ? one.shots : seat.role === 'play' && one.shots[seat.id]?.length ? { [seat.id]: one.shots[seat.id]! } : undefined);
     return [{
       ...(mine && one.section && { section: { area: one.section.area, order: one.section.order, ...(one.section.layer && { layer: one.section.layer }) } }),
-      uid, kind, name, art, at, cells, ...(shots && { shots }), ...(ward && { ward }), ...(strike.length && { strike }), ...(facing !== undefined && { facing }), ...(kind === 'thing' && { width: thingSpace(one).width }),
+      uid, kind, ...named(gm, [scene], from, { name, art }), at, cells, ...(shots && { shots }), ...(ward && { ward }), ...(strike.length && { strike }), ...(facing !== undefined && { facing }), ...(kind === 'thing' && { width: thingSpace(one).width }),
       ...(what.material && !blocks?.includes('move') && { material: true }),
       ...(hurts && { hurts: true }), ...(hurts && !hit(['enter', 'step']) && { turnOnly: true }),
       ...(entry && { once: true }), ...(entry && reaches.some(r => r?.enter?.everyEntry) && { everyEntry: true }),
@@ -334,6 +334,11 @@ function zoneAttrs(scene:Scene, zone:Zone, one:Place, cells:Cell[], owner:boolea
   return result;
 }
 
+/** Паутина под ногами видна всем, а чья она, у моба под чужим именем не сказано. */
+const named = (gm: boolean, scenes: Scene[], from: string | undefined, said: { name: string; art: string }) => {
+  const { name, art = '' } = gm || from === undefined ? said : spokenWords(ownerOf(scenes, from), said);
+  return { name, art };
+};
 function zonesFor(scene: Scene, seat: Audience, visible: ReadonlySet<string>, alternating?: boolean): PlaceView[] | undefined {
   const zones = scene.engine?.active.filter((a): a is Place => a.kind === 'zone' && !scene.field?.some(p => p.uid === a.key));
   if (!zones?.length || !scene.engine) return;
@@ -351,7 +356,7 @@ function zonesFor(scene: Scene, seat: Audience, visible: ReadonlySet<string>, al
       if (inBounds(at, board) && (!open || open.has(at.y * board.cols + at.x)) && !one.gaps?.some(c => sameCell(c, at)))
         cells.push({ x: at.x, y: at.y });
     };
-    const carrier = one.follows && scene.engine?.actors[one.follows], body = carrier ? one.area.s === 'sphere' ? widthOf(carrier.size) : undefined : one.body;
+    const carrier = one.follows && scene.tokens.find(t => t.id === one.follows), body = carrier ? one.area.s === 'sphere' ? span(carrier) : undefined : one.body;
     openCells(openWalls(scene), one.area, origin, board, { near: one.near, corners: zone.corners,
       body: one.area.cells || !one.area.size ? undefined : body ?? (one.area.reach && one.area.s === 'sphere' ? 1 : undefined) },
       (a, b) => distance([a, b], alternating)).forEach(append);
@@ -371,7 +376,7 @@ function zonesFor(scene: Scene, seat: Audience, visible: ReadonlySet<string>, al
     }
     if (open && details.near) details.near = details.near.filter(c => open.has(c.y * board.cols + c.x));
     return [{
-      uid: zoneId(one), kind: one.area.s === 'wall' ? 'wall' : 'zone', name: zone.name, art: one.origin.replace(/^skill:/, 'feature:'), at, cells,
+      uid: zoneId(one), kind: one.area.s === 'wall' ? 'wall' : 'zone', ...named(gm, [scene], one.source, { name: zone.name, art: one.origin.replace(/^skill:/, 'feature:') }), at, cells,
       ...(visible.has(one.source) && { from: one.source }), ...(spares.length && { spares }),
       ...(one.follows && { follows: true }), ...(one.area.height !== undefined && { height: one.area.height }),
       ...(zone.blocks?.includes('move') && { closed: true }), ...(zone.blocks?.includes('sight') && { heavy: true }),

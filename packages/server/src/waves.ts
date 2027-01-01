@@ -146,7 +146,12 @@ function assign(campaign: Campaign, scene: Scene, cmd: Cmd<'assignWave'>): Reaso
       board.tokens.push(mob);
     }
   }
-  if (target) waitInWave(scene, moving.filter(mob => scene.tokens.includes(mob)));
+  if (target) {
+    // Each wave is drawn on its own, so the cell may be somebody's there. Without room he waits where he was: the coming moves him apart.
+    const own = new Set(moving), land = landing({ ...scene, tokens: waveBoard(scene, target).tokens.filter(t => !own.has(t)) });
+    for (const mob of [...moving].sort(largeFirst)) land(mob);
+    waitInWave(scene, moving.filter(mob => scene.tokens.includes(mob)));
+  }
   const gone = new Set(moving);
   scene.tokens = scene.tokens.filter(t => !gone.has(t));
   for (const wave of scene.waves ?? []) wave.tokens = wave.tokens.filter(t => !gone.has(t));

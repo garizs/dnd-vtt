@@ -19,6 +19,10 @@ import { customActor, customBook } from './battle-custom.ts';
 import { battleMap } from './battle-map.ts';
 import type { Campaign, Scene } from './locations.ts';
 import { saveCreatedSlots } from '@garizs/dnd-core/engine/heroSlots';
+import { settleSizes } from './sizes.ts';
+import { monsterDetails } from './srd/catalog.ts';
+import type { Creature } from '@vtt/shared/table/bestiary.ts';
+import { unnumbered } from '@vtt/shared/table/scenes.ts';
 import { buildTag } from '@vtt/shared/table/reconcile.ts';
 import { packSource, unpack } from './saved-hero.ts';
 
@@ -26,6 +30,7 @@ import { packSource, unpack } from './saved-hero.ts';
 export const battleBook = library();
 const catalogue = new Map([...battleBook.creatures.values()].map(t => [t.card!.creature.id, t]));
 const pos = ({ x, y }: Token) => ({ x, y });
+const apart = (t: Token, { position: p }: Actor) => Math.max(Math.abs(t.x - p.x), Math.abs(t.y - p.y));
 const profileOf = (campaign: Campaign, id: string) => campaign.sheets?.[id];
 
 export function onBoard(campaign: Campaign, token: Token, book = customBook(battleBook, [token])): Actor {
@@ -143,7 +148,7 @@ export function tableWorld(campaign: Campaign, scene: Scene, includeAway = false
     habits: Object.fromEntries(scene.tokens.flatMap(t => t.chase ? [[t.id, t.chase]] : [])),
     hidden: scene.tokens.filter(t => t.hidden || t.defeated || t.away).map(t => t.id),
   };
-  return withSites({ book, state, opportunities, map: battleMap(scene, state.actors, campaign.alternating, campaign.strictness !== 'off') }, scene.field ?? []);
+  return withSites({ book, state, opportunities, map: battleMap(scene, state, campaign.alternating, campaign.strictness !== 'off') }, scene.field ?? []);
 }
 
 /** Постоянного спутника стол узнаёт по умению, которое его дало: вместе с ним живут его хиты в листе героя. */
@@ -152,14 +157,25 @@ function calling(u: Actor, state: State) {
   return [being?.origin, being?.ref].map(id => id?.split(':')[1] ?? '').find(permanentCompanion) ?? u.species ?? u.type;
 }
 
-function piece(u: Actor, state: State): Token {
-  const side = u.side === 'party' || u.side === 'neutral' ? u.side : 'enemy';
+/** Запись бестиария у появившегося в бою: по ней фигура получает рисунок, мастер карточку, а стол помнит, что выдаёт её вид. */
+function printedAs(u: Actor): Creature | undefined {
+  const printed = u.species && monsterDetails(u.species.replace(/^creature:/, ''))?.mob.creature;
+  if (!printed) return;
+  const { fly, swim, climb, burrow } = u.speed;
+  return { ...printed, size: u.size as Creature['size'], darkvision: u.senses.darkvision ?? 0,
+    speeds: { ...(fly && { fly }), ...(swim && { swim }), ...(climb && { climb }), ...(burrow && { burrow }) } };
+}
+/** whole — от кого отделилась половина. Мастер уже решил, как зовут целое и что о нём знают игроки, и деление этого не выдаёт. */
+function piece(u: Actor, state: State, whole?: Token): Token {
+  const side = u.side === 'party' || u.side === 'neutral' ? u.side : 'enemy', creature = printedAs(u);
   const figure: Figure = { side, size: u.size as Figure['size'], facing: 0 };
   return {
-    id: u.id, kind: 'mob', name: u.name.slice(0, 32), x: u.position.x, y: u.position.y, figure,
-    portrait: null, color: side === 'party' ? colors[0] : colors[4],
+    id: u.id, kind: 'mob', name: whole ? unnumbered(whole.name) : u.name.slice(0, 32), x: u.position.x, y: u.position.y, figure,
+    portrait: whole?.portrait ?? null, color: whole?.color ?? (side === 'party' ? colors[0] : colors[4]),
     ...(u.summonedBy && { master: { id: u.summonedBy, rule: calling(u, state), own: true }, reveal: summonReveal(side) }),
-    stats: { ac: u.ac ?? null, note: '' },
+    ...(whole?.reveal && { reveal: { ...whole.reveal } }), ...(whole?.dossier && { dossier: { ...whole.dossier } }),
+    ...(whole?.hidden && { hidden: true }), ...(whole?.group && { group: whole.group }),
+    stats: { ac: u.ac ?? null, note: whole?.stats?.note ?? '', ...(creature && { creature }) },
   };
 }
 
@@ -241,16 +257,19 @@ function putActor(campaign: Campaign, state: State, token: Token, u: Actor, max:
 
 /** Вызывается только на черновике после последнего принятого ответа. */
 export function putWorld(campaign: Campaign, scene: Scene, before: State, state: State) {
-  const world = withSites({ book: customBook(battleBook, scene.tokens), state, map: battleMap(scene, state.actors, campaign.alternating, campaign.strictness !== 'off') }, scene.field ?? []);
+  const world = withSites({ book: customBook(battleBook, scene.tokens), state, map: battleMap(scene, state, campaign.alternating, campaign.strictness !== 'off') }, scene.field ?? []);
   const preview = new Run(world, {}, true), grounded = new Run({ ...world, map: { ...world.map, aloft: () => false } }, {}, true);
   const onMap = new Map(scene.tokens.map(t => [t.id, t]));
+  // Разделившийся уходит с поля той же командой, а половины встают на его место или рядом.
+  const gone = scene.tokens.filter(t => t.kind === 'mob' && before.actors[t.id] && !state.actors[t.id] && !before.actors[t.id]!.summonedBy);
+  const parted = (u: Actor) => gone.toSorted((a, b) => apart(a, u) - apart(b, u))[0];
   for (const [id, u] of Object.entries(state.actors)) {
     if (u.detached) continue;
     const existing = onMap.get(id);
     const max = value(world, combatStats.maxHp, id).value ?? u.hpOverride ?? u.maxHp;
     if (existing && isDeepStrictEqual(before.actors[id], u) && (!existing.health || existing.health.max === max)
         && isDeepStrictEqual(before.active.filter(a => a.bearer === id), state.active.filter(a => a.bearer === id))) continue;
-    const token = existing ?? piece(u, state);
+    const token = existing ?? piece(u, state, u.summonedBy ? undefined : parted(u));
     if (!existing) scene.tokens.push(token);
     putActor(campaign, state, token, u, max, !!u.turn.disengaged || !u.position.z && skips(grounded, id, 'opportunity'), mods(preview, id, ['dash']).length);
     // PHB 229, 238. Ушедшего на другой план на поле нет, а очередь его помнит.
@@ -298,6 +317,7 @@ export function putWorld(campaign: Campaign, scene: Scene, before: State, state:
   if (!isDeepStrictEqual(before.active.filter(a => a.kind === 'zone'), state.active.filter(a => a.kind === 'zone')))
     scene.fieldRevision = (scene.fieldRevision ?? 0) + 1;
   scene.engine = state;
+  settleSizes(scene);
   scene.battleRevision = (scene.battleRevision ?? 0) + 1;
   delete scene.waiting;
 }

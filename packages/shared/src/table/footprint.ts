@@ -1,5 +1,4 @@
 import { samePlane } from '@garizs/dnd-core/data/borderStep';
-import { grownSize } from '@garizs/dnd-core/influence';
 import { sharesSpace } from '@garizs/dnd-core/data/sharedSpace';
 import * as geometry from '@garizs/dnd-core/geometry/grid';
 import { hostileSides } from '@garizs/dnd-core/geometry/path';
@@ -23,17 +22,16 @@ export type Figure = z.infer<typeof figure>;
 export type Side = Figure['side'];
 export type Size = Figure['size'];
 export const sideNames = { party: 'Союзники', enemy: 'Противники', neutral: 'Нейтральные' } as const;
-type Piece = Pick<Token, 'figure' | 'effects'>;
+type Piece = Pick<Token, 'figure' | 'size'>;
 type Bounds = Pick<Grid, 'cols' | 'rows'>;
 /** TCE RU, с. 45. «Мощь великана» делает героя Большим, пока держится: место на карте растёт вместе с ним. */
-export function sizeOf({ figure, effects }: Piece): Size {
-  const own = figure?.size ?? 'medium';
-  return effects ? grownSize(own, effects) : own;
-}
+export const sizeOf = ({ figure, size }: Piece): Size => size ?? figure?.size ?? 'medium';
 /** The figure as everybody sees it: the size is no secret, though the effect behind it is not told to all. */
-export const shownFigure = (t: Pick<Token, 'kind' | 'figure' | 'effects'>): Figure | undefined => {
-  const size = sizeOf(t);
-  return size === (t.figure?.size ?? 'medium') ? t.figure : { ...t.figure ?? { side: sideOf(t), facing: 0 }, size };
+export const shownFigure = (t: Pick<Token, 'kind' | 'figure' | 'size'>): Figure | undefined => {
+  if (!t.size) return t.figure;
+  // Своя ширина бывает только у громадной фигуры.
+  const { space, ...own } = t.figure ?? { side: sideOf(t), facing: 0 };
+  return { ...own, size: t.size, ...(t.size === 'gargantuan' && space && { space }) };
 };
 export const sizeRank = (t: Piece) => geometry.sizeRank(sizeOf(t));
 export const sideOf = (t: Pick<Token, 'kind' | 'figure'>): Side =>

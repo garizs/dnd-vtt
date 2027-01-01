@@ -18,7 +18,7 @@ import { startInitiative } from '@vtt/shared/table/initiative.ts';
 import type { Bad } from '@vtt/shared/table/field.ts';
 import type { BattleForecast, Command, Response } from '@vtt/shared/table/protocol.ts';
 import { battleSeat, battleView, previewBattle, selectedCard } from './battle-cards.ts';
-import { awaited, battleReply, rolling, type BattleSeat } from './battle-prompts.ts';
+import { awaited, battleReply, previewAnswer, rolling, type BattleSeat } from './battle-prompts.ts';
 import { nothingLaid, travelMode, untouched } from './battle-flags.ts';
 import { zoneAt, revealSite } from './places.ts';
 import { correction } from './battle-edit.ts';
@@ -29,8 +29,8 @@ import { conclude } from './rest.ts';
 import { sight, type Audience } from './vision.ts';
 
 type Refusal = { kind: 'reject'; reason: Extract<Response, { type: 'reject' }>['reason']; bad?: Bad };
-/** told: сколько последствий уже показано, пока действие ждёт ответа. */
-export type PendingBattle = OpenBattle & { issued: Command; previousTurn?: string | null; told?: number };
+/** told, toldTraits: сколько последствий и сработавших на смене хода уже показано, пока действие ждёт ответа. */
+export type PendingBattle = OpenBattle & { issued: Command; previousTurn?: string | null; told?: number; toldTraits?: number };
 export type BattleResult = Refusal | { kind: 'preview'; forecast: BattleForecast } |
   { kind: 'pause'; notices: Notice[]; episodes?: Episode[] } | { kind: 'done'; issued: Command; request?:string; before: State; result: Extract<Decision, { kind: 'done' }> };
 const refuse = (reason: Refusal['reason']): Refusal => ({ kind: 'reject', reason });
@@ -140,6 +140,13 @@ function input(campaign: Campaign, world: World, scene: Scene, seat: BattleSeat,
   }
 }
 
+/** Честное «Нет» на то, чего стол знать не может («Рядом дружелюбный зверь?»), снимает само действие: оно не начиналось и ничего не стоит. */
+export function declined({ waiting }: Scene, cmd: Command): boolean {
+  if (cmd.type !== 'answerPrompt' || waiting?.issued.type !== 'battle') return false;
+  const question = waiting.asked.find(a => a.id === cmd.prompt)?.question;
+  return question?.kind === 'choose' && question.options.map(o => o.id).join() === 'yes,no' && question.options[Number(cmd.choice)]?.id === 'no';
+}
+
 export function alongsideWaiting(cmd: Command, scene?: Scene) {
   if (scene && proposal(scene) && (cmd.type === 'action' || cmd.type === 'move' && cmd.relocate || cmd.type === 'hide')) return true;
   return cmd.type === 'rest' && cmd.change.kind === 'result' || cmd.type === 'askCheck' && cmd.secret || cmd.type === 'fog' || cmd.type === 'aside' || cmd.type === 'assignWave' || cmd.type === 'wave' || cmd.type === 'habit' || cmd.type === 'mobDice' || cmd.type === 'area';
@@ -231,7 +238,7 @@ export function healthInWave(campaign: Campaign, scene: Scene, wave: Token[], cm
 
 export function usesBattle(scene: Scene, command: Command): boolean {
   switch (command.type) {
-    case 'battle': case 'battlePreview': case 'answerPrompt': case 'advance': return true;
+    case 'battle': case 'battlePreview': case 'answerPreview': case 'answerPrompt': case 'advance': return true;
     case 'study': case 'check': case 'askCheck': case 'turn': case 'effect': case 'effectOrder': case 'releaseFocus': case 'slots': case 'fall': case 'push': case 'time': return true;
     case 'place': return command.change.kind === 'trigger' || command.change.kind !== 'put' && !!zoneAt(scene, command.change.uid);
     case 'adjust': return command.change.kind === 'endConcentration';
@@ -258,20 +265,20 @@ function riseAll(campaign: Campaign, scene: Scene) {
 export function actAtTable(campaign: Campaign, scene: Scene, audience: Audience, cmd: Command, notes: string[] = []): BattleResult {
   if (audience.role === 'display') return refuse('access');
   if (cmd.context && cmd.context !== scene.id) return refuse('sceneChanged');
-  if ((cmd.type === 'battle' || cmd.type === 'battlePreview' || cmd.type === 'answerPrompt') && cmd.context !== scene.id)
+  if ((cmd.type === 'battle' || cmd.type === 'battlePreview' || cmd.type === 'answerPreview' || cmd.type === 'answerPrompt') && cmd.context !== scene.id)
     return refuse('sceneChanged');
   if (scene.waiting?.issued.type === 'check' && (cmd.type === 'turn' && audience.role === 'gm'
       || cmd.type === 'check' && audience.role === 'play' && audience.id === scene.waiting.issued.id && cmd.id === audience.id))
     delete scene.waiting;
   const parallel = !!scene.waiting && cmd.type === 'askCheck' && cmd.secret;
-  if (scene.waiting && cmd.type !== 'answerPrompt' && !parallel) return refuse('waiting');
+  if (scene.waiting && cmd.type !== 'answerPrompt' && cmd.type !== 'answerPreview' && !parallel) return refuse('waiting');
   const world = tableWorld(campaign, scene, scene.waiting?.issued.type === 'rest');
   const hero = audience.role === 'play' && scene.tokens.find(t => t.id === audience.id);
   const covered = hero && (campaign.curtain || campaign.presentation || !visibleToken(scene.fog, scene.grid ?? defaultGrid, hero));
   const visible = covered ? new Set([hero.id]) : sight(campaign, scene, audience).visible;
   const seat = battleSeat(campaign, scene, world, audience, visible);
   if (cmd.type === 'battlePreview') return { kind: 'preview', forecast: previewBattle(scene, world, seat, cmd) };
-  const check = !scene.waiting && cmd.type==='answerPrompt' ? scene.checks?.find(q => q.asked.some(a=>a.id===cmd.prompt)) : undefined;
+  const check = !scene.waiting && (cmd.type==='answerPrompt' || cmd.type==='answerPreview') ? scene.checks?.find(q => q.asked.some(a=>a.id===cmd.prompt)) : undefined;
   const pending = check ?? scene.waiting;
   const issued = parallel ? cmd : pending?.issued ?? cmd;
   // Удар вслед и опасная клетка получают свои строки журнала, см. battle-parts.ts.
@@ -284,6 +291,7 @@ export function actAtTable(campaign: Campaign, scene: Scene, audience: Audience,
   }
   if (!parallel && !prepareTurn(scene, world, issued)) return refuse('access');
   let result: Decision | Refusal;
+  if (cmd.type === 'answerPreview') return pending ? { kind: 'preview', forecast: previewAnswer(world, pending, seat, cmd) } : refuse('stale');
   if (cmd.type === 'answerPrompt') {
     if (!pending) return refuse('stale');
     const p = proposal(scene);
@@ -444,6 +452,11 @@ export function actAtTable(campaign: Campaign, scene: Scene, audience: Audience,
     scene.turn = null;
     scene.initiative = null;
     scene.revision++;
+    // Показанная область была о том, что происходило в бою.
+    if (scene.area) {
+      delete scene.area;
+      scene.areaRevision = (scene.areaRevision ?? 0) + 1;
+    }
     for (const t of scene.tokens) {
       delete t.actions;
       delete t.fought;

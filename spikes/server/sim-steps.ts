@@ -22,6 +22,7 @@ import { seedDice, stepDice, thrownDice, type Given, type Thrown } from './hero-
 import type { LiveHero } from './hero-live-heroes.ts';
 import { everyone } from './prep-hand.ts';
 import { chosenSteps, disagreements, hiddenHeard, lateTile, unlike } from './sim-checks.ts';
+import { css } from './find.ts';
 import { codeKey, measure } from './sim-trace.ts';
 
 /** Чем бросают, что выпадет, у какого броска: «Сабля» или «Рябой: Сабля». */
@@ -162,7 +163,8 @@ export async function play(piece: Piece) {
       try { await run(); } catch (error) { s.wrong(problems(error)); }
       if (list.length > before) for (const screen of screens()) await shot(stand, screen, 'ошибка ' + what).catch(() => {});
       // Окно, на котором шаг споткнулся, закрывают: иначе за ним упадёт всё остальное.
-      const { page } = stand.gm, open = page.locator('dialog[open]');
+      // Сама «Подготовка» тоже такое окно: выкинуть из неё мастера — значит уронить все шаги до конца вечера.
+      const { page } = stand.gm, open = page.locator(`dialog[open]:not(${css('prep-screen')})`);
       if (list.length > before) for (let n = 0; n < 3 && await open.count().catch(() => 0); n++) { await page.keyboard.press('Escape').catch(() => {}); await page.waitForTimeout(200).catch(() => {}); }
     };
     await stand.gm.page.setViewportSize({ width: 1366, height: 768 });

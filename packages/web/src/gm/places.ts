@@ -110,6 +110,14 @@ export function finished({ name, damage, save, condition, trap, ...rest }: Custo
     ...(trap && (dice || condition) && { trap }),
   };
 }
+/** What the GM's own place looks like by itself: what it does, and water on the map is not drawn as a fire. */
+export const lookOf = ({ damage, condition, heavy, closed, difficult }: CustomPlace): string => damage?.dice.trim() ? 'damage:' + damage.type : condition ? 'condition:' + condition
+  : heavy ? 'spell:fog-cloud' : closed ? 'spell:wall-of-stone' : difficult ? 'spell:spike-growth' : 'damage:fire';
+/** One change of the form. An empty value takes the field away. The drawing follows until the GM takes another one. */
+export function placeWith(place: CustomPlace, change: { [K in keyof CustomPlace]?: CustomPlace[K] | undefined }): CustomPlace {
+  const next = Object.fromEntries(Object.entries({ ...place, ...change }).filter(([, value]) => value !== undefined)) as CustomPlace;
+  return !change.art && place.art === lookOf(place) ? { ...next, art: lookOf(next) } : next;
+}
 /** Why it cannot be put. */
 export function customProblem({ name, damage, condition, difficult, heavy, closed }: CustomPlace): string | undefined {
   if (!name.trim()) return msg('Назовите место');

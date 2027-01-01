@@ -155,6 +155,21 @@ it('says what has to be undone first instead of the common words', async () => {
   expect(p.t.error).toBe('Отменить нельзя. Мира: лист изменили позже');
 });
 
+/* «Клетка занята» стояла на закрытой карте вместо «Смотрите на общий экран». */
+it('отказ относится к открытой карте: под картинкой или занавесом его уже нет, а сказанное под ними остаётся', async () => {
+  const p = await refusing(), frame = (paused: boolean) => line.onmessage({ data: JSON.stringify({ type: 'view', view: { ...view.view, paused } }) });
+  frame(false); p.t.send(choosing); await pause();
+  const said = p.t.error;
+  expect(said).not.toBe('');
+  frame(false); await pause();
+  expect(p.t.error).toBe(said);
+  frame(true); await pause();
+  expect(p.t.error).toBe('');
+  p.t.send(choosing); await pause();
+  frame(true); await pause();
+  expect(p.t.error).toBe(said);
+});
+
 it('keeps the words said in onFail', async () => {
   const p = await refusing();
   p.t.send(choosing, undefined, () => p.t.setError('свои слова')); await pause();

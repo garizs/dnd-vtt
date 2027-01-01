@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { differences, drawnMap, drawnPicture, layGround, makeCampaign, restart, simFile, type Place } from './hero-live.ts';
 import { tokenOf } from './battle-table.ts';
 import { saveNow } from './sim-camp.ts';
-import { addWave, closePrep, editMob, look, makeMob, newScene, openPrep, openScene, paint, putMob, sheetOf, wall, wideOf, type OwnMob } from './prep-hand.ts';
-import { bringSceneBack, copyMob, copyScene, difficulty, dropMob, dropScene, fitGrid, keepBeside, lineGrid, loadMobs, mark, mobWords, openMob, saveMobs, seeBook, shelf, showTv, strikeInTrial, tryMob, undoMob } from './prep-shelf.ts';
+import { addWave, blankAct, called, closePrep, editMob, editor, look, makeMob, newScene, openPrep, openScene, paint, putMob, wall, wideOf, type OwnMob } from './prep-hand.ts';
+import { bringSceneBack, copyMob, copyScene, dangerIn, difficulty, dropMob, dropScene, fitGrid, keepBeside, lineGrid, loadMobs, mark, mobWords, openMob, saveMobs, seeBook, shelf, showTv, strikeInTrial, tryMob, undoMob } from './prep-shelf.ts';
 import { golem, pocked, saltCultist, saltHound, saltLord, saltMaid, saltTroll, swarm, talk, towerShot, twelve, veda, witch } from './sim-mobs.ts';
 import { ambush, coming, crypt, flood, ford, halt, heart, lurking, openly, passage, stages, type Stage } from './sim-scenes.ts';
 import { play, type Sim } from './sim-steps.ts';
@@ -15,8 +15,11 @@ const unseen = [...twelve, ...stages].map(({ name }) => name).concat('Мимик
 const mobs = simFile('К0 мобы.json'), beside = (s: Sim) => join(s.stand.folder, 'вторая папка');
 const has = (s: Sim, what: string, words: string, ...need: string[]) => { for (const word of need) if (!words.toLowerCase().includes(word.toLowerCase())) s.wrong(`${what}: нет «${word}», а есть ${words.replace(/\s+/g, ' ').slice(0, 260)}`); };
 const card = async (s: Sim, mob: OwnMob, ...need: string[]) => has(s, 'Карточка «' + mob.name + '»', await mobWords(s.stand, mob.name), ...need);
-/** Опасность, как её называет карточка: 1/2, 4, 7. */
-const danger = async (s: Sim, mob: OwnMob) => { const found = /Опасность\s*([\d/]+)/i.exec(await sheetOf(s.stand).innerText())?.[1]; if (!found) { s.wrong('Опасности «' + mob.name + '» на экране нет'); return 0; } const [n, d = 1] = found.split('/').map(Number); return n! / d; };
+const danger = async (s: Sim, mob: OwnMob) => { const found = dangerIn(await mobWords(s.stand, mob.name)); if (found === undefined) s.wrong('Опасности «' + mob.name + '» на карточке нет'); return found ?? 0; };
+/** Открыть своего моба с полки и поправить. */
+const fix = async (s: Sim, mob: OwnMob) => { await openMob(s.stand, mob.name); await editMob(s.stand, mob); };
+/** Тело Рябого собрано раньше, теперь его действия вместо обычного удара. */
+const arm = (s: Sim) => fix(s, { name: pocked.name, drop: [blankAct], acts: pocked.acts! });
 const picture = async (name: string, size: Pick<Place, 'cols' | 'rows'>) => ({ name: name + '.webp', mimeType: 'image/webp', buffer: await drawnPicture(size) });
 const file = async (scene: Stage) => ({ name: scene.name + '.dd2vtt', mimeType: 'application/json', buffer: await drawnMap(scene) });
 const stand = async (s: Sim, scene: Stage, who: Stage['enemies']) => { for (const [kind, at, how] of who) await putMob(s.stand, kind, at, { size: wideOf(kind, twelve), ...how }); };
@@ -29,26 +32,33 @@ const drawn = async (s: Sim, scene: Stage) => {
   await ground(s, scene);
 };
 const ground = async (s: Sim, scene: Stage) => { await layGround(s.stand, scene); await paint(s.stand, 'entry', scene.entry); };
+const brod = async (s: Sim) => {
+  await newScene(s.stand, ford.name, await picture(ford.name, ford));
+  await fitGrid(s.stand, { x: 30, y: 30 });
+  await ground(s, ford);
+  await stand(s, ford, openly(ford));
+};
+const tunnel = async (s: Sim) => { await newScene(s.stand, passage.name, await file(passage)); await ground(s, passage); };
 const waves = async (s: Sim, scene: Stage) => { for (const round of scene.waves ?? []) await addWave(s.stand, round); await stand(s, scene, coming(scene)); };
 const count = (v: { tokens: { name: string }[] }, name: string) => v.tokens.filter(t => t.name === name || t.name.startsWith(name + ' ')).length;
 
 await play({ name: 'К0', steps: [
   { n: '0.1', who: 'Мастер', does: 'Открывает программу впервые, создаёт кампанию «Соль»', run: s => makeCampaign(s.stand, 'Соль'), quick: s => makeCampaign(s.stand, 'Соль'),
     gm: { 'стол пустой': v => v.campaign?.name === 'Соль' && !v.tokens.length } },
-  { n: '0.2', who: 'Мастер', does: '«Показ», «Открыть ТВ»', run: async s => has(s, 'Окно ТВ', await showTv(s.stand), 'игроков'), unseen },
-  { n: '0.3', who: 'Мастер', does: '«Бестиарий», пишет «волк», открывает карточку', run: async s => has(s, 'Карточка волка', await seeBook(s.stand, 'wolf'), 'Укус', 'Тактика стаи', 'Монстр'), unseen },
+  { n: '0.2', who: 'Мастер', does: '«Показ», «Открыть ТВ»', run: async s => has(s, 'Окно ТВ', await showTv(s.stand), 'пауза'), unseen },
+  { n: '0.3', who: 'Мастер', does: '«Бестиарий», пишет «волк», открывает карточку', run: async s => has(s, 'Карточка волка', await seeBook(s.stand, 'wolf'), 'Укус', 'Тактика стаи', 'SRD 5.1, с.'), unseen },
   { n: '0.4', who: 'Мастер', does: 'Соляной пёс на основе волка: к укусу 1к4 некротического', quick: s => makeMob(s.stand, saltHound), run: async s => { await makeMob(s.stand, saltHound); await card(s, saltHound, 'Волк', 'Укус', '1к4'); }, unseen },
-  { n: '0.5', who: 'Мастер', does: 'Рябой с нуля: тело, КД 15, хиты 52, характеристики, спасброски', run: async s => {
+  { n: '0.5', who: 'Мастер', does: 'Рябой с нуля: тело, КД 15, хиты 52, характеристики, спасброски', quick: s => makeMob(s.stand, { ...pocked, acts: [] }), run: async s => {
     await makeMob(s.stand, { ...pocked, acts: [] });
     await card(s, pocked, '15', '52');
   }, unseen },
-  { n: '0.6', who: 'Мастер', does: 'Рябому: «Сабля», «Нож», мультиатака 2 + 1, «Подсечка» бонусным', quick: s => makeMob(s.stand, pocked), run: async s => {
-    await editMob(s.stand, { name: pocked.name, acts: pocked.acts });
+  { n: '0.6', who: 'Мастер', does: 'Рябому: «Сабля», «Нож», мультиатака 2 + 1, «Подсечка» бонусным', quick: arm, run: async s => {
+    await arm(s);
     await card(s, pocked, 'Сабля', 'Нож', 'Подсечка', 'Мультиатака');
   }, unseen },
   { n: '0.7', who: 'Мастер', does: '«Испытать» Рябого: ударил двойника, «К мобу»', run: async s => {
     await openMob(s.stand, pocked.name);
-    await tryMob(s.stand, async table => { const told = await strikeInTrial(table, 'Сабля'); if (!told) s.wrong('В пробе удар ничего не сделал'); });
+    await tryMob(s.stand, async (table, page) => { const told = await strikeInTrial(table, page, 'Сабля'); if (!told) s.wrong('В пробе удар ничего не сделал'); });
   }, gm: { 'кампания не изменилась': v => v.campaign?.name === 'Соль' && !v.initiative && !v.tokens.length }, unseen },
   { n: '0.8', who: 'Мастер', does: 'Стрелок с нуля: лук 80/320, «Соляной заряд» 2 в день, слепота до конца хода', quick: s => makeMob(s.stand, towerShot), run: async s => { await makeMob(s.stand, towerShot); await card(s, towerShot, 'Длинный лук', 'Соляной заряд', '80', '320'); }, unseen },
   { n: '0.9', who: 'Мастер', does: 'Голем с нуля: защиты, «Луч» линией с перезарядкой, легендарные «Шаг» за 1 и «Обвал» за 2', quick: s => makeMob(s.stand, golem), run: async s => {
@@ -60,21 +70,21 @@ await play({ name: 'К0', steps: [
   { n: '0.10', who: 'Мастер', does: 'Ведьма с нуля: Мудрость, четыре заклинания, ячейки, «Против магии», «Жажда»', quick: s => makeMob(s.stand, witch), run: async s => {
     await makeMob(s.stand, witch);
     // Бонус мастерства 2, Мудрость 16: сложность 13, бонус +5.
-    await card(s, witch, 'Удержание личности', 'Контрзаклинание', 'Невидимость', 'Направляющий снаряд', 'Жажда', '13');
+    await card(s, witch, 'Удержание личности', 'Контрзаклинание', 'Невидимость', 'Направленный снаряд', 'Жажда', '13');
     const now = await danger(s, witch);
     if (now > 4) s.wrong(`Опасность ведьмы ${now}, а должна быть не выше 4`);
   }, unseen },
   { n: '0.11', who: 'Мастер', does: 'Меняет ведьме Мудрость на 18, сложность «Жажды» ставит сам, возвращает 16', run: async s => {
-    await editMob(s.stand, { name: witch.name, acts: [{ name: 'Жажда', check: { number: 15 } }] });
+    await fix(s, { name: witch.name, acts: [{ name: 'Жажда', check: { number: 15 } }] });
     await editMob(s.stand, { name: witch.name, scores: { wis: 18 } });
     await card(s, witch, '14', '15');
-    await editMob(s.stand, { name: witch.name, scores: { wis: 16 } });
+    await fix(s, { name: witch.name, scores: { wis: 16 } });
     await card(s, witch, '13', '15');
   }, unseen },
   { n: '0.12', who: 'Мастер', does: 'Тролль-солевар: регенерация 15, слабость к холоду, лишнюю особенность убирает', quick: s => makeMob(s.stand, saltTroll), run: async s => {
     await makeMob(s.stand, { ...saltTroll, traits: { regeneration: 15, pack: true } });
     await editMob(s.stand, { name: saltTroll.name, traits: { pack: false } });
-    await card(s, saltTroll, 'Регенерация', '15', 'Острый нюх', 'Коготь', 'Укус');
+    await card(s, saltTroll, 'Регенерация', '15', 'Тонкий нюх', 'Коготь', 'Укус');
     if ((await mobWords(s.stand, saltTroll.name)).includes('Тактика стаи')) s.wrong('Убранная особенность осталась на карточке тролля');
   }, unseen },
   { n: '0.13', who: 'Мастер', does: 'Соляная дева на основе Медузы: имя, портрет файлом, хиты', quick: s => makeMob(s.stand, saltMaid), run: async s => {
@@ -88,8 +98,8 @@ await play({ name: 'К0', steps: [
     for (const mob of [veda, talk]) await makeMob(s.stand, { ...mob, photo: await picture(mob.name, { cols: 3, rows: 3 }) });
   }, unseen: [...unseen, 'Служит Хозяину'] },
   { n: '0.18', who: 'Мастер', does: 'Три отмены по одной, «Дублировать», удаляет копию', run: async s => {
-    await openMob(s.stand, veda.name);
     const was = await mobWords(s.stand, veda.name);
+    await openMob(s.stand, veda.name);
     for (const ac of [11, 12, 13]) await editMob(s.stand, { name: veda.name, ac });
     await undoMob(s.stand, 3);
     if (await mobWords(s.stand, veda.name) !== was) s.wrong('После трёх отмен карточка Веды другая');
@@ -109,32 +119,36 @@ await play({ name: 'К0', steps: [
     await saveMobs(s.stand, mobs);
     for (const one of differences(first, numbers())) s.wrong('Рябой из файла другой: ' + one);
   }, unseen },
-  { n: '0.20', who: 'Мастер', does: '«Новая сцена»: Белый Брод, свой рисунок, сетка рамкой 3×3, староста', run: async s => {
-    await newScene(s.stand, ford.name, await picture(ford.name, ford));
-    await fitGrid(s.stand, { x: 30, y: 30 });
-    await ground(s, ford);
-    await stand(s, ford, openly(ford));
-  }, gm: { 'рисунок и сетка': v => v.picture && v.grid, 'Веда нейтральна': (_, s) => tokenOf(s, 'Веда').figure?.side === 'neutral' }, unseen },
+  { n: '0.20', who: 'Мастер', does: '«Новая сцена»: Белый Брод, свой рисунок, сетка рамкой 3×3, староста', quick: brod, run: brod, gm: { 'рисунок и сетка': v => v.picture && v.grid, 'Веда нейтральна': (_, s) => tokenOf(s, 'Веда').figure?.side === 'neutral' }, unseen },
   { n: '0.21', who: 'Мастер', does: 'Засада: рисунок, вышка 20 футов, кусты, стволы укрытием, зона входа', quick: s => drawn(s, ambush), run: s => drawn(s, ambush), gm: { 'поле 20×12': v => v.grid?.cols === 20 && v.grid.rows === 12, 'вышка поднята': v => v.terrain?.relief } , unseen },
   { n: '0.22', who: 'Мастер', does: 'Ставит Рябого, псов «за раз 2», Талька союзником', quick: s => stand(s, ambush, [...openly(ambush), ...lurking(ambush)]), run: async s => {
     await stand(s, ambush, openly(ambush).filter(([kind]) => kind !== saltHound.name));
     const hounds = openly(ambush).filter(([kind]) => kind === saltHound.name);
     await putMob(s.stand, saltHound.name, hounds[0]![1], { count: hounds.length });
-  }, gm: { 'псы получили номера': v => count(v, saltHound.name) === 2 && v.tokens.filter(t => /Соляной пёс \d/.test(t.name)).length === 2, 'Тальк союзник': (_, s) => tokenOf(s, talk.name).figure?.side === 'party' }, unseen },
+    // До показа сцены номера рисует редактор, в имена стол впишет их, когда игроки увидят псов.
+    const names = await called(editor(s.stand));
+    for (const n of [1, 2]) if (!names.some(name => name.startsWith(`${saltHound.name} ${n}`))) s.wrong(`У пса нет номера ${n}: ${names.join(' | ')}`);
+  }, gm: { 'псов двое': v => count(v, saltHound.name) === 2, 'Тальк союзник': (_, s) => tokenOf(s, talk.name).figure?.side === 'party' }, unseen },
   { n: '0.23', who: 'Мастер', does: '«Ставить скрытыми»: стрелок на вышку, медвежатник в кусты', run: s => stand(s, ambush, lurking(ambush)), gm: { 'оба скрыты': (_, s) => [towerShot.name, 'Медвежатник'].every(name => tokenOf(s, name).hidden) }, unseen },
   { n: '0.24', who: 'Мастер', does: 'Волна: два пса', quick: s => waves(s, ambush), run: s => waves(s, ambush), gm: { 'волна ждёт своего круга': v => v.waves?.[0]?.tokens.length === 2 && v.waves[0].round === ambush.waves![0] }, unseen },
   { n: '0.25', who: 'Мастер', does: '«Сложность»: своя группа, четверо 4 уровня', run: s => hard(s, ambush, 4, 'Волна', 'Тальк'), unseen },
   { n: '0.26', who: 'Мастер', does: 'G, «Глазами игроков»', run: s => look(s.stand, async eyes => {
-    const words = await eyes.innerText(), names = await eyes.locator('[data-token]').evaluateAll(list => list.map(el => el.getAttribute('aria-label') ?? '').join(' | '));
+    const words = await eyes.innerText(), names = (await called(eyes)).join(' | ');
+    if (!names.includes(pocked.name)) s.wrong('Глазами игроков не видно Рябого: ' + names);
     for (const name of [towerShot.name, 'Медвежатник']) if ((words + names).includes(name)) s.wrong('Глазами игроков видно: ' + name);
     if (await eyes.locator('[data-token]').count() !== openly(ambush).length) s.wrong('Глазами игроков фигур ' + await eyes.locator('[data-token]').count() + ', а открыто стоят ' + openly(ambush).length);
   }), unseen },
-  { n: '0.27', who: 'Мастер', does: 'Соляной ход: файл карты, стены и двери, одна дверь потайная, одна закрыта, туман на всё', run: async s => { await newScene(s.stand, passage.name, await file(passage)); await ground(s, passage); },
+  { n: '0.27', who: 'Мастер', does: 'Соляной ход: файл карты, стены и двери, одна дверь потайная, одна закрыта, туман на всё', quick: tunnel, run: tunnel,
     gm: { 'стены из файла и две двери': v => (v.terrain?.walls.length ?? 0) >= 6 && v.terrain!.walls.filter(({ kind }) => kind === 'door').length === 2, 'одна потайная': v => v.terrain!.walls.some(({ secret }) => secret), 'туман на всей карте': v => v.fog }, unseen },
   { n: '0.28', who: 'Мастер', does: 'Мимик с отметкой «Неопознанными», ржавник и желе', run: async s => {
     await stand(s, passage, openly(passage));
     await hard(s, passage, 5, 'Уровень');
-    await look(s.stand, async eyes => { const names = await eyes.locator('[data-token]').evaluateAll(list => list.map(el => el.getAttribute('aria-label') ?? '').join(' | ')); if (names.includes('Мимик')) s.wrong('Глазами игроков мимик назван: ' + names); });
+    await look(s.stand, async eyes => { const names = await called(eyes); if (names.length) s.wrong('Сквозь туман видно: ' + names.join(' | ')); }, true);
+    // Туман над мимиком открывают, смотрят и закрывают обратно.
+    const over = passage.enemies[0]![1], spot = [over, over] as const;
+    await paint(s.stand, 'fog', spot, true);
+    await look(s.stand, async eyes => { const names = (await called(eyes)).join(' | '); if (!names.includes('???') || names.includes('Мимик')) s.wrong('Глазами игроков мимик подписан не «???»: ' + names); });
+    await paint(s.stand, 'fog', spot, false);
   }, gm: { 'у мастера мимик, игрокам «???»': (_, s) => tokenOf(s, 'Мимик').reveal?.name === false }, unseen },
   { n: '0.29', who: 'Мастер', does: 'Меняет сетку этой сцены после расстановки: никто не сдвинулся с клетки', run: async s => {
     const places = () => s.stand.gm.ear.view!.tokens.map(({ name, x, y }) => [name, x, y].join()).sort().join(' ');
@@ -165,8 +179,7 @@ await play({ name: 'К0', steps: [
     await stand(s, crypt, openly(crypt));
     await waves(s, crypt);
     await hard(s, crypt, 11, 'Волна');
-    s.wrong('0.31: солнечного света из витража поставить нечем, его делает кусок 09');
-  }, gm: { 'дева и шестеро': v => v.tokens.length === 7, 'Граф ждёт кнопки': v => v.waves?.[0]?.round === null && v.waves[0].tokens[0]?.name === 'Граф' }, unseen: [...unseen, 'Гроб'] },
+  }, gm: { 'дева и шестеро': v => v.tokens.length === 7, 'под витражом солнце': v => v.lighting?.sources.length === 1 && v.lighting.sources[0]!.sun, 'Граф ждёт кнопки': v => v.waves?.[0]?.round === null && v.waves[0].tokens[0]?.name === 'Граф' }, unseen: [...unseen, 'Гроб'] },
   { n: '0.32', who: 'Мастер', does: 'Сердце горы: 30×20, острова, нижний ярус за стеной и лестницей, волна по кнопке: Граф', run: async s => {
     await drawn(s, heart);
     await stand(s, heart, openly(heart));

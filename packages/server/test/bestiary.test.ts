@@ -122,6 +122,9 @@ it('finds bilingual names, aliases and words out of order, ranking exact matches
     ['гоблин', 'goblin'], ['GOBLIN', 'goblin'], ['БаГбир', 'bugbear'], ['Тёмный эльф', 'drow'],
     ['лютый-волк', 'dire-wolf'], ['ДРАКОН чёрный древний', 'ancient-black-dragon'],
   ] as const) expect(searchMonsters(input)[0]?.id).toBe(id);
+  // The whole name, then the beginning of one, then the middle of a word. Within each from the weakest.
+  expect(searchMonsters('они').map(row => row.name).slice(0, 2)).toEqual(['Они', 'Пони']);
+  expect(searchMonsters('волк').map(row => row.name).slice(0, 2)).toEqual(['Волк', 'Волк-оборотень']);
   expect(searchMonsters('неизвестное создание')).toEqual([]);
   expect(monsterDetails('constructor')).toBeUndefined();
 });

@@ -49,7 +49,7 @@ export function SceneDifficulty({ view, parts, wave, blocked, onMinor }: {
             <Switch on={minor} disabled={!!blocked || ids.some(isBorn)} onChange={on => onMinor(ids, on)}>{msg('Не считать')}</Switch></div>)}
         </section>}
         {!!unknown.length && <p data-part="unknown">{msg`Опасность неизвестна, в расчёт не входят: ${unknown.join(', ')}`}</p>}
-        {friends > 0 && <p data-part="friends">{msg`Союзники и нейтральные не считаются врагами: ${friends}`}</p>}
+        {!!friends.length && <p data-part="friends">{msg`Не считаются врагами: ${friends.join(', ')}`}</p>}
       </div>
     </Popover>
   </span>;

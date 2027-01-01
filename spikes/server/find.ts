@@ -47,7 +47,7 @@ export function shows(scope: Scope, id: TestId, text: string | RegExp): Locator 
 export const gridOf = (view: Pick<View, 'grid'>): Grid => view.grid ?? defaultGrid;
 
 /** Состояния фигуры, как их называет поле. */
-const field = { id: 'data-token', selected: 'data-selected', turn: 'data-active' } as const;
+export const field = { id: 'data-token', selected: 'data-selected', turn: 'data-active' } as const;
 
 /** Фигура на карте любого экрана: «Мира», «Мира · D5» или её номер. */
 export function figure(scope: Scope, who: string | Partial<Record<keyof typeof field, string | boolean>>): Locator {

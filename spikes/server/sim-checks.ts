@@ -85,7 +85,7 @@ function effectsApart(mine: Token, token: Token): string[] {
 }
 /** Чем экран игрока или ТВ отличается от экрана мастера: кто на карте, места, хиты, эффекты, состояния, круг, очередь и ход. */
 export function disagreements(gm: View, seen?: View): string[] {
-  if (!seen || seen.paused || gm.activeId !== undefined && gm.activeId !== gm.locationId) return [];
+  if (!seen || seen.paused || seen.presentation || gm.activeId !== undefined && gm.activeId !== gm.locationId) return [];
   const own = new Map(gm.tokens.map(token => [token.id, token])), there = new Map(seen.tokens.map(token => [token.id, token])), found: string[] = [];
   const name = (id: string) => own.get(id)?.name ?? '?', row = (ids: readonly string[]) => ids.map(name).join(', ') || 'пусто';
   for (const token of seen.tokens) {

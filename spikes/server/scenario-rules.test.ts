@@ -45,12 +45,20 @@ describe('сценарии держатся за метки, а не за вид
 
   // Опечатка в состоянии не видна там, где сценарий ждёт, что элемента нет.
   it('каждое состояние меток действительно ставит экран', () => {
-    const code = screens.map(read).join('\n');
+    // Фигуру, ленту хода и кнопки рисует библиотека компонентов: её метки тоже настоящие.
+    const library = resolve(root, 'packages/web/node_modules/@garizs/dnd-ui/dist');
+    const parts = readdirSync(library, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.js')).map(name => read(resolve(library, name)));
+    const code = [...screens.map(read), ...parts].join('\n');
     const set = new Set([...code.matchAll(/\b(?:data|aria)-[a-z-]+/g)].map(match => match[0]));
     for (const [, key] of code.matchAll(/\.dataset\.(\w+)/g)) set.add(attribute(key!));
     const used = new Set(scenarios.flatMap(file => statesIn(file, read(file))));
     expect(used.size).toBeGreaterThan(5);
     expect([...used].filter(name => !set.has(name))).toEqual([]);
+  });
+
+  it('короткое имя состояния у фигуры читает как метку, незнакомое не прощает', () => {
+    expect(statesIn('a.ts', "figure(field, { turn: true }); figure(field, { ghost: true }); find(page, 'next-field', { turn: true })"))
+      .toEqual(['data-active', 'data-ghost', 'data-turn']);
   });
 });
 

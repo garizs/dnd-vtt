@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { actionsOf } from '@vtt/shared/table/actions.ts';
 import type { Campaign } from '../src/locations.ts';
 import { monsterDetails } from '../src/srd/catalog.ts';
 import { battle, profile, token, type Client } from './battle-fixture.ts';
@@ -97,4 +98,20 @@ it('заготовку спутник не пачкает: приходит с �
   expect(order[order.indexOf(hero) + 1]).toBe(pet);
   expect(near(token(gm, pet), token(gm, hero))).toBeLessThanOrEqual(2);
   expect(player.view.tokens.map(t => t.id)).toEqual(expect.arrayContaining([hero, friend, pet]));
+});
+
+// TCE RU, с. 109, 19: без приказа дух и защитник не действуют, но двигаются сами. Ведёт их хозяин, со своего телефона.
+it('ход спутника без приказа остаётся у хозяина: он его двигает и заканчивает ход', async () => {
+  const { gm, player, guest, hero, pet, turn } = await called('summon-beast');
+  await turn(hero);
+  ack(await player.send({ type: 'advance', id: hero, revision: player.view.initiative!.revision }));
+  expect(gm.view.turn).toBe(pet);
+  expect(player.view.battle?.find(row => row.id === pet)).toMatchObject({ cards: [] });
+  expect(guest.view.battle?.some(row => row.id === pet)).toBeFalsy();
+  const figure = token(player, pet), { x, y } = figure, { revision } = player.view.initiative!;
+  ack(await player.send({ type: 'move', id: pet, from: { x, y }, at: { x, y: y + 1 }, turn: pet, revision: actionsOf(figure).revision, initiativeRevision: revision,
+    preview: { path: [{ x, y }, { x, y: y + 1 }], cost: 5, risk: false } }));
+  expect(token(gm, pet)).toMatchObject({ x, y: y + 1 });
+  ack(await player.send({ type: 'advance', id: pet, revision: player.view.initiative!.revision }));
+  expect(gm.view.turn).not.toBe(pet);
 });

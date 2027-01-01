@@ -3,6 +3,7 @@ import { spansWall } from '@vtt/shared/table/movement.ts';
 import { spansRelief } from '@vtt/shared/table/relief.ts';
 import { defaultGrid, type Cell, type Token } from '@vtt/shared/table/protocol.ts';
 import type { Scene } from './locations.ts';
+import { recount } from './sizes.ts';
 import { terrainFor } from './terrain.ts';
 
 // The draft is discarded as a whole on failure. Only the anchor is stored.
@@ -13,6 +14,7 @@ export function setFigure(scene: Scene, token: Token, figure: Figure, strict: bo
   // Whoever has died in the cell of this figure is under it already.
   const others = scene.tokens.filter(t => !!t.hidden !== !!token.hidden || !onBody(token, t));
   token.figure = figure;
+  recount(scene, token);
   if (!fits(token, grid)) return 'fit';
   if (before !== span(token) && scene.terrain?.relief && spansRelief(scene.terrain.relief, token, span(token))) return 'blocked';
   if (!canPlace(others, token)) return 'occupied';
@@ -22,8 +24,8 @@ export function setFigure(scene: Scene, token: Token, figure: Figure, strict: bo
 }
 
 export function resizeTemplate(scene: Scene, token: Token, size: Figure['size'], strict: boolean) {
-  if (sizeOf(token) === size) return;
-  const { side, facing, emblem } = figureOf(token);
+  const { side, facing, emblem, size: own } = figureOf(token);
+  if (own === size) return;
   return setFigure(scene, token, { size, side, facing, emblem }, strict);
 }
 

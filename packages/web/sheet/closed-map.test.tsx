@@ -10,7 +10,7 @@ const box: any = vi.hoisted(() => {
   const node: any = { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', textContent: '', style: {}, childNodes: [],
     setAttribute: nothing, removeAttribute: nothing, addEventListener: nothing, removeEventListener: nothing, appendChild: nothing, removeChild: nothing };
   node.ownerDocument = { nodeType: 9, addEventListener: nothing, removeEventListener: nothing, activeElement: null, documentElement: node, body: node,
-    createElement: () => node, querySelector: () => null, defaultView: globalThis };
+    createElement: () => node, querySelector: () => null, querySelectorAll: () => box.windows ?? [], defaultView: globalThis };
   const store = new Map([['sheet.connected.v1', 'mira']]);
   Object.assign(globalThis, {
     window: globalThis, document: node.ownerDocument, HTMLElement: class {}, HTMLIFrameElement: class {}, history: { state: null, length: 1 },
@@ -135,6 +135,33 @@ it('запомненный выбор прежних экранов на тел�
   const hero = { id: 'h', kind: 'hero', movement: { speed: 30, spent: 0 } } as View['tokens'][number], here = { tokens: [hero] };
   expect([here, { ...here, ...gathering }, { ...here, ...fight }].map(phone()).map(([, battle]) => battle)).toEqual(Array(3).fill(true));
   box.store.delete('vtt.screens');
+});
+
+/* Первый вечер: все садятся под заставкой, мастер её поднимает, и карта приходит сама, как у тех, кто сел при открытой. */
+it('сел под заставкой или открыл под ней страницу: карта поднимется сама и один раз, а открытое окно не отнимет', () => {
+  box.store.set('sheet.connected.v1', 'mira');
+  const here: Partial<View> = { tokens: [{ id: 'h', kind: 'hero', movement: { speed: 30, spent: 0 } }] as unknown as View['tokens'] }, curtain = { ...here, ...ways[0]![1] };
+  let entered = 0;
+  const enter = () => { entered++; };
+  const Page = () => { const { Invitation } = box.told; return <Invitation c={box.hero} sheet={{}} inCombat={false} enter={enter} />; };
+  const seen = (frames: Partial<View>[]) => {
+    entered = 0;
+    root = createRoot(box.node);
+    const counts = frames.map(frame => {
+      box.view = { self: 'h', sheet: { characterId: 'mira', build: 'b', revision: 0 }, map: null, turn: null, ...frame };
+      flushSync(() => root.render(<SessionProvider><Ear /><Page /></SessionProvider>));
+      return entered;
+    });
+    root.unmount();
+    return counts;
+  };
+  expect(seen([curtain, curtain, here, curtain, here])).toEqual([0, 0, 1, 1, 1]);
+  // Страницу перезагрузили при открытой карте: игрок читал лист, он там и остаётся.
+  expect(seen([here, curtain, here])).toEqual([0, 0, 0]);
+  box.windows = [{ open: true }];
+  expect(seen([curtain, here])).toEqual([0, 0]);
+  delete box.windows;
+  phone()({});
 });
 
 /* The player has added a copy from a file, and the table has put this key over to it. */

@@ -5,8 +5,10 @@ import type { Locator, Page } from 'playwright';
 import sharp from 'sharp';
 import { monsterDetails } from '../../packages/server/src/srd/catalog.ts';
 import { span } from '@vtt/shared/table/footprint.ts';
+import { lineOfSight } from '@vtt/shared/table/effect-path.ts';
 import { planMove } from '@vtt/shared/table/movement.ts';
 import { actionsOf } from '@vtt/shared/table/actions.ts';
+import { conditionsOf, incapacitated } from '@vtt/shared/table/movement-speed.ts';
 import { testId } from '@vtt/shared/table/test-ids.ts';
 import type { BattleCard } from '@vtt/shared/table/battle.ts';
 import type { Prompt } from '@vtt/shared/table/prompts.ts';
@@ -18,7 +20,7 @@ import { asGm, callToFight, curtain, endFight, enterMap, joinByFile, makeCampaig
 import { gridOf } from './find.ts';
 import { dice as faces, throwDie } from './hero-live-dice.ts';
 import type { LiveHero } from './hero-live-heroes.ts';
-import { battle } from './hud.ts';
+import { battle, said } from './hud.ts';
 import { wideOf } from './prep-hand.ts';
 import { heroBadge } from './sheet-page.ts';
 
@@ -59,10 +61,9 @@ export interface Deed {
   /** Точный номер карточки из руки. */ id?: string;
   /** Подойти к клетке до этого. */ from?: Cell; shot?: string;
   /** Ближайшие к20 стола выпадут так: чтобы очарование удалось, а не когда повезёт. */ d20?: number[];
-  /** Спутник, который ходит в ход хозяина: его сперва касаются на карте. */ as?: string;
 }
 export type Answer = (q: Prompt, view: View) => string | 'pass' | undefined;
-export interface Fight { stand: Stand; phones: Map<string, Phone>; /** Спутник, которого сейчас ведут в ход хозяина. */ led?: string; /** Что не удалось сделать, со словами экрана. */ gaps: string[]; answer?: Answer; /** Что случается, пока вопрос ещё открыт: снимок, перезапуск. */ before?: (q: Prompt, f: Fight) => Promise<unknown>; said: string[]; started: number }
+export interface Fight { stand: Stand; phones: Map<string, Phone>; /** Кто делает дело, когда хода ни у кого нет. */ led?: string; /** Клетки нынешнего дела: вопрос «куда» внутри него про то же место. */ spots?: readonly Cell[]; /** Что не удалось сделать, со словами экрана. */ gaps: string[]; answer?: Answer; /** Что случается, пока вопрос ещё открыт: снимок, перезапуск. */ before?: (q: Prompt, f: Fight) => Promise<unknown>; said: string[]; started: number }
 
 const near = (a: Token, b: Pick<Token, 'x' | 'y'> & Partial<Token>) => {
   const [m, n] = [span(a), 'id' in b ? span(b as Token) : 1];
@@ -152,6 +153,11 @@ export const endTurn = async (f: Fight) => { await finish(f, actingOf(f)); };
 export async function turnTo(f: Fight, name: string) {
   const { id } = tokenOf(f, name);
   if (viewOf(f).turn !== id) await asGm(f.stand, line => line.send({ type: 'turn', id }));
+  // Прежний ход кончился, и на это отвечают: руной, легендарным действием, спасброском.
+  for (let n = 0; n < 8 && viewOf(f).turn !== id; n++) {
+    await until('ход у ' + name, () => viewOf(f).turn === id || viewOf(f).prompts?.length);
+    await settle(f);
+  }
   await until('ход у ' + name, () => viewOf(f).turn === id);
 }
 /** Очередь, как её видят за столом. Кто лежал уже до бросков, в ней числится без числа, и экраны его не рисуют: seatsOf в battle-model.ts. */
@@ -268,9 +274,14 @@ export async function sheet(f: Fight, name: string) {
   return path;
 }
 
+/** Чары, которые обходят названных, называют своих. Один ответ на обычный вопрос. */
+const spares = (q: Prompt) => q.label === 'Кого не задеть';
+/** Руна, которая усыпляет того, кто кончил ход: на своего её не будят. */
+const harms = (q: Prompt) => q.kind === 'reaction' && !!q.art?.endsWith(':rune-stone');
 const words = (q: Prompt) => `${q.label}${q.target ? ' → ' + q.target.slice(0, 4) : ''} [${q.kind}] ${q.choices.map(c => c.pass ? '—' : c.label ?? c.id).join(' / ')}`;
 /** Отвечает на всё, чего ждёт стол, там, где это спросили: игрок на телефоне, мастер в своей очереди. */
 export async function settle(f: Fight) {
+  const failed = new Map<string, number>();
   const { stand: { gm } } = f, open = () => gm.ear.view!.prompts?.filter(q => q.kind !== 'mood') ?? [];
   for (let n = 0; n < 60; n++) {
     if (!open().length) await gm.page.waitForTimeout(140);
@@ -278,7 +289,7 @@ export async function settle(f: Fight) {
     if (!q) return;
     await f.before?.(q, f);
     const side = (id?: string | null) => { const t = gm.ear.view!.tokens.find(t => t.id === id); return t && sideOf(t); };
-    const picked = f.answer?.(q, gm.ear.view!) ?? (q.kind === 'target' ? q.choices.find(c => side(c.at) && side(c.at) !== side(gm.ear.view!.turn))?.id : undefined), pass = q.choices.find(c => c.pass);
+    const picked = f.answer?.(q, gm.ear.view!) ?? (harms(q) && side(q.by) === side(q.to) ? 'pass' : undefined) ?? (q.kind === 'target' ? q.choices.find(c => side(c.at) && (/^(Исцел|Леч)/.test(q.label) ? side(c.at) === side(q.to) : side(c.at) !== side(gm.ear.view!.turn)))?.id : undefined), pass = q.choices.find(c => c.pass);
     const choice = picked === 'pass' ? pass : q.choices.find(c => c.id === picked) ?? q.choices.find(c => !c.pass) ?? pass;
     // Мастер видит вопрос чуть раньше телефона: отвечать за игрока ещё рано.
     // За спутника отвечает хозяин, за героя, которым владеет другой, — мастер.
@@ -287,29 +298,44 @@ export async function settle(f: Fight) {
     if (mine) await until('вопрос дошёл до телефона', () => asked() || !open().some(one => one.id === q.id), 3000).catch(() => {});
     if (!open().some(one => one.id === q.id)) continue;
     const phone = asked() ? mine : undefined;
-    say(f, `   ? ${gm.ear.view!.tokens.find(t => t.id === q.to)?.name ?? 'мастер'}: ${words(q)} → ${choice?.pass ? 'нет' : choice?.label ?? choice?.id ?? q.input?.kind}`);
+    const friends = spares(q) ? q.choices.filter(c => side(c.at) === side(q.to)).map(c => c.id) : undefined, tries = failed.get(q.id) ?? 0;
+    say(f, `   ? ${gm.ear.view!.tokens.find(t => t.id === q.to)?.name ?? 'мастер'}: ${words(q)} → ${friends ? q.choices.filter(c => friends.includes(c.id)).map(c => c.label).join(', ') || 'никого' : choice?.pass ? 'нет' : choice?.label ?? choice?.id ?? q.input?.kind}`);
     try {
-      if (phone) await onPhone(f, phone, q, choice?.id);
-      else await atDesk(f, q, choice?.id);
+      if (phone) await onPhone(f, phone, q, choice?.id, friends, tries);
+      else await atDesk(f, q, choice?.id, friends, tries);
       await until('ответ принят: ' + words(q), () => !open().some(one => one.id === q.id), 6000);
     } catch (error) {
       gap(f, `Вопрос не отвечается с экрана (${phone ? 'телефон' : 'мастер'}): ${words(q)} · ${(error as Error).message.split('\n')[0]}`);
       await shot(f.stand, phone ?? gm, 'вопрос завис');
+      failed.set(q.id, tries + 1);
+      // Второй раз тот же вопрос не отвечается: мастер снимает незаконченное действие, как сделал бы за столом.
+      if (tries) {
+        const { combatUndo } = viewOf(f);
+        if (!combatUndo) throw Error('Вопрос не снять: ' + words(q));
+        await asGm(f.stand, line => line.send({ type: 'undo', id: combatUndo }));
+        say(f, '   Мастер снял незаконченное действие');
+        return;
+      }
       const id = q.input ? q.input.kind : choice?.id ?? pass?.id;
       if (id && open().some(one => one.id === q.id)) await asGm(f.stand, line => line.send({ type: 'answerPrompt', id: q.to as string, prompt: q.id, choice: id,
-        ...(q.input?.kind === 'number' && { n: q.input.max }), ...(q.input?.kind === 'point' && { point: freeNear(f, q.input.from, q.input.range)[0] }),
+        ...(q.input?.kind === 'number' && { n: q.input.max }), ...(q.input?.kind === 'point' && { point: freeNear(f, q.input.from, q.input.range)[1] }),
         ...(q.input?.kind === 'choices' && { choices: q.choices.filter(c => !c.pass).slice(0, Math.max(1, q.input.min)).map(c => c.id) }) } as never)).catch(e => gap(f, 'И в обход экрана тоже: ' + (e as Error).message));
     }
   }
   gap(f, 'Вопросы не кончаются: ' + open().map(words).join('; '));
 }
-/** Куда можно поставить призванного, ближние первыми: клетка, где свободны и она, и соседние под крупного. Клетка самого призывателя занята. */
-function freeNear(f: Fight, { x, y }: Cell, range = 60): Cell[] {
-  const view = viewOf(f), { tokens } = view, { cols, rows } = gridOf(view), taken = (at: Cell) => tokens.some(t => !t.away && at.x >= t.x && at.x < t.x + span(t) && at.y >= t.y && at.y < t.y + span(t));
+/** Куда можно поставить призванного, ближние первыми: сперва места, где поместится и крупный, потом одиночные клетки. Клетка самого призывателя занята.
+ * Дело уже показало место: считаем от него. */
+const freeNear = (f: Fight, from: Cell, range?: number) => roomNear(viewOf(f), from, range, f.spots?.[0]);
+function roomNear(view: View, { x, y }: Cell, range = 60, near: Cell = { x, y }): Cell[] {
+  const { tokens } = view, { cols, rows } = gridOf(view), taken = (at: Cell) => tokens.some(t => !t.away && at.x >= t.x && at.x < t.x + span(t) && at.y >= t.y && at.y < t.y + span(t));
   const far = Math.max(1, Math.floor(range / 5)), list: Cell[] = [];
   for (let dx = -far; dx <= far; dx++) for (let dy = -far; dy <= far; dy++) list.push({ x: x + dx, y: y + dy });
-  list.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
-  return list.filter(at => at.x >= 0 && at.y >= 0 && at.x < cols - 1 && at.y < rows - 1 && [[0, 0], [1, 0], [0, 1], [1, 1]].every(([i, j]) => !taken({ x: at.x + i!, y: at.y + j! })));
+  const open = (c: Cell) => lineOfSight(view, { x, y }, c, true);
+  const hop = (at: Cell) => Math.hypot(at.x - near.x, at.y - near.y);
+  const room = (w: number) => list.filter(at => at.x >= 0 && at.y >= 0 && at.x + w <= cols && at.y + w <= rows && Array.from({ length: w * w }, (_, i) => ({ x: at.x + i % w, y: at.y + Math.floor(i / w) })).every(c => !taken(c) && open(c))).sort((a, b) => hop(a) - hop(b));
+  const wide = room(2);
+  return [...wide, ...room(1).filter(at => !wide.some(w => w.x === at.x && w.y === at.y))];
 }
 /** Первая из клеток, до которой дотянется палец: ближнюю часто накрывает табличка самого вопроса. */
 async function openCell({ page, ear }: Pick<Phone, 'page' | 'ear'>, list: readonly Cell[]): Promise<Cell | undefined> {
@@ -317,15 +343,23 @@ async function openCell({ page, ear }: Pick<Phone, 'page' | 'ear'>, list: readon
   const spots = list.map(({ x, y }) => ({ x: box.x + (x + .5) * box.width / cols, y: box.y + (y + .5) * box.height / rows }));
   return list[await field.evaluate((el, { spots, width, height }) => spots.findIndex(({ x, y }) => x > 4 && y > 4 && x < width - 4 && y < height - 4 && el.contains(el.ownerDocument.elementFromPoint(x, y))), { spots, width, height })];
 }
-async function input(f: Fight, box: ReturnType<Phone['page']['locator']>, q: Prompt, tap: 'tap' | 'click', cell: (at: readonly Cell[]) => Promise<unknown>) {
-  if (q.input?.kind === 'point') await cell(freeNear(f, q.input.from, q.input.range));
-  if (q.input?.kind === 'choices') for (const c of q.choices.filter(c => !c.pass).slice(0, Math.max(1, q.input.min)))
+async function input(f: Fight, box: ReturnType<Phone['page']['locator']>, q: Prompt, tap: 'tap' | 'click', cell: (at: readonly Cell[]) => Promise<unknown>, chosen?: readonly string[], skip = 0) {
+  // Первая клетка могла не подойти крупному: второй раз показывают другую.
+  if (q.input?.kind === 'point') {
+    const list = freeNear(f, q.input.from, q.input.range);
+    if (!list.length) throw Error('Свободной клетки в пределах дальности нет');
+    await cell(list.slice(Math.min(skip, list.length - 1)));
+    await shot(f.stand, tap === 'tap' ? [...f.phones.values()].find(p => p.ear.view?.prompts?.some(one => one.id === q.id)) ?? f.stand.gm : f.stand.gm, 'куда');
+  }
+  const limit = q.input?.kind === 'choices' ? q.input.max : 1;
+  if (q.input?.kind === 'choices') for (const c of chosen ? q.choices.filter(c => chosen.includes(c.id)).slice(0, limit) : q.choices.filter(c => !c.pass).slice(0, Math.max(1, q.input.min)))
     await box.getByRole('button', { name: c.label ?? '' }).first()[tap]();
+  if (chosen && !chosen.length) return box.getByRole('button', { name: 'Пропустить' }).first()[tap]();
   await box.getByRole('button', { name: q.input ? 'Применить' : /./ }).first()[tap]();
 }
-async function onPhone(f: Fight, phone: Phone, q: Prompt, choice?: string) {
+async function onPhone(f: Fight, phone: Phone, q: Prompt, choice?: string, chosen?: readonly string[], skip = 0) {
   const { page } = phone, field = battle(page), hand = page.locator('[data-dice-entry]'), pass = q.choices.find(c => c.pass)?.id === choice;
-  if (q.input) return input(f, page.locator('[data-part=battle-input]'), q, 'tap', async list => touchCell(phone, await openCell(phone, list) ?? list[0]!));
+  if (q.input) return input(f, page.locator('[data-part=battle-input]'), q, 'tap', async list => touchCell(phone, await openCell(phone, list) ?? list[0]!), chosen, skip);
   const main = field.locator('[data-main]').first();
   await main.or(hand).first().waitFor({ timeout: 6000 });
   if (await hand.isVisible()) return throwOwn(f, phone, q);
@@ -335,10 +369,16 @@ async function onPhone(f: Fight, phone: Phone, q: Prompt, choice?: string) {
   await main.tap({ timeout: 4000 });
   if (q.plan && (phone.ear.view!.tokens.find(t => t.id === q.to)?.dice ?? 'table') !== 'table') { await page.waitForTimeout(300); gap(f, `${phone.owner.name} кидает сам, а бросил стол: ${q.label} [${q.kind}] ${JSON.stringify(phone.ear.sent).slice(0, 300)}`); }
 }
-/** Сумма, какая могла выпасть. Стол сам не пропустит такую, какой не бывает. */
+/** Сумма, какая могла выпасть, и грань к20 в ней. Стол сам не пропустит такую, какой не бывает. */
 type Heap = { mode: NonNullable<Prompt['plan']>['mode']; groups: readonly { flat?: number; dice: readonly { d: number; negative?: boolean }[] }[] };
 function ownSum({ groups, mode }: Heap, die: (d: number) => number) {
-  return Math.max(0, groups.reduce((sum, g) => sum + ((g.flat ?? 0) + (mode === 'normal' || g !== groups[0] ? g.dice : g.dice.slice(1)).reduce((n, d) => n + (d.negative ? -1 : 1) * die(d.d), 0)), 0));
+  let natural: number | undefined;
+  const sum = groups.reduce((sum, g) => sum + (g.flat ?? 0) + (mode === 'normal' || g !== groups[0] ? g.dice : g.dice.slice(1)).reduce((n, d) => {
+    const face = die(d.d);
+    natural ??= face;
+    return n + (d.negative ? -1 : 1) * face;
+  }, 0), 0);
+  return { sum: Math.max(0, sum), natural };
 }
 /** Свои кубики: грани нажимают по одной, сумму набирают цифрами. Сами грани берутся там же, где у стола. */
 async function throwOwn(f: Fight, { page, owner }: Phone, q: Pick<Prompt, 'label' | 'to'> & { plan?: Heap }) {
@@ -350,13 +390,21 @@ async function throwOwn(f: Fight, { page, owner }: Phone, q: Pick<Prompt, 'label
       if (!count) break;
       await faces.nth(die(count) - 1).tap({ timeout: 3000 });
     }
-  } else for (const d of String(ownSum(q.plan!, die))) await box.locator(`[data-digit="${d}"]`).tap({ timeout: 3000 });
+  } else {
+    const { sum, natural } = ownSum(q.plan!, die), marks = box.locator('[data-natural]');
+    for (const d of String(sum)) await box.locator(`[data-digit="${d}"]`).tap({ timeout: 3000 });
+    // Рядом с к20 есть другие кости: игрок называет, была ли на нём 1 или 20.
+    if (await marks.count()) {
+      const named = box.locator(`[data-natural="${natural}"]`);
+      await (await named.count() ? named : box.locator('[data-natural="0"]')).tap({ timeout: 3000 });
+    }
+  }
   say(f, `   ${owner.name} кидает сам: ${q.label}`);
   await box.locator('[data-done]').tap({ timeout: 4000 });
 }
-async function atDesk(f: Fight, q: Prompt, choice?: string) {
+async function atDesk(f: Fight, q: Prompt, choice?: string, chosen?: readonly string[], skip = 0) {
   const { page } = f.stand.gm;
-  if (q.input) return input(f, page.locator('[data-part=battle-input]'), q, 'click', async list => clickCell(f, await openCell(f.stand.gm, list) ?? list[0]!));
+  if (q.input) return input(f, page.locator('[data-part=battle-input]'), q, 'click', async list => clickCell(f, await openCell(f.stand.gm, list) ?? list[0]!), chosen, skip);
   const row = page.locator(`[data-part=decisions] li[data-id="${q.id}"]`), place = page.locator('[data-part=battle-input]');
   await row.or(place).first().waitFor({ timeout: 6000 });
   // Вопрос о местности стоит рядом с картой, а не в очереди.
@@ -389,6 +437,8 @@ export const amid = (reach: number) => (view: View, me: Token): Cell | undefined
   const worth = (at: Cell) => view.tokens.filter(t => !t.defeated && near(t, at) < reach).reduce((n, t) => n + (sideOf(t) === sideOf(me) ? -5 : 1), 0);
   return cells.map(at => ({ at, n: worth(at) })).sort((a, b) => b.n - a.n)[0]?.at;
 };
+/** Свободное место рядом с собой, где поместится и крупный. */
+export const beside = (view: View, me: Token): Cell | undefined => roomNear(view, me, 10)[0];
 /** Клетки, которых надо коснуться, чтобы карточка легла куда сказано. */
 function touches(f: Fight, me: Token, card: BattleCard, to: Whom = 'foe', count = 1): Cell[] | undefined {
   const { aim } = card, view = viewOf(f);
@@ -404,6 +454,8 @@ function touches(f: Fight, me: Token, card: BattleCard, to: Whom = 'foe', count 
     const n = Math.min(Math.max(count, aim.min ?? 1), aim.max ?? 1);
     return aim.repeat ? Array.from({ length: Math.max(n, aim.max ?? 1) }, (_, i) => middle(able[i % Math.min(able.length, count)]!)) : able.slice(0, n).map(middle);
   }
+  // Точка это место, куда встают: клетка самого врага занята, берут свободную рядом с ним.
+  if (aim.kind === 'point' && to === 'foe') return roomNear(view, me, aim.range, all[0]).slice(0, 1);
   const at = pool.find(t => aim.range === undefined || near(me, t) * 5 <= aim.range) ?? (aim.fromSelf || aim.direction ? pool[0] : undefined);
   if (!at) return;
   const point = middle(at), side = { x: point.x, y: Math.min(gridOf(view).rows - 1, point.y + 1) };
@@ -423,18 +475,6 @@ async function driverOf(f: Fight, me: Token) {
 }
 /** Чей значок стоит у игрока в углу: герой или спутник, которым он сейчас ходит. */
 export const cornerOf = async (phone: Phone) => (await heroBadge(battle(phone.page)).getAttribute('aria-label') ?? '').split(',')[0]!;
-/** Повести спутника в свой ход: коснуться его, сделать дело, вернуться к герою. */
-export async function leading<T>(f: Fight, name: string, run: () => Promise<T>): Promise<T> {
-  const pet = tokenOf(f, name), master = actingOf(f), phone = phoneOf(f, master.id);
-  if (!phone) throw Error(`${name}: хозяина с телефоном нет`);
-  await touchCell(phone, pet);
-  await until(name + ' взят в руку', async () => await cornerOf(phone) === name, 4000);
-  f.led = pet.id;
-  try { return await run(); } finally {
-    f.led = undefined;
-    await touchCell(phone, tokenOf(f, master.name)).catch(e => gap(f, `${name}: к герою не вернуться: ${(e as Error).message.split('\n')[0]}`));
-  }
-}
 /** Дело между боями, со своего телефона и вне очереди: ритуал, долгое наложение, призыв. */
 export async function calmDeed(f: Fight, name: string, d: Deed): Promise<boolean> {
   const phone = f.phones.get(name);
@@ -506,30 +546,51 @@ async function drag(page: Page, dx: number, dy: number) {
   await cdp.detach();
 }
 
+/** Плитка карточки на дуге: листает страницы круга и «+6», пока её не видно. */
+async function seekTile(page: Page, id: string): Promise<Locator> {
+  const field = battle(page), tile = field.locator(`[data-key="${id}"]`).first(), pages = field.getByRole('navigation').locator('[data-key]'), more = field.locator('[data-more]');
+  const leaf = async () => { for (let i = 0; !await tile.isVisible() && await more.isVisible() && i < 4; i++) { await more.tap({ timeout: 4000 }); await page.waitForTimeout(260); } };
+  await leaf();
+  for (let i = 0; !await tile.isVisible() && i < await pages.count(); i++) { await pages.nth(i).tap({ timeout: 4000 }); await page.waitForTimeout(260); await leaf(); }
+  return tile;
+}
+/** Дело, на которое стол обязан ответить отказом: погашенная карточка сама говорит почему, и ничего не тратится. */
+export async function refused(f: Fight, d: Deed, why: string) {
+  const me = actingOf(f), phone = (await driverOf(f, me))!, card = (await fresh(f, me.id))?.cards.find(c => fits(c, d)), before = handOf(f, me.id)?.revision;
+  if (card?.reason !== why) return gap(f, `${me.name}: ${d.use} — ждали отказа «${why}», а на карточке: ${card ? card.reason ?? 'можно' : 'карточки нет'}`);
+  await press(phone.page, await seekTile(phone.page, card.id), card.name);
+  await said(phone.page, why).waitFor({ timeout: 3000 }).catch(() => gap(f, `${me.name}: ${card.name} — причина отказа не видна на телефоне`));
+  await shot(f.stand, phone, 'отказ');
+  if (handOf(f, me.id)?.revision !== before) gap(f, `${me.name}: ${card.name} — отказ что-то потратил`);
+  else say(f, `${me.name}: ${card.name}, отказ: ${why}`);
+}
+
 /** Одно дело с экрана: карточка, цель, кнопка, ответы. false: сделать нельзя, причина записана. */
-export async function deed(f: Fight, d: Deed): Promise<boolean> {
+export async function deed(f: Fight, d: Deed, walked = false): Promise<boolean> {
   const { gm } = f.stand;
-  if (d.as) return leading(f, d.as, () => deed(f, { ...d, as: undefined, id: undefined }));
   const me = actingOf(f), phone = await driverOf(f, me);
   if (d.from) await walk(f, d.from);
   await until('карточки ' + me.name, () => handOf(f, me.id), 8000);
-  const turn = (await fresh(f, me.id))!, named = turn.cards.filter(c => fits(c, d)), card = named.find(c => !c.reason);
-  if (!card) { gap(f, `${me.name}: ${d.use} — ${named[0]?.reason ?? 'нет такой карточки'}`); return false; }
-  const cells = touches(f, me, card, d.to, d.count), title = card.name + (card.part && !card.weapon ? ' · ' + card.part : '') + (card.level ? ` [${card.level}]` : '');
-  if (!cells) { say(f, `${me.name}: ${title}, некого`); return false; }
+  const turn = (await fresh(f, me.id))!, same = turn.cards.filter(c => fits(c, d)), card = same.find(c => !c.reason);
+  if (!card) { gap(f, `${me.name}: ${d.use} — ${same[0]?.reason ?? 'нет такой карточки'}`); return false; }
+  let cells = touches(f, me, card, d.to, d.count);
+  const title = card.name + (card.part && !card.weapon ? ' · ' + card.part : '') + (card.level ? ` [${card.level}]` : '');
+  // Цель далеко: игрок сперва подходит, насколько хватит шага, и берёт карточку снова.
+  const named = typeof d.to === 'function' && cells?.length === 1 ? viewOf(f).tokens.find(t => t.x === cells![0]!.x && t.y === cells![0]!.y && t.id !== me.id) : undefined;
+  const far = named ? !!card.aim.targets && !card.aim.targets.includes(named.id) : !cells && (d.to ?? 'foe') === 'foe';
+  if (far && !walked && viewOf(f).initiative && card.aim.range) {
+    await approach(f, Math.max(1, Math.floor(card.aim.range / 5)), named);
+    if (actingOf(f).x !== me.x || actingOf(f).y !== me.y) return deed(f, d, true);
+  }
+  if (!cells || far) { say(f, `${me.name}: ${title}, ${named ? named.name + ' далеко' : 'некого'}`); return false; }
   const before = turn.revision, turnOf = viewOf(f).turn, logged = new Set(viewOf(f).log?.map(e => e.id));
-  const went = () => handOf(f, me.id)?.revision !== before || !!viewOf(f).prompts?.length || viewOf(f).turn !== turnOf;
+  // Вне боя заговор не тратит ничего, и номер руки прежний: о нём говорит только журнал.
+  const went = () => handOf(f, me.id)?.revision !== before || !!viewOf(f).prompts?.length || viewOf(f).turn !== turnOf || !viewOf(f).initiative && !!viewOf(f).log?.some(e => !logged.has(e.id));
   say(f, `${me.name}: ${title}`);
   if (d.d20) faces({ 20: d.d20 });
   try {
     if (phone) {
-      const { page } = phone, field = battle(page), tile = field.locator(`[data-key="${card.id}"]`).first(), pages = field.getByRole('navigation').locator('[data-key]');
-      // На круге бывает больше восьми карточек: остальные открывает «+6» на той же странице.
-      const more = field.locator('[data-more]'), leaf = async () => {
-        for (let i = 0; !await tile.isVisible() && await more.isVisible() && i < 4; i++) { await more.tap({ timeout: 4000 }); await page.waitForTimeout(260); }
-      };
-      await leaf();
-      for (let i = 0; !await tile.isVisible() && i < await pages.count(); i++) { await pages.nth(i).tap({ timeout: 4000 }); await page.waitForTimeout(260); await leaf(); }
+      const { page } = phone, field = battle(page), tile = await seekTile(page, card.id), pages = field.getByRole('navigation').locator('[data-key]'), more = field.locator('[data-more]');
       // Способы одного дела стоят одной кнопкой: берут её, а нужный способ уже в прицеле.
       if (await tile.isVisible()) await press(page, tile, title);
       else {
@@ -565,7 +626,9 @@ export async function deed(f: Fight, d: Deed): Promise<boolean> {
     else await gm.page.keyboard.press('Escape');
     return false;
   }
+  f.spots = cells;
   await settle(f);
+  f.spots = undefined;
   const news = () => (viewOf(f).log ?? []).filter(e => !logged.has(e.id));
   await until('запись в журнале', () => news().length, 1500).catch(() => say(f, '      В журнале об этом ничего'));
   for (const e of news().reverse().slice(-10)) say(f, '      ' + told(f, e));
@@ -577,7 +640,9 @@ export async function walk(f: Fight, to: Cell): Promise<boolean> {
   if (me.x === to.x && me.y === to.y) return true;
   const plan = planMove(view.tokens, me, view.turn, to, true, view.grid, undefined, { ground: view.ground, strictness: view.strictness, alternating: view.alternating, field: view.field });
   if (plan.reason || !plan.path) return false;
-  const moved = () => { const now = viewOf(f).tokens.find(t => t.id === me.id); return !now || now.x !== me.x || now.y !== me.y || !!viewOf(f).prompts?.length; };
+  // Вопрос, который ждал кого-то ещё до шага, не значит, что фигура пошла.
+  const asked = new Set(view.prompts?.map(({ id }) => id));
+  const moved = () => { const now = viewOf(f).tokens.find(t => t.id === me.id); return !now || now.x !== me.x || now.y !== me.y || !!viewOf(f).prompts?.some(({ id }) => !asked.has(id)); };
   try {
     if (phone) {
       await touchCell(phone, to);
@@ -594,8 +659,8 @@ export async function walk(f: Fight, to: Cell): Promise<boolean> {
   return true;
 }
 /** Подойти к врагу настолько, насколько хватит шага. */
-export async function approach(f: Fight, reach = 1) {
-  const me = actingOf(f), view = viewOf(f), all = foes(f, me), foe = all[0];
+export async function approach(f: Fight, reach = 1, to?: Token) {
+  const me = actingOf(f), view = viewOf(f), all = to ? [to] : foes(f, me), foe = all[0];
   if (!foe || near(me, foe) <= reach) return;
   const { reachable } = planMove(view.tokens, me, view.turn, undefined, true, view.grid, undefined, { ground: view.ground, strictness: view.strictness, alternating: view.alternating, field: view.field });
   // Ближнего могли обступить: идём к тому, до кого есть место.
@@ -636,9 +701,10 @@ export async function rounds(f: Fight, count: number, plan: Plan = {}, each?: (f
     if (!view.initiative || round >= first + count) return;
     if (!foes(f, me).length) { say(f, 'Врагов не осталось'); return; }
     await lairActs(f);
-    const n = turns.get(me.id) ?? 0, script = plan[me.name]?.[n];
-    turns.set(me.id, n + 1);
-    say(f, `— Круг ${round}, ${me.name} (${me.health?.current ?? '?'}/${me.health?.max ?? '?'})`);
+    // Очарованный до недееспособности и лежащий без хитов хода не делают. Их дело остаётся на следующий ход.
+    const idle = me.health?.current === 0 || incapacitated(conditionsOf(me)), n = turns.get(me.id) ?? 0, script = idle ? async () => {} : plan[me.name]?.[n];
+    if (!idle) turns.set(me.id, n + 1);
+    say(f, `— Круг ${round}, ${me.name} (${me.health?.current ?? '?'}/${me.health?.max ?? '?'})${idle ? ', действовать не может' : ''}`);
     // Ошибка одного хода не останавливает бой: записана, снята, идём дальше.
     await stays(f, me, async () => {
       if (typeof script === 'function') await script(f);

@@ -2,6 +2,7 @@ import type { Token } from '@vtt/shared/table/protocol.ts';
 import { lessonsOf, unnumbered } from '@vtt/shared/table/scenes.ts';
 import type { StudyAct } from '@vtt/shared/table/field.ts';
 import { bookNames, fold, traitsOf } from './srd/catalog.ts';
+import type { Scene } from './locations.ts';
 import { bookCreatures } from '@garizs/dnd-core/book';
 import { disguised } from '@garizs/dnd-core/creature';
 import { creatureCards, creatureTypeNames } from '@garizs/dnd-core/data/creatureCards';
@@ -67,6 +68,26 @@ export function spokenDossier(token: Token): Token['dossier'] {
   const { dossier } = token, { defenses, features } = dossier ?? {};
   return dossier && { ...dossier, ...(defenses && { defenses: spokenLine(token, defenses) }), ...(features && { features: spokenLine(token, features) }) };
 }
+
+/** Whose the words of this entry are, said about who: of whoever has laid it on him, else of whoever alone knows it, else his own.
+ * 'gone': the one who has laid it has left the table, and nobody can tell any more what his name was. */
+export function ownerOf(scenes: readonly Scene[], who: string, key?: string): Token | 'gone' | undefined {
+  const tokens = scenes.flatMap(s => s.tokens), find = (id: string) => tokens.find(t => t.id === id), own = find(who);
+  if (!key) return own;
+  const laid = scenes.flatMap(s => s.engine?.active ?? []).find(a => a.bearer === who && (a.provenance ?? a.source) !== who && (a.ref === key || a.origin === key));
+  if (laid) return find(laid.provenance ?? laid.source) ?? 'gone';
+  const knows = (id: string) => scenes.some(s => s.engine?.actors[id]?.known.includes(key));
+  return knows(who) ? own : tokens.find(t => t.kind === 'mob' && t.id !== who && masked(t) && knows(t.id)) ?? own;
+}
+/** The same for a question or an answer: every word of it, and the drawing whose name tells. */
+export function spokenWords<T>(owner: ReturnType<typeof ownerOf>, said: T): T {
+  if (owner === 'gone' || !owner || owner.kind === 'hero' || kindTold(owner)) return said;
+  const own = kindWords(owner), clean = (value: unknown, key?: string): unknown => Array.isArray(value) ? value.map(one => clean(one))
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).flatMap(([k, v]) => k === 'art' && says(String(v), own) ? [] : [[k, clean(v, k)]]))
+    : typeof value === 'string' && key && words.has(key) ? hushedTraits(value, own) : value;
+  return clean(said) as T;
+}
+const words: ReadonlySet<string> = new Set(['label', 'name', 'does', 'say', 'word', 'note']);
 
 const ids: ReadonlySet<string> = new Set(['id', 'key', 'mechanic', 'immuneTo']);
 /** An act keeps its numbers. The sentences of the book and whom it takes would say who does it. A spell is called the same whoever casts it. */

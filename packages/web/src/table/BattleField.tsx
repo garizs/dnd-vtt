@@ -435,7 +435,22 @@ export function BattleStage({
     pinch.current = fingers.current.size < 2 ? undefined : { ...pair(), eye: eye.current };
     return true;
   }
+  /** After the finger is lifted the browser sends a click to whatever lies under it by then. The press has already been
+   * answered, so a button that has just appeared there must not take it: an enemy's window would begin a check by itself. */
+  function spend() {
+    const win = page(), events = new AbortController(), options = { capture: true, signal: events.signal };
+    const stop = (event: globalThis.MouseEvent) => {
+      if (!event.isTrusted || !event.detail) return;
+      if (event.type === 'click') events.abort();
+      if (stage.current && world.current && ours(event.target!)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    for (const type of ['mousedown', 'mouseup', 'click'] as const) win.addEventListener(type, stop, options);
+    win.addEventListener('pointerdown', () => events.abort(), options);
+  }
   function up(event: PointerEvent<HTMLDivElement>) {
+    if (fingers.current.has(event.pointerId)) spend();
     if (lifted(event.pointerId)) return;
     const at = press.current;
     if (at?.id !== event.pointerId) return;

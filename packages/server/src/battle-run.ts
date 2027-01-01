@@ -42,7 +42,9 @@ export type BattleAccess = {
   digital: (id: string) => boolean;
 };
 
-const sameQuestion = (a: Question, b: Question) => JSON.stringify(a) === JSON.stringify(b);
+/** Размер того, кто встанет, вопроса не меняет: заданный до обновления программы остаётся тем же. */
+const plain = (q: Question) => JSON.stringify(q.kind === 'point' ? { ...q, width: undefined } : q);
+const sameQuestion = (a: Question, b: Question) => plain(a) === plain(b);
 const dice = (q: Extract<Question, { kind: 'roll' }>): number[] => {
   throwing.publish({ title: q.title, who: q.who } satisfies Throwing);
   return q.plan?.groups.flatMap(g => g.dice.map(d => randomInt(1,d.d + 1))) ??

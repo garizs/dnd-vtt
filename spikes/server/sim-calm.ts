@@ -12,7 +12,7 @@ import { writeFile } from 'node:fs/promises';
 import type { Page } from 'playwright';
 import { settle, tokenOf, touchCell, viewOf, type Fight } from './battle-table.ts';
 import { find } from './find.ts';
-import { bringByFile, drawnPicture, enterMap, makeHero, openHome, openSheet, saveHero, takeToGame, turnPhone, until, type Phone } from './hero-live.ts';
+import { bringByFile, drawnPicture, enterMap, heroIn, makeHero, openHome, openSheet, saveHero, takeToGame, turnPhone, until, type Phone } from './hero-live.ts';
 import type { LiveHero } from './hero-live-heroes.ts';
 import { battle } from './hud.ts';
 import { closePrep, part } from './prep-hand.ts';
@@ -44,6 +44,9 @@ export async function makeHere(f: Fight, phone: Phone, { level, kind, race, nick
     await until('следующий шаг после «' + said + '»', async () => await start.isVisible() || (await title.innerText()).trim() !== said, 5000);
   }
   await start.tap();
+  // Номер героя берём из памяти самого телефона, пока стол о герое ещё не слышал. Ответ стола своим его не делает.
+  const { id } = await until(owner.name + ' собран на телефоне', () => heroIn(page, owner.name).catch(() => undefined), 5000);
+  f.stand.watched?.find(({ ear }) => ear === phone.ear)?.watch.also({ text: JSON.stringify({ id }) });
   await seat(f, phone, nickname);
   return steps;
 }
@@ -87,7 +90,7 @@ export async function stroll(f: Fight, ways: readonly (readonly [name: string, t
 /** Двое в одну клетку сразу. Возвращает, кто встал и что сказали второму. */
 export async function together(f: Fight, to: At, one: string, two: string): Promise<{ stood: string[]; said: string }> {
   for (const name of [one, two]) await onMap(f, name);
-  const words = new Map<string, string>(), hear = async (name: string) => { for (let n = 0; n < 12; n++) { const text = await phoneOf(f, name).page.locator('[role=status], [role=alert]').allInnerTexts().catch(() => []); words.set(name, (words.get(name) ?? '') + ' ' + text.join(' ')); await phoneOf(f, name).page.waitForTimeout(120); } };
+  const words = new Map<string, string>(), hear = async (name: string) => { for (let n = 0; n < 12; n++) { const text = await phoneOf(f, name).page.locator('[role=status]:visible, [role=alert]:visible').allInnerTexts().catch(() => []); words.set(name, (words.get(name) ?? '') + ' ' + text.join(' ')); await phoneOf(f, name).page.waitForTimeout(120); } };
   await Promise.all([step(f, one, to), step(f, two, to), hear(one), hear(two)]);
   const stood = [one, two].filter(name => spot(f, name) === `${to.x}:${to.y}`), late = [one, two].find(name => !stood.includes(name));
   return { stood, said: (late && words.get(late) || '').replace(/\s+/g, ' ').trim() };
@@ -175,7 +178,11 @@ export async function takeItem(f: Fight, name: string, item: string) {
   await sheetTab(page, 'Вещи').tap();
   await addItem(page).tap();
   await itemSearch(page).fill(item);
-  await button(page, `Сразу добавить «${item}»`).tap();
+  // Ищут вещь по названию. Лежит она не в той половине каталога — лист сам говорит, в какой.
+  const add = button(page, `Сразу добавить «${item}»`), elsewhere = part(page, 'elsewhere');
+  await add.or(elsewhere).first().waitFor();
+  if (!await add.isVisible()) await elsewhere.tap();
+  await add.tap();
   await itemAdded(page, item).waitFor();
   await page.locator('dialog[open]').last().getByRole('button', { name: 'Закрыть', exact: true }).tap();
 }

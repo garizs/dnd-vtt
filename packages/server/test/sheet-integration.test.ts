@@ -658,13 +658,14 @@ it('sends only confirmed hero references to the GM', async () => {
   const { app, gm, player, tv, code } = await setup();
   const peer = await connect(app);
   const first = ack(await peer.send(join(code, 'legacy'))).id!;
-  expect(gm.view.heroCards?.[first]).toEqual({ ac: 14, level: 10, initiative: 1 });
+  expect(gm.view.heroCards?.[first]).toEqual({ ac: 14, level: 10, initiative: 1, pact: { level: 3, max: 2, used: 1 } });
   const claim = join(code);
   const reference = { size: 'small' as const, darkvision: 75, passivePerception: 16, effectLabels: [{ name: 'Отравлен дома' }] };
   Object.assign(claim.profile, reference);
   ack(await player.send(claim));
   const id = player.view.self!;
-  const card = { ac: 14, level: 10, initiative: 1, ...reference };
+  // Ячейки договора нужны панели чужого хода, обычные лежат на самой фигуре.
+  const card = { ac: 14, level: 10, initiative: 1, ...reference, pact: claim.profile.pact };
   expect(gm.view.heroCards?.[id]).toEqual(card);
   expect(token(gm, id).figure?.size).toBe('small');
   const figure = { size: 'medium', facing: 45, side: 'party' } as const;
@@ -685,6 +686,7 @@ it('sends only confirmed hero references to the GM', async () => {
   expect(gm.view.preview?.heroCards).toBeUndefined();
   expect(gm.view.live?.heroCards).toBeUndefined();
   for (const viewer of [peer, tv, player]) privateTraffic(viewer, '"heroCards"', '"darkvision"', '"passivePerception"', '"effectLabels"', 'Отравлен дома');
+  privateTraffic(tv, '"pact"');
   privateTraffic(gm, claim.profile.characterId, '"skills"', '"spells"', '"profile"');
 });
 

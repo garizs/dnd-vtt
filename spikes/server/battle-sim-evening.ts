@@ -7,7 +7,7 @@ import { closePrep, leadTo, part } from './prep-hand.ts';
 import { askSkill, bringBetter, closeStudy, giveGold, makeHere, mapBack, mapSpot, pocket, sayMood, showPicture, stroll, study, takeItem, together, wear } from './sim-calm.ts';
 import { lobbyRow, saveNow } from './sim-camp.ts';
 import { mara, raven, torvald, whisper } from './sim-heroes.ts';
-import { ford } from './sim-scenes.ts';
+import { bush, ford } from './sim-scenes.ts';
 import { diaryField, sheetTab } from './sheet-page.ts';
 import { play, type Sim } from './sim-steps.ts';
 
@@ -104,6 +104,8 @@ await play({ name: 'К1', from: 'К0', later: true, heroes,
     { n: '1.8', who: 'Мастер', does: 'Белый Брод: «Показать». Кот кидает сам, Сыч считает сам', quick: show, run: async s => {
       await show(s);
       await until('карта у всех', () => [...s.phones.values()].every(({ ear }) => !ear.view?.paused) && !s.stand.tv.ear.view?.paused);
+      // Садились под заставкой, и карта приходит к ним сама: в листе никто ничего не ищет.
+      for (const [name, { page }] of s.phones) await find(page, 'next-phone').waitFor({ timeout: 5000 }).catch(() => s.wrong(name + ': мастер показал карту, а телефон остался в листе'));
       // 1.7: кости выбирают у значка героя на карте, под заставкой его нет.
       await ownDice(s, cat.name, 'hand');
       await ownDice(s, owl.name, 'self');
@@ -113,7 +115,8 @@ await play({ name: 'К1', from: 'К0', later: true, heroes,
       const { stood, said } = await together(s, { x: 7, y: 6 }, lynx.name, fox.name);
       say(s, `Встал: ${stood.join(', ') || 'никто'}. Второму: ${said || 'ничего'}`);
       if (stood.length !== 1) s.wrong('На одной клетке стоят ' + stood.length);
-      if (!/занят/i.test(said)) s.wrong('Второму не сказано, что занято: «' + said + '»');
+      // Опоздал к столу: «Клетка занята». Опоздал на глаз: палец попал уже на товарища, и названо его имя.
+      if (!/занят/i.test(said) && !said.includes(stood[0]!)) s.wrong('Второму не сказано, что занято: «' + said + '»');
     }, unseen: secret },
     { n: '1.11', who: 'Мастер', does: 'Портрет Веды на ТВ, потом письмо с подписью', run: async s => {
       kept = await mapSpot(s, lynx.name);
@@ -142,16 +145,17 @@ await play({ name: 'К1', from: 'К0', later: true, heroes,
       await shot(s.stand, s.phones.get(lynx.name)!, 'просьба о проверке');
       await settle(s);
     }, unseen: ['Сл 15', 'Сложность 15', ...secret] },
-    { n: '1.15', who: lynx.name, does: '«Засада», потом волшебная рука вскрывает сундук старосты', run: async s => {
-      await calmDeed(s, lynx.name, { use: 'hide' });
+    { n: '1.15', who: lynx.name, does: '«Засада», потом волшебная рука вскрывает сундук старосты', dice: [[20, 15, 'Ловкость']], run: async s => {
+      await calmDeed(s, lynx.name, { use: 'hide', from: bush });
       await calmDeed(s, lynx.name, { use: 'mage-hand', to: { x: 9, y: 7 } });
-      await calmDeed(s, lynx.name, { use: 'Рука вскрывает', shot: 'рука вскрывает: цена' });
+      await calmDeed(s, lynx.name, { use: /Рука вскрывает, быстро/, to: { x: 9, y: 7 }, shot: 'рука вскрывает: цена' });
     }, unseen: secret },
     { n: '1.16', who: 'Мастер', does: 'Даёт Коту 50 зм', run: async s => {
       await giveGold(s, cat.name, 50);
       const phone = s.phones.get(cat.name)!;
       await openSheet(phone);
-      await until('деньги в листе', () => (phone.ear.view?.sheet as { character?: { money?: { gp: number } } } | undefined)?.character?.money?.gp === 50, 6000);
+      await sheetTab(phone.page, 'Вещи').tap();
+      await until('деньги в листе', async () => /Золото\s*50\s*зм/i.test(await phone.page.locator('body').innerText()), 6000);
     } },
     { n: '1.17', who: cat.name, does: 'Вписал зелье лечения и щит, надел щит', run: async s => {
       armour = ac(s, cat.name);

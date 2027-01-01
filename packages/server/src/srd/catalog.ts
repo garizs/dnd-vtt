@@ -1,3 +1,4 @@
+import { challenge } from '@garizs/dnd-core/challenge';
 import { creature as record } from '@garizs/dnd-core/data/creatures';
 import { z } from 'zod';
 import { sizeNames, type MonsterDetails, type MonsterSummary } from '@vtt/shared/table/bestiary.ts';
@@ -30,7 +31,10 @@ export const monsterQuery = z.strictObject({ q: z.string().max(480).default('') 
 export function searchMonsters(q: string) {
   const query = fold(q), words = query.split(' ');
   const matches = index.filter(entry => words.every(word => entry.tokens.includes(word)));
-  if (query) matches.sort((a, b) => Number(b.names.includes(query)) - Number(a.names.includes(query)));
+  // «Они» is whole in one name, begins another and hides inside «Пони». Equally near ones go from the weakest.
+  const near = ({ names }: typeof index[number]) => names.includes(query) ? 0 : names.some(name => name.startsWith(query)) ? 1 : names.some(name => name.includes(' ' + query)) ? 2 : 3;
+  const danger = ({ row }: typeof index[number]) => challenge(row.cr)?.value ?? 0;
+  if (query) matches.sort((a, b) => near(a) - near(b) || danger(a) - danger(b));
   return matches.map(entry => entry.row);
 }
 

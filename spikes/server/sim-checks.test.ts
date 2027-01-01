@@ -79,6 +79,8 @@ it('С-17. Пока мастер готовит другую сцену, её м
 it('С-17. Экраны сверяются по месту, хитам, эффектам, кругу и ходу', () => {
   const gm = view([wolf], { initiative: { round: 2 }, turn: 'в1' });
   expect(disagreements(gm, view([wolf], { initiative: { round: 2 }, turn: 'в1' }))).toEqual([]);
+  // На ТВ письмо: карты под ним нет, и сличать нечего.
+  expect(disagreements(gm, { ...view([]), presentation: {} } as never)).toEqual([]);
   expect(disagreements(gm, view([{ ...wolf, x: 5, health: { current: 3, max: 11 } }], { initiative: { round: 1 }, turn: null }))).toHaveLength(4);
 });
 
@@ -142,7 +144,7 @@ const checker = join(import.meta.dirname, '../../../run/sim-check.mjs');
 it.skipIf(!existsSync(checker))('С-16. Сверка без браузера ловит имя, кнопку, клетку и порядок шагов', async () => {
   const { simulation, wrongWords } = await import(checker), found: string[] = [], size = { heroes: 0, enemies: 0, deeds: 0, rounds: 0, waits: 0 } as Record<string, unknown>;
   const { prep, home, table, steps } = simulation({ bad: (text: string) => found.push(text), note() {}, near: () => '', cell: ({ x, y }: { x: number; y: number }) => x + ':' + y, hero() {}, act() {}, size, span: () => 1,
-    book: (kind: string) => kind === 'wolf' ? { name: 'Волк', hp: 11 } : undefined, view: { tokens: [] }, phones: new Map(), stand: {}, words: { mobs: ['wolf'], places: new Set() } });
+    book: (kind: string) => kind === 'wolf' ? { name: 'Волк', hp: 11 } : undefined, view: { tokens: [] }, phones: new Map(), stand: { gm: {}, tv: {} }, words: { mobs: ['wolf'], places: new Set() } });
   const step = (n: string, run: () => unknown, who = 'Мастер') => ({ n, who, does: 'дело', run });
   await steps.play({ name: 'К0', steps: [
     step('0.1', () => home.makeCampaign({}, 'Соль')), step('0.2', () => home.makeLocation({}, { name: 'Брод', cols: 5, rows: 5, enemies: [['wolf', { x: 1, y: 1 }]] })),

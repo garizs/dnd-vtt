@@ -76,7 +76,10 @@ export const ru = {
 };
 
 /** One code of the table means different things for different commands, and the common words would tell a lie there. */
-export const commandRefusals: Partial<Record<string, Partial<Record<string, string>>>> = { sneak: { place: msg('Нужно укрытие') }, cast: { fit: msg('Внутри тесно') }, aside: {
+export const commandRefusals: Partial<Record<string, Partial<Record<string, string>>>> = { sneak: { place: msg('Нужно укрытие') }, cast: { fit: msg('Внутри тесно') },
+  battle: { invalid: msg(no.now), blocked: msg('Место занято или за преградой'), range: msg('Слишком далеко') },
+  answerPrompt: { invalid: msg('Так не выйдет, выберите другое'), answer: msg('Так не выйдет, выберите другое'), blocked: msg('Место занято или за преградой'), range: msg('Слишком далеко') },
+  aside: {
   answer: msg('Сначала ответьте на вопрос'),
   fit: msg('На карте нет места для героя'),
 } };

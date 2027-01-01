@@ -1,5 +1,5 @@
 /** Проба стенда: герой погиб, тот же игрок приводит нового, ещё один сегодня не с нами. К5 симуляции, 5.1–5.3, и 3.19. */
-import { curtain, makeCampaign, makeLocation, shot, until } from './hero-live.ts';
+import { curtain, makeCampaign, makeLocation, shot, turnPhone, until } from './hero-live.ts';
 import { amount, beginFight, bringHeroes, orderOf, rollInitiative, say, takePlaces, tokenOf, viewOf } from './battle-table.ts';
 import { asideHero, lobbyRow, newHero } from './sim-camp.ts';
 import { mara, raven, severin, torvald, whisper } from './sim-heroes.ts';
@@ -16,7 +16,15 @@ await play({ name: 'Проба: смерть и новый герой', trial: t
     await bringHeroes(s, heroes);
   },
   steps: [
-    { n: '5.1', who: 'Мастер', does: 'Обвал убивает Ворона на месте', run: s => amount(s, 'Ворон', 'damage', 120),
+    { n: '5.1', who: 'Мастер', does: 'Обвал убивает Ворона на месте', run: async s => {
+      await amount(s, 'Ворон', 'damage', 120);
+      const phone = s.phones.get('Ворон')!;
+      for (const side of [true, false]) {
+        await turnPhone(phone, side);
+        await phone.page.getByRole('button', { name: 'Открыть лист', exact: true }).filter({ visible: true }).first().waitFor();
+        await shot(s.stand, phone, side ? 'погиб, лёжа' : 'погиб, стоя');
+      }
+    },
       gm: { 'Ворон погиб': (_, s) => tokenOf(s, 'Ворон').died || tokenOf(s, 'Ворон').defeated } },
     { n: '5.2', who: 'Мастер', does: 'Игрок Ворона с того же телефона приводит Северина', run: async s => {
       const phone = await newHero(s, 'Ворон', severin(5));
