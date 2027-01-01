@@ -1,98 +1,33 @@
-name: CI
+name: Release
 
+# The app is built and tested in garizs/dnd. This repository keeps the address players
+# and masters already have: releases/latest. release.json names the build.
 on:
   push:
-  pull_request:
+    branches: [main]
+    paths: [release.json]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency: publish-windows
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint:i18n
-      - run: pnpm test
-      - run: pnpm client:pack
-      - run: pnpm build
-      - run: pnpm --filter @vtt/spikes exec playwright install --with-deps chromium
-      - name: Rehearse a fight and lost connections in Chromium
-        run: node spikes/server/repeat-e2e.ts
-      - name: Rehearse the packaged sheet at the table
-        run: node spikes/server/sheet-art-e2e.ts
-
-  windows:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
-    timeout-minutes: 30
-    outputs:
-      sheet: ${{ steps.sheet.outputs.commit }}
-    defaults:
-      run:
-        working-directory: dnd-vtt
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: dnd-vtt
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: dnd-vtt/package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: pnpm
-          cache-dependency-path: dnd-vtt/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: Identify the locked SRD sheet
-        id: sheet
-        run: '"commit=$(node tools/windows/sheet.mjs --source)" >> $env:GITHUB_OUTPUT'
-      - run: pnpm --filter @vtt/spikes exec playwright install chromium
-      - name: Package the locked SRD sheet and test the portable Windows app
-        run: |
-          $env:SOURCE_DATE_EPOCH = git show -s --format=%ct HEAD
-          pnpm windows:package
-      - uses: actions/upload-artifact@v7
-        with:
-          name: windows-x64
-          path: |
-            work/windows/DndVtt-win-x64.zip
-            work/windows/DndVtt-win-x64.zip.sha256
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
-
   release:
-    needs: [test, windows]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency: publish-windows
+    timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: windows-x64
-      - name: Publish only a tested build of the current main
-        env:
+          persist-credentials: false
+      - env:
           GH_TOKEN: ${{ github.token }}
-          SHEET_SHA: ${{ needs.windows.outputs.sheet }}
         run: |
-          sha256sum --check DndVtt-win-x64.zip.sha256
-          if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) != "$GITHUB_SHA" ]]; then
-            echo 'A newer commit has reached main. Skipping this release.'
-            exit 0
-          fi
-          gh release create "windows-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "DndVtt для Windows x64 · сборка $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
-            --notes "[Руководство мастера](https://garizs.github.io/dnd-vtt/). Распакуйте архив и откройте Запуск.txt. EXE без цифровой подписи. Встроенный лист содержит каталог SRD. [Исходники листа](https://github.com/garizs/dnd-sheet/tree/$SHEET_SHA)." \
+          tag=$(jq -r .tag release.json) commit=$(jq -r .commit release.json)
+          curl -fsSL --retry 5 -o DndVtt-win-x64.zip "$(jq -r .url release.json)"
+          echo "$(jq -r .sha256 release.json)  DndVtt-win-x64.zip" | tee DndVtt-win-x64.zip.sha256 | sha256sum --check
+          gh release create "$tag" --target "$GITHUB_SHA" --latest \
+            --title "DndVtt для Windows x64 · сборка ${tag#release-}" \
+            --notes "[Руководство мастера](https://garizs.github.io/dnd-vtt/). Распакуйте архив и откройте Запуск.txt. EXE без цифровой подписи. Встроенный лист содержит каталог SRD. [Исходники](https://github.com/garizs/dnd/tree/$commit)." \
             DndVtt-win-x64.zip DndVtt-win-x64.zip.sha256
