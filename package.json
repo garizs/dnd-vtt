@@ -1,0 +1,20 @@
+{
+  "name": "@garizs/dnd-vtt-client",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./tools/sheet/entry.ts",
+    "./protocol": "./tools/sheet/protocol.ts"
+  },
+  "peerDependencies": {
+    "@garizs/dnd-core": "1.2.0",
+    "@garizs/dnd-ui": "1.2.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "1.91.0",
+    "jsqr": "1.4.0",
+    "zod": "4.6.7"
+  },
+  "core": "c8a82068db4f83dba43f35df3999b08bc880ddb6"
+}

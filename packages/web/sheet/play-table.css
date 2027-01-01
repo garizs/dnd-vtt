@@ -1,0 +1,44 @@
+/* The battle screen inside the sheet. Its parts bring their own look, here is only what the table adds. */
+
+.play-table-home {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--ui-edge); background: var(--ui-panel-glass); color: var(--mobile-gold);
+}
+/* A check that waits for its roll beside the effects. */
+.play-later {
+  display: flex; align-items: center; gap: 6px; min-width: 44px; max-width: 172px; height: 44px; padding: 0 11px; border: 1px solid var(--mobile-gold); border-radius: 22px;
+  background: var(--ui-panel-glass); color: var(--mobile-ink); font-size: 12.5px; font-weight: 650;
+}
+.play-later > svg { flex: none; color: var(--mobile-gold); }
+.play-later > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What waits for the GM: two short lines and how many there are. On a narrow phone the place belongs to the queue. */
+.play-offline > span { width: min-content; font-size: 12px; line-height: 1.15; text-align: start; white-space: normal; overflow-wrap: normal; }
+/* With another sign beside it a check is only its die there: otherwise nothing is left of the queue. */
+@media (max-width: 740px) { .play-battle-effects:has(.play-offline) > [data-part=later] > span { display: none; } }
+/* No connection: the same two lines in the colours of the notice. They stay on a narrow phone too: without them nothing says why all is dim. */
+.play-offline { border-color: var(--ui-danger); background: var(--ui-danger-bg); color: var(--ui-danger-text); }
+.play-offline > svg { color: inherit; }
+/* On the narrowest the red sign alone: the words come in the beginning and by a tap. Nothing can be heard from the GM meanwhile. */
+@media (max-width: 600px) { .play-offline > span { display: none; } }
+/* A state instead of a turn: the hero is down, the table waits for the GM. */
+.play-table-note { display: grid; justify-items: center; gap: 8px; padding: 11px 20px; text-align: center; }
+.play-table-note button { min-height: 44px; }
+.play-table-hero { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.play-table-hero button { min-height: 44px; }
+.play-table-ways { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
+.play-table-hero > button[aria-pressed=true], .play-table-ways > button[aria-pressed=true] { border-color: var(--mobile-gold); color: var(--mobile-gold); }
+.play-table-hero > .player-signals { flex-basis: 100%; }
+.play-table-closed { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; color: var(--text); text-align: center; }
+.play-table-closed button { min-height: 44px; }
+
+/* The screen itself tells about the connection. */
+body:has(.play-battle) .player-link { display: none; }
+.play-battle-effects { gap: 6px; }
+
+/* Zero hit points: the panel lies at the bottom, the last die and a roll right above it. */
+.play-table-fall { position: absolute; left: max(12px, env(safe-area-inset-left)); right: calc(env(safe-area-inset-right, 0px) + 200px); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); margin-inline: auto; display: flex; align-items: center; gap: 8px; width: max-content; pointer-events: none; }
+.play-table-fall .roll-sum { font: 700 22px/1.2 var(--mobile-font-title); color: var(--mobile-ink); text-shadow: 0 0 5px var(--ui-shade), 0 2px 3px var(--ui-shade); }
+.play-table-fall .dice-row { min-height: 0; margin: 0; }
+.play-table-fall .die, .play-table-fall .die svg { width: 46px; height: 46px; }
+.play-table-fall .die-label { display: none; }
+.play-battle:has(.play-down) > .play-roll { bottom: calc(env(safe-area-inset-bottom, 0px) + 82px); }

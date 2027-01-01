@@ -1,0 +1,30 @@
+/* «Уровень повышен!» stands on the page of a rest: the same words, buttons and margins, with light instead of the camp. */
+dialog.play-screen.level-screen {
+  background: radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--mobile-gold) 24%, transparent), transparent 62%), var(--mobile-surface);
+}
+.level-screen .rest-scroll > h2 { font-size: 29px; color: var(--mobile-title-ink); }
+.level-face { position: relative; display: grid; margin-bottom: 8px; border-radius: 50%; box-shadow: 0 0 0 4px var(--mobile-gold), 0 0 44px color-mix(in srgb, var(--mobile-gold) 55%, transparent); }
+.level-face:empty { display: none; }
+/* The emblem of a hero without a portrait has a size of its own and would be cut by a smaller circle. */
+.level-face .game-art { width: 100% !important; height: 100% !important; }
+.level-steps { display: flex; align-items: center; justify-content: center; gap: 16px; font: 700 54px/1 var(--mobile-font-title); color: var(--rest-soft); font-variant-numeric: tabular-nums; }
+.level-steps > i { font: 500 .68em/1 var(--mobile-font-body); }
+.level-steps > b { font: inherit; font-size: 76px; color: var(--mobile-gold); }
+.level-screen .rest-acts > .level-later { align-self: center; min-height: 44px; padding-inline: 26px; border-color: transparent; background: none; color: var(--rest-soft); font-size: 15px; }
+/* Between fights there is no queue in this row, and the sign stands right by the portrait. */
+.play-battle-top:has(.play-level-sign) { justify-content: flex-start; }
+.play-level-sign > svg, .play-level-sign > span { color: var(--mobile-gold); }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .level-screen .level-face > .ui-face { --size: 84px !important; }
+  .level-screen .rest-scroll > h2 { font-size: 24px; }
+  .level-steps { font-size: 36px; }
+  .level-steps > b { font-size: 50px; }
+  .level-screen .rest-acts > .level-later { flex: none; align-self: auto; min-height: 46px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .level-face { animation: level-flash .9s ease-out; }
+  .level-steps > b { animation: level-rise .55s .2s ease-out both; }
+}
+@keyframes level-flash { from { box-shadow: 0 0 0 26px color-mix(in srgb, var(--mobile-gold) 60%, transparent), 0 0 130px var(--mobile-gold); scale: .82; } }
+@keyframes level-rise { from { opacity: 0; translate: 0 22px; scale: .7; } }

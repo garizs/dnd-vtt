@@ -1,0 +1,18 @@
+.session-roll :is(button, input, summary) { min-width: 48px; min-height: 48px; overflow-wrap: anywhere; }
+.session-roll .roll-method { display: flex; }
+.session-roll .roll-method button { margin: 0; min-height: 48px; font-size: 14px; }
+.session-roll .roll-method button:focus-visible { outline-offset: -3px; }
+.session-roll .roll-method button[aria-pressed=true] { font-weight: 700; }
+.session-roll .roll-entry, .session-roll :is(.roll-method, .roll-entry) + .primary { margin-top: 12px; }
+.session-roll .roll-entry label + input, .session-roll .roll-entry .row + label { margin-top: 10px; }
+.session-roll .roll-entry .row + label { display: block; }
+.session-roll .roll-entry input { text-align: center; min-height: 48px; }
+.session-roll .roll-entry button { flex: 0 0 48px; margin: 0; font-size: 20px; }
+.session-roll .roll-entry output, .session-roll .roll-entry small { display: block; margin-top: 6px; }
+.session-roll .roll-entry small { color: var(--bad); }
+/* Телефон лежит на боку: название не должно выталкивать кнопки за край. */
+@media (max-height: 430px) {
+  dialog.session-roll { padding-block: 12px; }
+  dialog.session-roll h2 { margin-bottom: 4px; }
+  dialog.session-roll strong { margin-block: 6px; }
+}
