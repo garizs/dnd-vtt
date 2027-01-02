@@ -39,7 +39,7 @@ th, td { padding: 10px 16px 10px 0; border-bottom: 1px solid var(--edge); text-a
 figure { margin: 26px 0 !important; } figcaption { margin-top: 9px; color: var(--soft); font-size: 14.5px; }
 .shot { display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--edge2); border-radius: 14px; background: var(--deep); cursor: zoom-in; } .shot:hover { border-color: var(--gold); }
 .phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 230px)); gap: 16px; } .phones figure { margin: 0 !important; }
-.pan { overflow-x: auto; border-radius: 14px; } .map { position: relative; min-width: 760px; } .map > img { border: 1px solid var(--edge2); border-radius: 14px; }
+.pan { padding-top: 15px; overflow-x: auto; border-radius: 14px; } .map { position: relative; min-width: 760px; } .map > img { border: 1px solid var(--edge2); border-radius: 14px; }
 .pin { position: absolute; display: grid; place-items: center; width: 25px; height: 25px; padding: 0; border: 2px solid var(--void); border-radius: 50%; background: var(--gold); color: var(--gold-ink); font: 750 12.5px/1 var(--body); cursor: pointer; transition: transform .16s, box-shadow .16s; } .pin::after { content: ""; position: absolute; inset: -8px; }
 .pin.on, .pin:hover { transform: scale(1.32); box-shadow: 0 0 0 5px #ebcb9155; z-index: 1; }
 .legend { display: grid; gap: 2px; padding: 0 !important; list-style: none; } .legend li { display: grid; grid-template-columns: 26px 1fr; gap: 12px; margin: 0; padding: 9px 10px; border-radius: 10px; } .legend li.on { background: var(--panel); }
