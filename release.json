@@ -1,6 +1,6 @@
 {
-  "tag": "release-20",
-  "commit": "e63b8d05c1a13ccc04b27b1dec1ba6fe51017486",
-  "url": "https://github.com/garizs/dnd/releases/download/release-20/DndVtt-win-x64.zip",
-  "sha256": "972929e26e0318f645df91aa678260f362f7712e9d408be86fe8da32c9844502"
+  "tag": "release-21",
+  "commit": "bf13a2c0645f59194246c7995a107ee1fc56f0ba",
+  "url": "https://github.com/garizs/dnd/releases/download/release-21/DndVtt-win-x64.zip",
+  "sha256": "258b085b672e0cb58c6d502216149c9b34c12bb137400bd1df5e86afe7408d8c"
 }
